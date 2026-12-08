@@ -26,7 +26,7 @@ FRONTEND_LOG := /tmp/balances-frontend.log
 
 # Port the backend serves on (matches config default); used by the readiness
 # poll in `backend-restart`. Override by setting PORT in .env.
-BACKEND_PORT := $(or $(PORT),8080)
+BACKEND_PORT := $(or $(PORT),16701)
 
 # E2E (ADR-0024): a dedicated database in the same Postgres container, plus the
 # backend pointed at it. PG_CONTAINER / PG_USER match docker-compose defaults
@@ -42,7 +42,7 @@ E2E_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(E2E_DB
 
 # Upgrade contract (#368/#229): a throwaway DB, recreated empty each run, that
 # the previous release tag's binary migrates first and HEAD's binary migrates on
-# top of — never the dev DB. UPGRADE_PORT keeps the boot check off :8080.
+# top of — never the dev DB. UPGRADE_PORT keeps the boot check off :16701.
 UPGRADE_DB   := balances_upgrade
 UPGRADE_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(UPGRADE_DB)?|')
 UPGRADE_PORT := 8098
@@ -320,7 +320,7 @@ restart: backend-restart frontend-restart
 # the backend boots, because auth.New does OIDC discovery at startup — so `e2e`
 # starts it, waits for its discovery endpoint, then hands off to Playwright and
 # kills it on exit. Playwright owns the e2e backend/vite lifecycle on dedicated
-# ports, so the 8080/5173 dev servers are never touched.
+# ports, so the 16701/5191 dev servers are never touched.
 
 # Build the backend once; seed, mock-oidc and Playwright's webServer all run this
 # binary rather than each paying a `go run` compile+link.

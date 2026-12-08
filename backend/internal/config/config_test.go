@@ -50,8 +50,8 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.DatabaseURL != "postgres://localhost/db" {
 		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
 	}
-	if cfg.Port != 8080 {
-		t.Errorf("Port = %d, want default 8080", cfg.Port)
+	if cfg.Port != 16701 {
+		t.Errorf("Port = %d, want default 16701", cfg.Port)
 	}
 	if cfg.LogFormat != "text" {
 		t.Errorf("LogFormat = %q, want default text", cfg.LogFormat)
@@ -96,14 +96,14 @@ func TestLoad_Defaults(t *testing.T) {
 		t.Errorf("EmailEnabled = false, want default true")
 	}
 	// With neither APP_URL nor the individual URL vars set, the split-origin dev
-	// defaults stand (Vite SPA on :5173, API on :8080).
-	if cfg.FrontendURL != "http://localhost:5173" {
-		t.Errorf("FrontendURL = %q, want default http://localhost:5173", cfg.FrontendURL)
+	// defaults stand (Vite SPA on :5191, API on :16701).
+	if cfg.FrontendURL != "http://localhost:5191" {
+		t.Errorf("FrontendURL = %q, want default http://localhost:5191", cfg.FrontendURL)
 	}
-	if cfg.BackendURL != "http://localhost:8080" {
-		t.Errorf("BackendURL = %q, want default http://localhost:8080", cfg.BackendURL)
+	if cfg.BackendURL != "http://localhost:16701" {
+		t.Errorf("BackendURL = %q, want default http://localhost:16701", cfg.BackendURL)
 	}
-	if cfg.OAuthRedirectURL != "http://localhost:8080/api/auth/google/callback" {
+	if cfg.OAuthRedirectURL != "http://localhost:16701/api/auth/google/callback" {
 		t.Errorf("OAuthRedirectURL = %q, want default localhost callback", cfg.OAuthRedirectURL)
 	}
 	// Hosted posture by default (ADR-0039): Google on, local off.

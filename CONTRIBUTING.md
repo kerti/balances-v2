@@ -19,8 +19,8 @@ Prerequisites: Docker (OrbStack on macOS), Go 1.27.4+, Node 26+ (`.nvmrc` pins i
 make setup                 # first clone: git hooks + frontend deps + seed .env
 make up                    # Postgres + Mailpit
 make backend-migrate-up
-make backend-run           # :8080   (terminal 1)
-make frontend-dev          # :5173   (terminal 2)
+make backend-run           # :16701   (terminal 1)
+make frontend-dev          # :5191   (terminal 2)
 ```
 
 `make help` lists every target. After editing Go, `make backend-restart` — the dev server runs a

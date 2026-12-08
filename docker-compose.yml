@@ -1,7 +1,7 @@
 # Operator-facing self-host stack (ADR-0037, #227). Pull-based: the app is the
 # published image (ghcr.io/kerti/balances:<tag>), never built here. A bare
 # `docker compose up` boots Postgres, runs migrations once, then starts the app
-# on http://localhost:${APP_PORT:-8080}. Copy .env.example to .env first.
+# on http://localhost:${APP_PORT:-16701}. Copy .env.example to .env first.
 #
 # Dev scaffolding (postgres + mailpit for a host-run backend) lives in
 # docker-compose.dev.yml — `make up`.
@@ -59,7 +59,7 @@ services:
       # Loopback only (#755): the app has no TLS and no auth in front of the
       # limiter, so it must not be reachable except through a proxy on this host
       # (the bundled Caddy reaches it over the compose network, not this port).
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-16701}:16701"
     depends_on:
       postgres:
         condition: service_healthy

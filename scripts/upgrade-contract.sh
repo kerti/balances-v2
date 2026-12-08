@@ -23,7 +23,7 @@
 #   - PREV_REF (optional) overrides the baseline ref; defaults to the most
 #     recent tag reachable from HEAD.
 #   - HEALTHZ_PORT (optional) is the port the boot check listens on (default
-#     8098, off the 8080 dev port).
+#     8098, off the 16701 dev port).
 set -euo pipefail
 
 : "${DATABASE_URL:?set DATABASE_URL to a fresh, empty database}"

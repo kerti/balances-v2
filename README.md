@@ -73,7 +73,7 @@ serves the app on a single origin — no build step.
 
 ```sh
 cp .env.example .env          # edit: pin BALANCES_TAG, set APP_URL + Google OAuth client
-docker compose up             # migrations apply once, then login at http://localhost:8080
+docker compose up             # migrations apply once, then login at http://localhost:16701
 ```
 
 Upgrade by bumping `BALANCES_TAG` and running `docker compose pull && docker compose up -d`. The full
@@ -90,12 +90,12 @@ Prerequisites: Docker (OrbStack recommended on macOS), Go 1.27.4+, Node 26+ (`.n
 make setup                    # first clone only: git hooks + frontend deps + seed .env
 make up                       # starts Postgres + Mailpit (docker-compose.dev.yml)
 make backend-migrate-up       # applies pending migrations
-make backend-run              # http://localhost:8080  (terminal 1)
-make frontend-dev             # http://localhost:5173  (terminal 2)
+make backend-run              # http://localhost:16701  (terminal 1)
+make frontend-dev             # http://localhost:5191  (terminal 2)
 ```
 
 Mailpit's web UI is at <http://localhost:8025> for inspecting dev emails. The Vite dev server proxies
-`/healthz` and `/api/*` to the backend at `:8080`. `make help` lists every target.
+`/healthz` and `/api/*` to the backend at `:16701`. `make help` lists every target.
 
 **Going deeper?** [`docs/architecture.md`](docs/architecture.md) is how the pieces fit;
 [`CONTRIBUTING.md`](CONTRIBUTING.md) is the workflow; [`CONTEXT.md`](CONTEXT.md) is the domain glossary;
