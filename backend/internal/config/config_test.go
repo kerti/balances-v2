@@ -96,9 +96,9 @@ func TestLoad_Defaults(t *testing.T) {
 		t.Errorf("EmailEnabled = false, want default true")
 	}
 	// With neither APP_URL nor the individual URL vars set, the split-origin dev
-	// defaults stand (Vite SPA on :5191, API on :16701).
-	if cfg.FrontendURL != "http://localhost:5191" {
-		t.Errorf("FrontendURL = %q, want default http://localhost:5191", cfg.FrontendURL)
+	// defaults stand (Vite on :16701, proxying /api).
+	if cfg.FrontendURL != "http://localhost:16701" {
+		t.Errorf("FrontendURL = %q, want default http://localhost:16701", cfg.FrontendURL)
 	}
 	if cfg.BackendURL != "http://localhost:16701" {
 		t.Errorf("BackendURL = %q, want default http://localhost:16701", cfg.BackendURL)

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // E2E against a dedicated balances_e2e backend (port 8099) + a dedicated vite
-// instance (port 5273) so the developer's 16701/5191 dev servers are never
+// instance (port 5273) so the developer's 16701/5192 dev servers are never
 // touched. Auth is injected as a session cookie via storageState (global
 // setup) rather than driving Google OAuth — see ADR-0024. The DB is seeded by
 // `make e2e` before Playwright launches, so the backend's auto-migrate is a

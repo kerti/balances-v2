@@ -90,12 +90,12 @@ Prerequisites: Docker (OrbStack recommended on macOS), Go 1.27.4+, Node 26+ (`.n
 make setup                    # first clone only: git hooks + frontend deps + seed .env
 make up                       # starts Postgres + Mailpit (docker-compose.dev.yml)
 make backend-migrate-up       # applies pending migrations
-make backend-run              # http://localhost:16701  (terminal 1)
-make frontend-dev             # http://localhost:5191  (terminal 2)
+make backend-run              # API on :5192            (terminal 1)
+make frontend-dev             # http://localhost:16701  (terminal 2)
 ```
 
 Mailpit's web UI is at <http://localhost:8025> for inspecting dev emails. The Vite dev server proxies
-`/healthz` and `/api/*` to the backend at `:16701`. `make help` lists every target.
+`/healthz` and `/api/*` to the backend at `:5192`. `make help` lists every target.
 
 **Going deeper?** [`docs/architecture.md`](docs/architecture.md) is how the pieces fit;
 [`CONTRIBUTING.md`](CONTRIBUTING.md) is the workflow; [`CONTEXT.md`](CONTEXT.md) is the domain glossary;

@@ -12,11 +12,12 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 )
 
-// Split-origin dev defaults: Vite serves the SPA on :5191 and proxies /api to
-// the Go server on :16701 (ports: ADR-0059). Used when neither APP_URL nor the individual URL var
+// Dev defaults: Vite holds the one origin, :16701, and proxies /api to the Go
+// server on the dev-only PORT (5192), so the browser and a tunnel see the same
+// origin a release serves (ports: ADR-0059). Used when neither APP_URL nor the individual URL var
 // is set.
 const (
-	defaultFrontendURL      = "http://localhost:5191"
+	defaultFrontendURL      = "http://localhost:16701"
 	defaultBackendURL       = "http://localhost:16701"
 	defaultOAuthRedirectURL = "http://localhost:16701/api/auth/google/callback"
 	oauthCallbackPath       = "/api/auth/google/callback"
