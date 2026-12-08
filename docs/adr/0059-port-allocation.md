@@ -1,4 +1,4 @@
-# Port allocation: 16701 for the app, a 519x block for dev
+# Port allocation: 16701 is the one front door, a 519x block for dev
 
 Balances listened on the ports every project reaches for first: `8080` for the backend, Vite's
 `5173`, Postgres's `5432`. On a machine running more than one project they collide, and the
@@ -9,8 +9,8 @@ bind error that blames Balances). Working around it took an alternate set of por
 
 | Port | What | Where |
 |---|---|---|
-| `16701` | Backend: the app (API, and the SPA when `WEB_DIR` is set) | development, Docker image, compose, Fly |
-| `5191` | Vite dev server (`strictPort`) | development only |
+| `16701` | **The app's one origin.** Release: the Go binary (API + SPA). Development: the Vite dev server (`strictPort`), live code, proxying `/api` + `/healthz` to the dev backend | everywhere: dev, Docker image, compose, Fly, tunnels |
+| `5192` | Go backend in development (`PORT`, defaulted by the Makefile) | development only |
 | `5194` | Postgres, host side of `docker-compose.dev.yml` | development only |
 
 Three rules choose the numbers, and they matter more than the numbers themselves:
@@ -21,14 +21,22 @@ Three rules choose the numbers, and they matter more than the numbers themselves
 3. **Between 1024 and 32767.** Above that is the ephemeral range (49152+ on macOS, 32768+ on Linux),
    where an outbound connection can briefly hold the port and a bind fails at random.
 
-`16701` is **one port for every environment**: the Go binary serves the API and the SPA together
-([[adr-0030]]), so the dev backend, the image's `EXPOSE`, the compose mapping, the `Caddyfile` and
-Fly's `internal_port` all name the same number, and a proxy or tunnel in front of any of them points at
-one fact. Vite's proxy follows `PORT`, so overriding the backend port in `.env` moves both.
+`16701` is **one front door for every environment**. In a release the Go binary serves the API and
+the SPA together ([[adr-0030]]), so the image's `EXPOSE`, the compose mapping, the `Caddyfile` and
+Fly's `internal_port` all name it. In development **Vite holds it**, so the browser, a dev tunnel
+and every default URL (`FRONTEND_URL`, `BACKEND_URL`, the OAuth callback) see one origin, the same
+shape a release serves, with live code and hot reload. A tunnel or proxy in front of any environment
+points at `16701` and nothing else. The Go server's own `PORT` default stays `16701` (what a release
+listens on); the Makefile sets `PORT ?= 5192` for development, and Vite's proxy follows `PORT`.
+Running the dev backend outside `make` without `PORT` set collides with Vite on `16701`, so
+`.env.dev.example` sets it explicitly.
+
+The same convention gives each sibling project one `167xx` front door, which is what lets the dev
+tunnels be one rule: Balances `16701`, Uruni `16702`, Afloat `16703`.
 
 The rules and the `167xx` / `51xx` shape follow the sibling project Afloat, which holds `16703` and
-`5181`–`5187`. **This is Balances' own allocation, not a shared registry**: neither app depends on the
-other, and every port here is overridable (`PORT`, `APP_PORT`, `POSTGRES_PORT`), so a collision with
+`5181`–`5187`. Only the `167xx` front doors are shared across projects; the dev-only ports are
+Balances' own. Neither app depends on the other, and every port here is overridable (`PORT`, `APP_PORT`, `POSTGRES_PORT`), so a collision with
 something else on the machine is a setting, not a patch.
 
 ## Not changed
@@ -45,7 +53,8 @@ something else on the machine is a setting, not a patch.
   set `PORT=8080`. The **host** port is `APP_PORT`, so an `.env` that already sets `APP_PORT=8080`
   keeps every proxy and bookmark working. `SELF-HOSTING.md` carries the upgrade note.
 - **Google OAuth in development** needs `http://localhost:16701/api/auth/google/callback` added to the
-  OAuth client's redirect URIs.
+  OAuth client's redirect URIs (or `<APP_URL>/api/auth/google/callback` when a tunnel sets `APP_URL`).
+  The callback now goes through Vite's proxy, so the session cookie is set on the same origin the SPA runs on.
 - **Existing dev `.env` files** keep their old explicit `PORT` / `POSTGRES_PORT` / `DATABASE_URL`
   values until edited; nothing breaks, they just don't move.
 - Supersedes the port numbers in [[adr-0020]] (the `envDefault`) and [[adr-0037]] (the compose

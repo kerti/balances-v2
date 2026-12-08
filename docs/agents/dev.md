@@ -39,7 +39,7 @@ don't go hunting for a code bug. `make restart` bounces both servers.
 
 Dev is split-origin — Vite serves the SPA and proxies `/api` + `/healthz` to the backend on `PORT` —
 but Vite is the *only* origin a browser touches, and the backend ships no CORS middleware. So point
-the tunnel at **Vite (5191)**, never the backend: that also mirrors the single-domain shape the
+the tunnel at **Vite (16701)**, never the backend (5192): that also mirrors the single-domain shape the
 Docker image serves (ADR-0037).
 
 Three settings in `.env` need the external hostname:
@@ -55,7 +55,7 @@ fills fields left *unset*, and `.env.dev.example` ships all three pinned to loca
 `APP_URL` is silently ignored. `make restart` is enough to pick everything up; the Makefile's bare
 `export` is what carries `VITE_DEV_ALLOWED_HOSTS` from `.env` into the vite child process.
 
-`COOKIE_SECURE=true` stops the session cookie riding plain `http://localhost:5191`, so while exposed,
+`COOKIE_SECURE=true` stops the session cookie riding plain `http://localhost:16701`, so while exposed,
 use the external URL only. Reverting is the same edit backwards.
 
 Add `<APP_URL>/api/auth/google/callback` to the OAuth client's authorized redirect URIs in Google

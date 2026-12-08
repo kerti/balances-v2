@@ -7,8 +7,8 @@ The mental model you'd otherwise assemble by reading a dozen ADRs. This page is 
 ## What it is
 
 A single Go binary that serves a JSON API under `/api` **and** the built React SPA from the same
-origin (ADR-0030). In dev the two run split — Vite on `:5191` proxying `/api` + `/healthz` to the
-backend on `:16701`; in production/self-host one container serves both (`WEB_DIR` set → the SPA
+origin (ADR-0030). In dev the two run split — Vite on `:16701` proxying `/api` + `/healthz` to the
+backend on `:5192`; in production/self-host one container serves both (`WEB_DIR` set → the SPA
 catch-all mounts; unset in dev). Postgres is the only backing store (ADR-0013); there is no cache,
 queue, or second service.
 
