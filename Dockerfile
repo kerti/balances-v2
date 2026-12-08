@@ -51,7 +51,7 @@ COPY --from=web /web/dist /app/web
 # the aggregate for the Go binary + SPA bundle, plus the curated font OFL texts.
 COPY THIRD-PARTY-NOTICES /app/THIRD-PARTY-NOTICES
 COPY frontend/licenses /app/licenses
-EXPOSE 8080
+EXPOSE 16701
 USER nonroot:nonroot
 # WEB_DIR (set in fly.toml) makes the binary serve /app/web alongside /api.
 # Migrations run via the fly.toml release_command; the default command serves.

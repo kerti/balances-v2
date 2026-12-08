@@ -6,9 +6,11 @@ import { VitePWA } from "vite-plugin-pwa";
 
 // API_PROXY_TARGET lets the E2E run point the dev server at a backend on a
 // non-default port (the balances_e2e instance) without disturbing the
-// developer's 8080 dev backend. Defaults to 8080 for normal `npm run dev`.
+// developer's dev backend. Otherwise it follows PORT (exported from .env by the
+// Makefile), defaulting to 16701 (ADR-0059).
 // See ADR-0024.
-const apiProxyTarget = process.env.API_PROXY_TARGET ?? "http://localhost:8080";
+const apiProxyTarget =
+  process.env.API_PROXY_TARGET ?? `http://localhost:${process.env.PORT ?? "16701"}`;
 
 // The installable PWA (ADR-0055). Two rules shape everything here: the service
 // worker precaches the built shell and nothing else — no runtimeCaching, so no
@@ -64,6 +66,8 @@ export default defineConfig({
     },
   },
   server: {
+    port: 5191,
+    strictPort: true,
     host: true,
     allowedHosts: process.env.VITE_DEV_ALLOWED_HOSTS?.split(",") ?? [],
     proxy: {

@@ -12,19 +12,19 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 )
 
-// Split-origin dev defaults: Vite serves the SPA on :5173 and proxies /api to
-// the Go server on :8080. Used when neither APP_URL nor the individual URL var
+// Split-origin dev defaults: Vite serves the SPA on :5191 and proxies /api to
+// the Go server on :16701 (ports: ADR-0059). Used when neither APP_URL nor the individual URL var
 // is set.
 const (
-	defaultFrontendURL      = "http://localhost:5173"
-	defaultBackendURL       = "http://localhost:8080"
-	defaultOAuthRedirectURL = "http://localhost:8080/api/auth/google/callback"
+	defaultFrontendURL      = "http://localhost:5191"
+	defaultBackendURL       = "http://localhost:16701"
+	defaultOAuthRedirectURL = "http://localhost:16701/api/auth/google/callback"
 	oauthCallbackPath       = "/api/auth/google/callback"
 )
 
 type Config struct {
 	DatabaseURL string `env:"DATABASE_URL,required"`
-	Port        int    `env:"PORT" envDefault:"8080"`
+	Port        int    `env:"PORT" envDefault:"16701"`
 	LogFormat   string `env:"LOG_FORMAT" envDefault:"text"`
 
 	// WebDir, when set, makes the server serve the built SPA from that directory
