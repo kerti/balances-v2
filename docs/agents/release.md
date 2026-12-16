@@ -87,7 +87,10 @@ Run from a clean, up-to-date `main`.
    apply-order == merge-order. The human squash-merge is the serialization point where this surfaces.
 
 5. **CI is green on `main`.** `gh run list --branch main --limit 5`. The tag deploys whatever `main`
-   points at — never tag a red `main`.
+   points at — never tag a red `main`. Then run `make preview` and click through the release build
+   at `http://localhost:16714`: service worker, real version string, the binary's own headers, none
+   of which dev (Vite) or the headless e2e shows. A bug found here costs a commit; found on the Fly
+   `preview`, it costs another tag. `make preview-stop` when done.
 
 6. **Bump the self-host operator default tag — BEFORE the tag, not after.** If this cut is the new
    recommended self-hostable version, point `BALANCES_TAG` at it in **four** places:

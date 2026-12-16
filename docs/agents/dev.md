@@ -35,6 +35,22 @@ binary is rebuilt, and the auto-migrate-on-`serve` masks this — migrations app
 keeps running. If a backend test passes locally but the dev server shows old behavior, restart first;
 don't go hunting for a code bug. `make restart` bounces both servers.
 
+### The release build, locally: `make preview`
+
+`make preview` builds what a release ships (SPA with `VITE_APP_VERSION`, Go binary with the
+`-ldflags` version, the SPA served from `WEB_DIR`) and runs it in the background on
+**`http://localhost:16714`** (grid role 4). Use it before a tag: Vite runs no service worker and
+sends none of the binary's headers, so dev can't show those.
+
+- **Its own database**, `balances_preview`, created on first run and **kept between runs**.
+  `make preview-reset` stops the preview and wipes it. Never the dev or e2e database.
+- **Local sign-in only** (Google off), so it works from a phone too. Found the first household by
+  registering.
+- `make preview` rebuilds and restarts; `make preview-stop` stops it; `make servers-status` lists it.
+  Log: `/tmp/balances-preview.log`. It refuses to start if something else holds `16714`.
+- `APP_URL` is `http://localhost:16714`. To reach it from a phone through a tunnel, run
+  `make preview PREVIEW_URL=https://<tunnel-host>` so the origin checks match.
+
 ## Exposing the dev server (tunnel / reverse proxy)
 
 Dev is split-origin — Vite serves the SPA and proxies `/api` + `/healthz` to the backend on `PORT` —
