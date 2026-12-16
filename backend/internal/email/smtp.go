@@ -23,7 +23,7 @@ import (
 const defaultSendTimeout = 30 * time.Second
 
 // SMTPConfig configures a plain-SMTP Mailer. In dev this points at Mailpit
-// (localhost:1025, no auth, no TLS). In production the same shape can target
+// (localhost:16716, no auth, no TLS). In production the same shape can target
 // any SMTP relay; if/when Resend becomes the primary provider we'll add a
 // separate ResendMailer alongside this one rather than retrofitting SMTP.
 type SMTPConfig struct {

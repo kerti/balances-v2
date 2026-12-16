@@ -153,7 +153,7 @@ caller's `state`), and `/token` (validates client creds via either `client_secre
 `cmd/balances`), so login lands as the *seeded* Alice. A fresh RSA key is generated per boot; tokens
 live only as long as the process.
 
-**Orchestration.** `make e2e` builds the binary, launches `mock-oidc` (:8090), waits for its
+**Orchestration.** `make e2e` builds the binary, launches `mock-oidc` (:16718), waits for its
 discovery endpoint, then hands off to Playwright and kills the mock on exit. The mock must be up
 *before* the backend boots because `auth.New` runs discovery at startup. Playwright's backend
 `webServer` env points `OIDC_ISSUER_URL` / client creds / `OAUTH_REDIRECT_URL` / `FRONTEND_URL` at

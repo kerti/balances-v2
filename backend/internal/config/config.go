@@ -12,20 +12,20 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 )
 
-// Dev defaults: Vite holds the one origin, :16701, and proxies /api to the Go
-// server on the dev-only PORT (5192), so the browser and a tunnel see the same
-// origin a release serves (ports: ADR-0059). Used when neither APP_URL nor the individual URL var
+// Dev defaults: Vite holds the one origin, :16710, and proxies /api to the Go
+// server on the dev-only PORT (16711), so the browser and a tunnel see the same
+// origin a release serves (ports: Uruni ADR-052). Used when neither APP_URL nor the individual URL var
 // is set.
 const (
-	defaultFrontendURL      = "http://localhost:16701"
-	defaultBackendURL       = "http://localhost:16701"
-	defaultOAuthRedirectURL = "http://localhost:16701/api/auth/google/callback"
+	defaultFrontendURL      = "http://localhost:16710"
+	defaultBackendURL       = "http://localhost:16710"
+	defaultOAuthRedirectURL = "http://localhost:16710/api/auth/google/callback"
 	oauthCallbackPath       = "/api/auth/google/callback"
 )
 
 type Config struct {
 	DatabaseURL string `env:"DATABASE_URL,required"`
-	Port        int    `env:"PORT" envDefault:"16701"`
+	Port        int    `env:"PORT" envDefault:"16710"`
 	LogFormat   string `env:"LOG_FORMAT" envDefault:"text"`
 
 	// WebDir, when set, makes the server serve the built SPA from that directory
@@ -122,7 +122,7 @@ type Config struct {
 	EmailEnabled bool `env:"EMAIL_ENABLED" envDefault:"true"`
 
 	SMTPHost         string `env:"SMTP_HOST" envDefault:"localhost"`
-	SMTPPort         int    `env:"SMTP_PORT" envDefault:"1025"`
+	SMTPPort         int    `env:"SMTP_PORT" envDefault:"16716"`
 	SMTPUsername     string `env:"SMTP_USERNAME"`
 	SMTPPassword     string `env:"SMTP_PASSWORD"`
 	EmailFromAddress string `env:"EMAIL_FROM_ADDRESS" envDefault:"noreply@balances.local"`

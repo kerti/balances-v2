@@ -28,6 +28,6 @@ test("OAuth callback backfills picture_url and the avatar renders the image", as
   // `picture` claim. The initials fallback must be gone.
   const img = page.getByTestId("user-avatar-img");
   await expect(img).toBeVisible();
-  await expect(img).toHaveAttribute("src", "http://localhost:8090/avatar.png");
+  await expect(img).toHaveAttribute("src", "http://localhost:16718/avatar.png");
   await expect(page.getByTestId("user-avatar-fallback")).toHaveCount(0);
 });

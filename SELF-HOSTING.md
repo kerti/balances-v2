@@ -83,7 +83,7 @@ else to keep in sync.
 The fastest way to kick the tyres on the machine itself. No TLS, no domain.
 
 ```ini
-APP_URL=http://localhost:16701
+APP_URL=http://localhost:16710
 COOKIE_SECURE=false
 ```
 
@@ -92,12 +92,12 @@ docker compose up -d
 ```
 
 Compose starts PostgreSQL, waits for it to be healthy, runs the one-shot `migrate` service to apply
-all migrations, then starts the app. Open <http://localhost:16701>.
+all migrations, then starts the app. Open <http://localhost:16710>.
 
-For the OAuth client, the redirect URI is `http://localhost:16701/api/auth/google/callback` (Google
+For the OAuth client, the redirect URI is `http://localhost:16710/api/auth/google/callback` (Google
 permits `http` **only** for `localhost`).
 
-The compose file publishes the app on `127.0.0.1` only (`APP_PORT`, default `16701`), so even on a
+The compose file publishes the app on `127.0.0.1` only (`APP_PORT`, default `16710`), so even on a
 machine with open network interfaces nothing else can reach it directly. No proxy is in front, so no
 forwarding header is present: the login rate limiter keys every request on the address Docker
 connects from (the bridge gateway, which `TRUSTED_PROXIES`'s preset covers) — all your browsers on this
@@ -122,8 +122,8 @@ COOKIE_SECURE=true
 docker compose up -d
 ```
 
-The app is published on `127.0.0.1:APP_PORT` (default `16701`) — loopback only. Run your proxy on the
-**same machine**, point it at `http://127.0.0.1:16701`, and have it serve `https://balances.example.com`.
+The app is published on `127.0.0.1:APP_PORT` (default `16710`) — loopback only. Run your proxy on the
+**same machine**, point it at `http://127.0.0.1:16710`, and have it serve `https://balances.example.com`.
 Forward the `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For` headers as usual. A tunnel client
 (`cloudflared`, `tailscale funnel`, `ngrok`) running on the same machine is exactly this case.
 
@@ -170,7 +170,7 @@ Prerequisites:
 > **Using a tunnel (Cloudflare Tunnel, Tailscale Funnel, ngrok)? Use [topology 2](#2-bring-your-own-proxy)
 > instead.** A tunnel is outbound-only: there is no inbound port and no A/AAAA record pointing at your
 > machine, so Caddy can never complete the certificate challenge. It retries until Let's Encrypt
-> rate-limits it. The tunnel's edge already terminates TLS — point the tunnel at `http://<host>:16701`
+> rate-limits it. The tunnel's edge already terminates TLS — point the tunnel at `http://<host>:16710`
 > and use topology 2's settings as written.
 
 ```ini
@@ -226,7 +226,7 @@ cannot be automated. It takes about five minutes and you never have to touch it 
 
      | Topology | `APP_URL` | Authorised redirect URI |
      |---|---|---|
-     | Localhost trial | `http://localhost:16701` | `http://localhost:16701/api/auth/google/callback` |
+     | Localhost trial | `http://localhost:16710` | `http://localhost:16710/api/auth/google/callback` |
      | Proxy / Caddy | `https://balances.example.com` | `https://balances.example.com/api/auth/google/callback` |
 
      It must match scheme, host, port, and path **exactly** — no trailing slash, no `www` it doesn't
@@ -333,7 +333,7 @@ SMTP_PORT=1025
 EMAIL_FROM_ADDRESS=noreply@balances.local
 ```
 
-Mailpit's web UI (captured mail) is at `http://<host>:8025`. For real outbound mail, use your own
+Mailpit's web UI (captured mail) is at `http://<host>:16717`. For real outbound mail, use your own
 provider's SMTP credentials instead and set `EMAIL_FROM_ADDRESS` to an address that provider is
 authorised to send from.
 
@@ -373,8 +373,17 @@ upgrade itself.
 > to its address as described under [option 2](#2-bring-your-own-proxy). The app port is also now
 > published on `127.0.0.1` only. On Fly, `fly.toml` sets `TRUSTED_PROXIES = "fly"`.
 
-> **Upgrading from a release whose app listened on `8080`?** The container now listens on `16701`
-> ([ADR-0059](docs/adr/0059-port-allocation.md)). Take the new `docker-compose.yml` (and `Caddyfile`
+> **Upgrading from a release whose app listened on `16701`?** The container now listens on `16710`,
+> on the port grid Balances shares with its sibling projects
+> ([Uruni ADR-052](https://github.com/kerti/uruni/blob/main/docs/ADR/052-one-port-grid-across-sibling-projects.md),
+> which supersedes [ADR-0059](docs/adr/0059-port-allocation.md)). Take the new `docker-compose.yml`
+> (and `Caddyfile` if you use the bundled proxy) along with the new image. If your own `Caddyfile`,
+> proxy or tunnel targets `:16701`, point it at `:16710`. To keep everything as it was instead, set
+> `PORT=16701` and `APP_PORT=16701` in `.env`. The bundled Mailpit's host ports also moved, to
+> `16716` (SMTP) and `16717` (web UI); inside the compose network it is still `mailpit:1025`.
+
+> **Upgrading from a release whose app listened on `8080`?** The container then moved to `16701`
+> ([ADR-0059](docs/adr/0059-port-allocation.md)) and has since moved to `16710` (note above). Take the new `docker-compose.yml` (and `Caddyfile`
 > if you use the bundled proxy) along with the new image: an old compose file still maps to the
 > container's `8080`, where nothing listens any more. The **host** port is `APP_PORT`: if your `.env`
 > already sets `APP_PORT=8080`, your proxy and bookmarks keep working unchanged. To keep an old
@@ -485,7 +494,7 @@ app always sends `<APP_URL>/api/auth/google/callback`. Check, in the Google Clou
 
 - scheme matches (`http` vs `https`),
 - host matches exactly (no stray `www`, no IP-vs-hostname mismatch),
-- port matches (`:16701` for the localhost trial, none for a standard `https` domain),
+- port matches (`:16710` for the localhost trial, none for a standard `https` domain),
 - path is exactly `/api/auth/google/callback` with **no trailing slash**.
 
 Update `APP_URL` and the redirect URI together so they agree, then `docker compose up -d`.
@@ -512,8 +521,8 @@ actually touch:
 | Variable | Default | Purpose |
 |---|---|---|
 | `BALANCES_TAG` | `v0.9.0-alpha.13` | Released image tag to run. Pin a real version; bump to upgrade. |
-| `APP_PORT` | `16701` | Host port the single origin (SPA + `/api`) is published on. |
-| `APP_URL` | `http://localhost:16701` | The one origin the app is reached on. Derives frontend/backend URLs and the OAuth callback. |
+| `APP_PORT` | `16710` | Host port the single origin (SPA + `/api`) is published on. |
+| `APP_URL` | `http://localhost:16710` | The one origin the app is reached on. Derives frontend/backend URLs and the OAuth callback. |
 | `COOKIE_SECURE` | `false` | `true` once HTTPS is in front; `false` only for an http localhost trial. |
 | `CADDY_DOMAIN` | _(empty)_ | Domain for the bundled Caddy proxy profile. Leave empty unless using `--profile proxy`. |
 | `TRUSTED_PROXIES` | Docker private ranges (set by `docker-compose.yml`) | Comma-separated CIDRs (or bare IPs) of the proxies whose `X-Forwarded-For` the login/reset rate limiter believes; anything else is keyed on its own address. Overriding it **replaces** the preset. Empty = trust nothing. The literal `fly` is for Fly.io only. Replaces `TRUST_PROXY_HEADERS`. |

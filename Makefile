@@ -4,8 +4,8 @@
 .DEFAULT_GOAL := help
 
 -include .env
-# Dev backend port (ADR-0059): Vite holds 16701 in dev and proxies /api here.
-PORT ?= 5192
+# Dev backend port (port grid: Uruni ADR-052): Vite holds 16710 in dev and proxies /api here.
+PORT ?= 16711
 export
 
 # Dev scaffolding (postgres + mailpit) lives in docker-compose.dev.yml; the
@@ -47,7 +47,7 @@ E2E_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(E2E_DB
 # top of — never the dev DB. UPGRADE_PORT keeps the boot check off the dev ports.
 UPGRADE_DB   := balances_upgrade
 UPGRADE_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(UPGRADE_DB)?|')
-UPGRADE_PORT := 8098
+UPGRADE_PORT := 16715
 
 help:
 	@echo "balances-v2 — make targets (run 'make <target>')"
@@ -96,7 +96,7 @@ help:
 	@echo "  e2e-seed                migrate + reset balances_e2e to the fixture"
 	@echo "  e2e-backend             run the backend against balances_e2e (foreground)"
 	@echo "  upgrade-contract        migrate prev release tag -> HEAD on a throwaway DB + boot check (#368)"
-	@echo "  e2e-mock-oidc           run the fake OIDC provider (foreground, :8090)"
+	@echo "  e2e-mock-oidc           run the fake OIDC provider (foreground, :16718)"
 	@echo ""
 	@echo "Workflow helpers (terse output; see docs/agents/dev.md):"
 	@echo "  start-task              pre-flight: clean tree? GitHub access? then sync main"
@@ -308,13 +308,13 @@ restart: backend-restart frontend-restart
 
 # ----- e2e (Playwright; ADR-0024) -----------------------------------------
 # e2e            : full run — create DB, seed it, start the mock OIDC provider,
-#                  then Playwright launches its own backend (:8099) + vite
-#                  (:5273) and runs the suite
+#                  then Playwright launches its own backend (:16712) + vite
+#                  (:16713) and runs the suite
 # e2e-db-create  : create balances_e2e in the running container if missing
 # e2e-build      : build the backend binary that seed, mock-oidc and Playwright share
 # e2e-seed       : migrate + reset balances_e2e to the Playwright fixture, print SESSION_ID
 # e2e-backend    : run the backend against balances_e2e (foreground)
-# e2e-mock-oidc  : run the fake OIDC provider in the foreground (:8090) for debugging
+# e2e-mock-oidc  : run the fake OIDC provider in the foreground (:16718) for debugging
 #
 # The seed runs synchronously before Playwright so balances_e2e is fully
 # migrated by the time Playwright's backend boots (auto-migrate becomes a
@@ -322,7 +322,7 @@ restart: backend-restart frontend-restart
 # the backend boots, because auth.New does OIDC discovery at startup — so `e2e`
 # starts it, waits for its discovery endpoint, then hands off to Playwright and
 # kills it on exit. Playwright owns the e2e backend/vite lifecycle on dedicated
-# ports, so the 16701/5192 dev servers are never touched.
+# ports, so the 16710/16711 dev servers are never touched.
 
 # Build the backend once; seed, mock-oidc and Playwright's webServer all run this
 # binary rather than each paying a `go run` compile+link.
@@ -335,7 +335,7 @@ e2e: e2e-db-create e2e-build
 	  MOCK_PID=$$!; \
 	  trap "kill $$MOCK_PID 2>/dev/null" EXIT; \
 	  for i in $$(seq 1 50); do \
-	    curl -sf http://localhost:8090/.well-known/openid-configuration >/dev/null && break; \
+	    curl -sf http://localhost:16718/.well-known/openid-configuration >/dev/null && break; \
 	    sleep 0.2; \
 	  done; \
 	  ( cd frontend && E2E_DATABASE_URL="$(E2E_DATABASE_URL)" E2E_BACKEND_BIN="$(E2E_BIN)" npm run test:e2e -- $(E2E_ARGS) )
@@ -351,7 +351,7 @@ e2e-ci: e2e-build
 	  MOCK_PID=$$!; \
 	  trap "kill $$MOCK_PID 2>/dev/null" EXIT; \
 	  for i in $$(seq 1 50); do \
-	    curl -sf http://localhost:8090/.well-known/openid-configuration >/dev/null && break; \
+	    curl -sf http://localhost:16718/.well-known/openid-configuration >/dev/null && break; \
 	    sleep 0.2; \
 	  done; \
 	  ( cd frontend && E2E_DATABASE_URL="$(E2E_DATABASE_URL)" E2E_BACKEND_BIN="$(E2E_BIN)" npm run test:e2e -- $(E2E_ARGS) )

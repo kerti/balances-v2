@@ -341,7 +341,7 @@ const (
 	// id_token, so the real OAuth callback runs SetUserPicture against Alice and
 	// the UserAvatar component can load a real image instead of falling back to
 	// initials. Local URL so the browser can actually fetch it offline.
-	e2eAlicePictureURL = "http://localhost:8090/avatar.png"
+	e2eAlicePictureURL = "http://localhost:16718/avatar.png"
 )
 
 // seedE2ECmd resets the dedicated balances_e2e database to a known fixture:

@@ -1,17 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// E2E against a dedicated balances_e2e backend (port 8099) + a dedicated vite
-// instance (port 5273) so the developer's 16701/5192 dev servers are never
+// E2E against a dedicated balances_e2e backend (port 16712) + a dedicated vite
+// instance (port 16713) so the developer's 16710/16711 dev servers are never
 // touched. Auth is injected as a session cookie via storageState (global
 // setup) rather than driving Google OAuth — see ADR-0024. The DB is seeded by
 // `make e2e` before Playwright launches, so the backend's auto-migrate is a
 // no-op and there is no migration race. Entry point is `make e2e`.
-const E2E_BACKEND_PORT = 8099;
-const E2E_FRONTEND_PORT = 5273;
+const E2E_BACKEND_PORT = 16712;
+const E2E_FRONTEND_PORT = 16713;
 // The fake OIDC provider (cmd/balances mock-oidc) that `make e2e` launches
 // before Playwright boots the backend. Defaults here mirror mock-oidc's own
 // defaults; the backend discovers it at boot via OIDC_ISSUER_URL. See ADR-0024.
-const E2E_OIDC_ISSUER = "http://localhost:8090";
+const E2E_OIDC_ISSUER = "http://localhost:16718";
 const E2E_OIDC_CLIENT_ID = "e2e-client";
 const E2E_OIDC_CLIENT_SECRET = "e2e-secret";
 
@@ -64,7 +64,9 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `npm run dev -- --port ${E2E_FRONTEND_PORT} --strictPort`,
+      // --bypass-lock: Vite 8.4.1 refuses a second dev server per project, but
+      // this one is meant to run beside the developer's own, on its own port.
+      command: `npm run dev -- --port ${E2E_FRONTEND_PORT} --strictPort --bypass-lock`,
       env: { API_PROXY_TARGET: `http://localhost:${E2E_BACKEND_PORT}` },
       url: `http://localhost:${E2E_FRONTEND_PORT}`,
       reuseExistingServer: !process.env.CI,

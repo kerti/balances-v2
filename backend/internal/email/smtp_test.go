@@ -14,15 +14,15 @@ import (
 // Mailpit is not reachable, so this test is safe to run in environments
 // without the dev stack up.
 func TestSMTPMailer_SendToMailpit(t *testing.T) {
-	conn, err := net.DialTimeout("tcp", "localhost:1025", 200*time.Millisecond)
+	conn, err := net.DialTimeout("tcp", "localhost:16716", 200*time.Millisecond)
 	if err != nil {
-		t.Skip("mailpit not reachable on localhost:1025; skipping")
+		t.Skip("mailpit not reachable on localhost:16716; skipping")
 	}
 	_ = conn.Close()
 
 	m, err := email.NewSMTPMailer(email.SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "test@balances.local",
 	})
 	if err != nil {
