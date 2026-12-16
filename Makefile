@@ -1,4 +1,4 @@
-.PHONY: help brand up down logs ps backend-run backend-build backend-test backend-migrate-up backend-migrate-down backend-migrate-status backend-tidy backend-sqlc backend-sqlc-check backend-gen-ts-types backend-gen-ts-types-check licenses licenses-check frontend-install frontend-dev frontend-build backend-stop backend-restart frontend-stop frontend-restart restart servers-status e2e-db-create e2e-build e2e-seed e2e-backend e2e-mock-oidc e2e upgrade-contract start-task check qa-matrix qa-strict qa-gaps session-token hooks-install setup
+.PHONY: help brand up down logs ps backend-run backend-build backend-test backend-migrate-up backend-migrate-down backend-migrate-status backend-tidy backend-sqlc backend-sqlc-check backend-gen-ts-types backend-gen-ts-types-check licenses licenses-check frontend-install frontend-dev frontend-build backend-stop backend-restart frontend-stop frontend-restart restart servers-status e2e-db-create e2e-build e2e-seed e2e-backend e2e-mock-oidc e2e upgrade-contract preview preview-stop preview-reset start-task check qa-matrix qa-strict qa-gaps session-token hooks-install setup
 
 # `make` with no target prints help.
 .DEFAULT_GOAL := help
@@ -49,6 +49,17 @@ UPGRADE_DB   := balances_upgrade
 UPGRADE_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(UPGRADE_DB)?|')
 UPGRADE_PORT := 16715
 
+# Preview (#1032): the release build, locally, on grid role 4. Its own DB
+# (kept between runs; `preview-reset` wipes it), never dev or e2e.
+PREVIEW_PORT := 16714
+PREVIEW_URL  ?= http://localhost:$(PREVIEW_PORT)
+PREVIEW_DB   := balances_preview
+PREVIEW_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(PREVIEW_DB)?|')
+PREVIEW_BIN  := /tmp/balances-preview
+PREVIEW_PID  := /tmp/balances-preview.pid
+PREVIEW_LOG  := /tmp/balances-preview.log
+PREVIEW_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
 help:
 	@echo "balances-v2 — make targets (run 'make <target>')"
 	@echo ""
@@ -97,6 +108,11 @@ help:
 	@echo "  e2e-backend             run the backend against balances_e2e (foreground)"
 	@echo "  upgrade-contract        migrate prev release tag -> HEAD on a throwaway DB + boot check (#368)"
 	@echo "  e2e-mock-oidc           run the fake OIDC provider (foreground, :16718)"
+	@echo ""
+	@echo "Release build, locally (#1032):"
+	@echo "  preview                 build the release binary + SPA, serve on :$(PREVIEW_PORT) in the background (log: $(PREVIEW_LOG))"
+	@echo "  preview-stop            stop the preview"
+	@echo "  preview-reset           stop the preview and wipe its database ($(PREVIEW_DB))"
 	@echo ""
 	@echo "Workflow helpers (terse output; see docs/agents/dev.md):"
 	@echo "  start-task              pre-flight: clean tree? GitHub access? then sync main"
@@ -386,6 +402,56 @@ upgrade-contract:
 	    "DROP DATABASE IF EXISTS $(UPGRADE_DB) WITH (FORCE)" >/dev/null || true; \
 	  exit $$status
 
+# ----- preview: the release build, locally (#1032) -------------------------
+# Builds the way the Dockerfile does (VITE_APP_VERSION + -ldflags version, SPA
+# served from WEB_DIR) and runs it in the background on 16714 against its own
+# database. Local sign-in only (Google off), so it works from a phone too.
+# .env is exported to every recipe, so the URL/demo overrides are unset here:
+# the preview must look like a release, not the dev backend.
+preview: preview-stop
+	@if lsof -nP -iTCP:$(PREVIEW_PORT) -sTCP:LISTEN >/dev/null 2>&1; then \
+	  echo "✗ :$(PREVIEW_PORT) is held by a process make preview did not start:" >&2; \
+	  lsof -nP -iTCP:$(PREVIEW_PORT) -sTCP:LISTEN >&2; exit 1; \
+	fi
+	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
+	  "SELECT 1 FROM pg_database WHERE datname='$(PREVIEW_DB)'" | grep -q 1 \
+	  || docker exec $(PG_CONTAINER) createdb -U $(PG_USER) $(PREVIEW_DB)
+	@echo "preview: building $(PREVIEW_VERSION)"
+	@( cd frontend && VITE_APP_VERSION=$(PREVIEW_VERSION) npm run build ) > $(PREVIEW_LOG) 2>&1 \
+	  || { echo "✗ frontend build failed — tail of $(PREVIEW_LOG):" >&2; tail -n 20 $(PREVIEW_LOG) >&2; exit 1; }
+	@( cd backend && CGO_ENABLED=0 go build -trimpath -tags timetzdata \
+	  -ldflags="-s -w -X github.com/kerti/balances-v2/backend/internal/version.Version=$(PREVIEW_VERSION)" \
+	  -o $(PREVIEW_BIN) ./cmd/balances ) >> $(PREVIEW_LOG) 2>&1 \
+	  || { echo "✗ backend build failed — tail of $(PREVIEW_LOG):" >&2; tail -n 20 $(PREVIEW_LOG) >&2; exit 1; }
+	@env -u FRONTEND_URL -u BACKEND_URL -u OAUTH_REDIRECT_URL -u DEMO_MODE \
+	  DATABASE_URL="$(PREVIEW_DATABASE_URL)" PORT=$(PREVIEW_PORT) APP_URL="$(PREVIEW_URL)" \
+	  WEB_DIR="$(CURDIR)/frontend/dist" AUTH_GOOGLE_ENABLED=false AUTH_LOCAL_ENABLED=true \
+	  nohup $(PREVIEW_BIN) serve >> $(PREVIEW_LOG) 2>&1 < /dev/null & echo $$! > $(PREVIEW_PID)
+	@for i in $$(seq 1 100); do \
+	  curl -fsS http://localhost:$(PREVIEW_PORT)/healthz >/dev/null 2>&1 && { echo "preview: $(PREVIEW_URL) (pid $$(cat $(PREVIEW_PID)), log: $(PREVIEW_LOG))"; exit 0; }; \
+	  kill -0 $$(cat $(PREVIEW_PID)) 2>/dev/null || break; \
+	  sleep 0.1; \
+	done; \
+	echo "✗ preview failed to start — tail of $(PREVIEW_LOG):" >&2; \
+	tail -n 20 $(PREVIEW_LOG) >&2; rm -f $(PREVIEW_PID); exit 1
+
+preview-stop:
+	@if [ -f $(PREVIEW_PID) ]; then \
+	  pid=$$(cat $(PREVIEW_PID)); \
+	  if kill -0 $$pid 2>/dev/null && ps -p $$pid -o command= | grep -q '$(PREVIEW_BIN)'; then \
+	    kill $$pid; \
+	    for i in $$(seq 1 50); do kill -0 $$pid 2>/dev/null || break; sleep 0.1; done; \
+	    kill -9 $$pid 2>/dev/null || true; \
+	    echo "preview: stopped"; \
+	  fi; \
+	  rm -f $(PREVIEW_PID); \
+	fi
+
+preview-reset: preview-stop
+	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
+	  "DROP DATABASE IF EXISTS $(PREVIEW_DB) WITH (FORCE)" >/dev/null
+	@echo "preview db: $(PREVIEW_DB) wiped (recreated on the next make preview)"
+
 servers-status:
 	@if pgrep -f 'cmd/balances serve' >/dev/null; then \
 	  echo "backend:  running (pid $$(pgrep -f 'cmd/balances serve' | head -1))"; \
@@ -396,6 +462,11 @@ servers-status:
 	  echo "frontend: running (pid $$(pgrep -f 'frontend/node_modules/.bin/vite' | head -1))"; \
 	else \
 	  echo "frontend: stopped"; \
+	fi
+	@if [ -f $(PREVIEW_PID) ] && kill -0 $$(cat $(PREVIEW_PID)) 2>/dev/null; then \
+	  echo "preview:  running (pid $$(cat $(PREVIEW_PID)), $(PREVIEW_URL))"; \
+	else \
+	  echo "preview:  stopped"; \
 	fi
 
 # ---- Workflow helpers ----------------------------------------------------
