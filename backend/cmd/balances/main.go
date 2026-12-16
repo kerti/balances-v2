@@ -69,6 +69,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "session-token:", err)
 			os.Exit(1)
 		}
+	case "healthcheck":
+		if err := healthcheckCmd(); err != nil {
+			fmt.Fprintln(os.Stderr, "healthcheck:", err)
+			os.Exit(1)
+		}
 	case "mock-oidc":
 		if err := mockOIDCCmd(); err != nil {
 			fmt.Fprintln(os.Stderr, "mock-oidc failed:", err)
@@ -93,6 +98,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  reset-password <email>  mint a one-time set-password link for a local account")
 	fmt.Fprintln(os.Stderr, "  seed-e2e           reset the balances_e2e DB with Playwright fixtures")
 	fmt.Fprintln(os.Stderr, "  session-token <email>  mint a session and print its bearer token (dev/curl only)")
+	fmt.Fprintln(os.Stderr, "  healthcheck        probe this host's /healthz on PORT; exit 0 only on 200 (the image's HEALTHCHECK)")
 	fmt.Fprintln(os.Stderr, "  mock-oidc          run the E2E fake OIDC provider (ADR-0024)")
 }
 

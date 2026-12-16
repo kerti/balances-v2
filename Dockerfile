@@ -55,5 +55,8 @@ EXPOSE 16710
 USER nonroot:nonroot
 # WEB_DIR (set in fly.toml) makes the binary serve /app/web alongside /api.
 # Migrations run via the fly.toml release_command; the default command serves.
+# Distroless has no shell or curl, so the binary probes its own /healthz (#1013).
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["/app/balances", "healthcheck"]
 ENTRYPOINT ["/app/balances"]
 CMD ["serve"]
