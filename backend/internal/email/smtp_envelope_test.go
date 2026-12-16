@@ -15,7 +15,7 @@ import (
 func TestNewSMTPMailer_EnvelopeFromDisplayName(t *testing.T) {
 	m, err := NewSMTPMailer(SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "Balances <noreply@example.com>",
 	})
 	if err != nil {
@@ -29,7 +29,7 @@ func TestNewSMTPMailer_EnvelopeFromDisplayName(t *testing.T) {
 func TestNewSMTPMailer_EnvelopeBareUnchanged(t *testing.T) {
 	m, err := NewSMTPMailer(SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "noreply@example.com",
 	})
 	if err != nil {
@@ -46,7 +46,7 @@ func TestNewSMTPMailer_EnvelopeBareUnchanged(t *testing.T) {
 func TestNewSMTPMailer_RefusesUnparseableFrom(t *testing.T) {
 	m, err := NewSMTPMailer(SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "not-an-address",
 	})
 	if err != nil {
@@ -74,7 +74,7 @@ func TestNewSMTPMailer_RefusesUnparseableFrom(t *testing.T) {
 func TestNewSMTPMailer_StripsTrailingNewline(t *testing.T) {
 	m, err := NewSMTPMailer(SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "noreply@example.com\n",
 	})
 	if err != nil {
@@ -94,7 +94,7 @@ func TestNewSMTPMailer_StripsTrailingNewline(t *testing.T) {
 func TestNewSMTPMailer_RejectsHeaderInjection(t *testing.T) {
 	m, err := NewSMTPMailer(SMTPConfig{
 		Host: "localhost",
-		Port: 1025,
+		Port: 16716,
 		From: "noreply@example.com\r\nBcc: attacker@evil.example",
 	})
 	if err != nil {

@@ -1,5 +1,10 @@
 # Port allocation: 16701 is the one front door, a 519x block for dev
 
+> **Superseded** by [Uruni ADR-052](https://github.com/kerti/uruni/blob/main/docs/ADR/052-one-port-grid-across-sibling-projects.md)
+> (one port grid across sibling projects; Balances owns `1671x`, front door `16710`), adopted in #1033.
+> The rules below (never a service default, never 5000/7000, stay in 1024–32767) carry into ADR-052.
+> Kept as history.
+
 Balances listened on the ports every project reaches for first: `8080` for the backend, Vite's
 `5173`, Postgres's `5432`. On a machine running more than one project they collide, and the
 failure is a confusing one (a dev server that "starts" but answers with someone else's app, or a

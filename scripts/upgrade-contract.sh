@@ -23,12 +23,12 @@
 #   - PREV_REF (optional) overrides the baseline ref; defaults to the most
 #     recent tag reachable from HEAD.
 #   - HEALTHZ_PORT (optional) is the port the boot check listens on (default
-#     8098, off the dev ports).
+#     16715, off the dev ports).
 set -euo pipefail
 
 : "${DATABASE_URL:?set DATABASE_URL to a fresh, empty database}"
 PREV_REF="${PREV_REF:-$(git describe --tags --abbrev=0)}"
-HEALTHZ_PORT="${HEALTHZ_PORT:-8098}"
+HEALTHZ_PORT="${HEALTHZ_PORT:-16715}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKTREE="$(mktemp -d)/prev"

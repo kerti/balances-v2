@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 // browser (#274). The default mock-OIDC flow always issues the seeded Alice, so
 // login.spec.ts can only ever exercise the existing-user branch — it can never
 // reach the gate, which fires only for a google_sub with no matching user. Here
-// we set the `mock_oidc_sub` cookie on the mock-oidc origin (:8090), which the
+// we set the `mock_oidc_sub` cookie on the mock-oidc origin (:16718), which the
 // browser sends on the top-level redirect to /authorize; mock-oidc then mints an
 // id_token for that fresh sub (mockoidc.go). GetUserByGoogleSub misses, the
 // callback records a handshake and bounces to /onboarding, and the founder choice
@@ -19,7 +19,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 // The mock-oidc origin the e2e backend discovers via OIDC_ISSUER_URL
 // (playwright.config.ts) — where the sub-selecting cookie must live.
-const MOCK_OIDC_ORIGIN = "http://localhost:8090";
+const MOCK_OIDC_ORIGIN = "http://localhost:16718";
 
 // covers: INV-JOURNEYS-04
 test(

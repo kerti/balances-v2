@@ -33,8 +33,8 @@ import (
 // Defaults match the values playwright.config.ts feeds the E2E backend; the
 // MOCK_OIDC_* env vars exist so the Makefile can override without code edits.
 const (
-	mockOIDCDefaultAddr         = ":8090"
-	mockOIDCDefaultIssuer       = "http://localhost:8090"
+	mockOIDCDefaultAddr         = ":16718"
+	mockOIDCDefaultIssuer       = "http://localhost:16718"
 	mockOIDCDefaultClientID     = "e2e-client"
 	mockOIDCDefaultClientSecret = "e2e-secret"
 	mockOIDCKeyID               = "e2e-key-1"

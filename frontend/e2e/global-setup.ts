@@ -43,7 +43,7 @@ export default async function globalSetup() {
         // login to light. The seeded row defaults to dark (users.theme, migration
         // 00024); pinning localStorage to match skips the reconcile. To exercise
         // the light UI, switch via the Settings dropdown (see theme.spec.ts).
-        origin: "http://localhost:5273",
+        origin: "http://localhost:16713",
         localStorage: [
           { name: "balances.locale", value: "en-GB" },
           { name: "balances.theme", value: "dark" },
