@@ -52,7 +52,7 @@ do when something goes wrong.
   separate.
 
 - A pinned release tag. The image is published to the GitHub Container Registry as
-  `ghcr.io/kerti/balances:<tag>` (e.g. `v0.9.0-alpha.13`). **No `latest` tag is published** — you always pin a
+  `ghcr.io/kerti/balances:<tag>` (e.g. `v0.9.0-alpha.14`). **No `latest` tag is published** — you always pin a
   real version so upgrades are deliberate. Browse releases at
   <https://github.com/kerti/balances-v2/releases>. Compose treats `BALANCES_TAG` as **required**: leave
   it unset and `docker compose up` refuses to start with `required variable BALANCES_TAG is missing a
@@ -67,7 +67,7 @@ hosted deployment.
 All three start from the same `.env`. Open it and set, at minimum:
 
 ```sh
-BALANCES_TAG=v0.9.0-alpha.13 # the release you want to run
+BALANCES_TAG=v0.9.0-alpha.14 # the release you want to run
 POSTGRES_PASSWORD=...        # change this for anything past a localhost trial
 GOOGLE_CLIENT_ID=...         # see "Google OAuth client" below
 GOOGLE_CLIENT_SECRET=...
@@ -366,6 +366,14 @@ upgrade itself.
 > Always read the [release notes](https://github.com/kerti/balances-v2/releases) for the version
 > you're moving to. A **major** bump means there is something there you need to act on.
 
+> **Upgrading from `v0.9.0-alpha.13` or earlier?** The app now listens on port `16710` inside the
+> container, not `8080`. Bumping `BALANCES_TAG` alone leaves your old `docker-compose.yml` and
+> `Caddyfile` pointing at `8080`, and the app becomes unreachable. Before `up -d`, pull the new
+> `docker-compose.yml` and `Caddyfile` from the tag you're moving to (`git pull`, or `git checkout
+> <tag>`). The other option is to keep your old files and add `PORT=8080` to `.env`. Your `APP_PORT`
+> (the host side) still works as set. If you use the bundled Mailpit, check that `.env` sets
+> `SMTP_PORT=1025`, because the built-in default is no longer `1025`.
+
 > **Upgrading from a release that used `TRUST_PROXY_HEADERS`?** That variable is gone, and the server
 > **refuses to start** while it is set (a one-line error says what to use instead). Delete the line
 > from `.env`. With the bundled Caddy, or a proxy on the same machine, nothing replaces it — the compose
@@ -520,7 +528,7 @@ actually touch:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `BALANCES_TAG` | `v0.9.0-alpha.13` | Released image tag to run. Pin a real version; bump to upgrade. |
+| `BALANCES_TAG` | `v0.9.0-alpha.14` | Released image tag to run. Pin a real version; bump to upgrade. |
 | `APP_PORT` | `16710` | Host port the single origin (SPA + `/api`) is published on. |
 | `APP_URL` | `http://localhost:16710` | The one origin the app is reached on. Derives frontend/backend URLs and the OAuth callback. |
 | `COOKIE_SECURE` | `false` | `true` once HTTPS is in front; `false` only for an http localhost trial. |
