@@ -35,7 +35,7 @@ async function openAndCheck(page: Page, open: () => Promise<void>, label: string
   await expect(dialog).toHaveCount(0);
 }
 
-// covers: INV-PRESENTATION-26
+// covers: INV-PRESENTATION-26, INV-PRESENTATION-29
 test(
   "no two interactive controls overlap on the main screens and dialogs at 390 and 900px",
   { tag: "@smoke" },
@@ -384,6 +384,24 @@ test(
       await expect(page.getByTestId("chart-range-All")).toHaveAttribute("aria-checked", "false");
       await page.reload();
       await expect(page.getByTestId("chart-range-1Y")).toHaveAttribute("aria-checked", "true");
+
+      // One Brush drag carries the window all the way (it used to stop after a
+      // month: the chart re-render reset the Brush mid-drag).
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await page.goto("/");
+      const handle = page.locator(".recharts-brush-traveller").first();
+      await page.getByTestId("chart-range-All").click();
+      const allLabel = await handle.getAttribute("aria-label");
+      await page.getByTestId("chart-range-1Y").click();
+      await expect(handle).not.toHaveAttribute("aria-label", allLabel!);
+      const hb = (await handle.boundingBox())!;
+      await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+      await page.mouse.down();
+      for (let i = 1; i <= 20; i++) {
+        await page.mouse.move(hb.x - i * 40, hb.y + hb.height / 2);
+      }
+      await page.mouse.up();
+      await expect(handle).toHaveAttribute("aria-label", allLabel!);
 
       // --- The Assets overview (#839 chart grid). The seed has one month, so
       // the share-over-time card doesn't render here; this guards the page's

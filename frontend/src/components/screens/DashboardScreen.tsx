@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -63,6 +63,25 @@ export function DashboardScreen() {
   // Q15c: a second display currency under the headline. Local-only state; off
   // by default. Offered only to multi-currency households that have ≥1 rate.
   const [secondaryCurrency, setSecondaryCurrency] = useState(readSecondaryCurrency);
+  // Memoized: a fresh array each render resets the chart's Brush mid-drag.
+  // The net-worth line decomposed into its three secondary composition lines
+  // (assets with receivables folded in, liabilities as a positive magnitude,
+  // investments) — ADR-0001 Presentation / INV-PRESENTATION-07. Colours are the
+  // CVD-validated composition tokens from index.css; labels reuse the breakdown
+  // strings so the chart legend and the "Where it's held" card agree.
+  const chart = useMemo(() => {
+    if (!reports || reports.length === 0) return null;
+    const composition = netWorthComposition(reports);
+    return {
+      snapshots: reports.map((r) => ({ year_month: r.year_month, amount: r.nw_total })),
+      series: COMPOSITION_ORDER.map((key) => ({
+        key,
+        label: t(`breakdown.${key}`),
+        color: `var(--chart-${key})`,
+        snapshots: composition[key],
+      })),
+    };
+  }, [reports, t]);
   const chooseSecondaryCurrency = (c: string) => {
     setSecondaryCurrency(c);
     writeSecondaryCurrency(c);
@@ -91,6 +110,8 @@ export function DashboardScreen() {
     );
   }
 
+  if (!chart) return null;
+
   // Selection defaults to the most recent (current, in-progress) month.
   const latest = reports[reports.length - 1];
   const selected = reports.find((r) => r.year_month === selectedMonth) ?? latest;
@@ -101,19 +122,6 @@ export function DashboardScreen() {
   const previousYear = reports.find((r) => r.year_month.startsWith(prevYearPrefix)) ?? null;
   const isProvisional = selected === latest;
   const currency = selected.reporting_currency;
-
-  // The net-worth line decomposed into its three secondary composition lines
-  // (assets with receivables folded in, liabilities as a positive magnitude,
-  // investments) — ADR-0001 Presentation / INV-PRESENTATION-07. Colours are the
-  // CVD-validated composition tokens from index.css; labels reuse the breakdown
-  // strings so the chart legend and the "Where it's held" card agree.
-  const composition = netWorthComposition(reports);
-  const compositionSeries = COMPOSITION_ORDER.map((key) => ({
-    key,
-    label: t(`breakdown.${key}`),
-    color: `var(--chart-${key})`,
-    snapshots: composition[key],
-  }));
 
   // Side-by-side currencies the user can pick (multi-currency households only).
   const displayCurrencies = me?.multi_currency_enabled
@@ -151,14 +159,11 @@ export function DashboardScreen() {
               const report = reports.find((r) => r.year_month.startsWith(ym));
               if (report) setSelectedMonth(report.year_month);
             }}
-            snapshots={reports.map((r) => ({
-              year_month: r.year_month,
-              amount: r.nw_total,
-            }))}
+            snapshots={chart.snapshots}
             currency={currency}
             primaryLabel={t("chart.netWorthLegend")}
             primaryColor="var(--chart-networth)"
-            extraSeries={compositionSeries}
+            extraSeries={chart.series}
           />
         </CardContent>
       </Card>
