@@ -24,6 +24,7 @@ do when something goes wrong.
 - [Local accounts (no Google)](#local-accounts-no-google)
 - [Email (optional)](#email-optional)
 - [The upgrade contract](#the-upgrade-contract)
+  - [Verifying an image](#verifying-an-image)
 - [Backup and restore](#backup-and-restore)
 - [Data ownership and legal responsibility](#data-ownership-and-legal-responsibility)
 - [Troubleshooting](#troubleshooting)
@@ -396,6 +397,27 @@ upgrade itself.
 > container's `8080`, where nothing listens any more. The **host** port is `APP_PORT`: if your `.env`
 > already sets `APP_PORT=8080`, your proxy and bookmarks keep working unchanged. To keep an old
 > compose file working instead, set `PORT=8080` in `.env`.
+
+### Verifying an image
+
+Every release image is built by this repository's deploy workflow from the tagged commit, and
+carries a signed attestation saying so. Before you pull a new `BALANCES_TAG`, check it with the
+[GitHub CLI](https://cli.github.com) (signed in, `gh auth login`):
+
+```sh
+gh attestation verify oci://ghcr.io/kerti/balances:<tag> \
+  --repo kerti/balances-v2 \
+  --signer-workflow kerti/balances-v2/.github/workflows/deploy.yml
+```
+
+It succeeds only if the image's digest was attested by that workflow, and it names the commit and
+the run. Anything else means the image did not come from this repository: do not run it. Images
+from `v0.9.0-alpha.16` onward carry an attestation; earlier tags do not.
+
+The image also carries its software bill of materials (the Go modules compiled into the binary and
+the base image's packages, as SPDX) and its full build provenance:
+`docker buildx imagetools inspect ghcr.io/kerti/balances:<tag> --format '{{ json .SBOM }}'` prints the
+first, `--format '{{ json .Provenance }}'` the second.
 
 ## Backup and restore
 
