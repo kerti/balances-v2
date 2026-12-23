@@ -29,18 +29,17 @@ Read these first, in order:
 
 ## Where we are now
 
-**M1–M7 closed; M8 (next domain features) is the active milestone**, opened 2026-07-06. CI is green.
+**M1–M8 closed; M9 is the active milestone**, opened 2026-12-23. CI is green.
 
-- **Latest release:** `v0.9.0-alpha.15` — on `preview`; promote to `demo` by hand when wanted
-  (ADR-0049; promotion is a deliberate act, not a follow-on).
-- **Unreleased on `main`:** `git log v0.9.0-alpha.15..main` — the merged PRs and their closed issues
+- **Latest release:** `v0.9.0` (closes M8), on `demo`. The next milestone's tags start at
+  `v0.10.0-alpha.1`.
+- **Unreleased on `main`:** `git log v0.9.0..main` — the merged PRs and their closed issues
   are the record. Highlights carry into the next tag's release notes, not into this file.
-- **Deployment shape:** single-origin — one Fly app per environment (region `sin`) serves the SPA +
-  `/api`; Neon Postgres (per-env branch), Resend mail, Google + optional local OAuth. Custom domain
-  on Cloudflare DNS-only with Fly-managed TLS. Pre-release tags auto-deploy to `preview`; `demo` is
-  promoted manually by `workflow_dispatch` (build-once/promote-many). The bare `vX.Y.Z` → production
-  route stays dormant. (ADR-0029/0030/0031, routing revised by ADR-0049; runbook in
-  `docs/agents/release.md`.)
+- **Deployment shape:** single-origin. One Fly app, `balances-demo` (region `sin`), serves the SPA +
+  `/api`; Neon Postgres, Resend mail, Google + optional local OAuth. Custom domain on Cloudflare
+  DNS-only with Fly-managed TLS. **Every release tag auto-deploys to `demo`**; `workflow_dispatch`
+  redeploys an existing tag. `preview` is retired (ADR-0049 amendment, 2026-12-23), the same shape
+  as Uruni and Afloat. (ADR-0029/0030/0031/0049; runbook in `docs/agents/release.md`.)
 
 Per-milestone history — what each tag contained — is in the GitHub Releases, one entry per tag.
 
@@ -78,8 +77,8 @@ issue, PR, or ADR that owns it.
   ADR-0040). Access/portability is already satisfied by the backup/export epic (#52). Self-host (#116)
   is the zero-exposure option for anyone unwilling to accept hosted SaaS.
 - **Subdomain scheme** (#215, decided): nested product subtree — `app.balances.<domain>` for prod
-  (unmarked), `balances.<domain>` for the landing, `preview.`/`demo.` as siblings. **DNS-only, never
-  proxied.** Preview and demo are both migrated.
+  (unmarked), `balances.<domain>` for the landing, `demo.` as a sibling (`preview.` retired
+  2026-12-23). **DNS-only, never proxied.**
 - **Release labels:** every PR carries exactly one type label at merge —
   `enhancement` / `bug` / `documentation` / `dependencies`. Test-only and CI/dev/build tooling PRs go
   under **`enhancement`** (decided 2026-06-17 — no dedicated `chore`/`test` label).

@@ -7,6 +7,12 @@ PostgreSQL on **Neon**, and mail on **Resend** (already chosen in [[adr-0020]]).
 start — `preview`**; the developer's own machine serves as `dev` via a Cloudflare Tunnel, and
 `demo`/`production` are provisioned only when a real RC / production ship exists.
 
+## Amended (2026-12-23)
+
+`preview` is retired and `demo` is the only deployed environment. Every release tag deploys there
+(routing in [[adr-0049]]'s 2026-12-23 amendment). Where this ADR says "one environment deployed at
+the start, `preview`", read `demo`.
+
 ## Amended (2026-06-24)
 
 The custom-domain plan below is revised:

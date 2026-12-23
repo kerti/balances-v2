@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a batched alpha/rc/production release for balances-v2. Tag-driven SemVer pre-releases per ADR-0029/0030. Use when user says "cut a release", "ship alpha", "tag a release", or wants to publish a new version.
+description: Cut a batched alpha/rc/bare release for balances-v2. Tag-driven SemVer per ADR-0029/0030; every tag deploys to demo. Use when user says "cut a release", "ship alpha", "tag a release", or wants to publish a new version.
 ---
 
 # Release

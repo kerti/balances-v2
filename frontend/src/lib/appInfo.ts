@@ -17,9 +17,9 @@ export const APP_VERSION = resolveAppVersion(import.meta.env.VITE_APP_VERSION);
 // though the same built image is deployed everywhere (#354) — so it can't be a
 // Vite build-time constant. It's resolved at runtime from /healthz; see
 // useDeployEnv in @/hooks/useDeployEnv.
-export type DeployEnv = "preview" | "demo" | "production" | "self-hosted" | "local";
+export type DeployEnv = "demo" | "production" | "self-hosted" | "local";
 
-const DEPLOY_ENVS: readonly DeployEnv[] = ["preview", "demo", "production", "self-hosted", "local"];
+const DEPLOY_ENVS: readonly DeployEnv[] = ["demo", "production", "self-hosted", "local"];
 
 // Validate a raw value against the known targets, falling back to 'local' for
 // anything unset or unrecognised.

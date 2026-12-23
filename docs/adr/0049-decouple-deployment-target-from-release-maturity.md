@@ -6,6 +6,24 @@ release runbook). Routing is changed from *"the tag's pre-release suffix picks t
 [[adr-0030]] — single-origin Fly app, Neon per-env branch, Resend, CF DNS-only, `release_command`
 migrations, build-once/promote-many via GHCR ([[adr-0033]]) — stands unchanged.
 
+## Amended (2026-12-23): demo only, every tag deploys
+
+Ruled by the maintainer when closing M8. **`preview` is retired**, and every release tag deploys to
+`demo` automatically on push: bare `vX.Y.Z` as well as `-alpha.N` / `-beta.N` / `-rc.N`.
+`workflow_dispatch` stays, as the way to redeploy an existing tag (a rollback). The `production`
+route is removed rather than kept dormant: the day production is stood up, its ADR adds the route
+back. This puts Balances on the same footing as Uruni and Afloat: one public, disposable demo and no
+private pre-release environment.
+
+What it costs, stated so it is chosen and not discovered: a release, and its migrations, reaches a
+public instance without first running on a private one. What stands in for `preview` is `make
+preview` (#1032), the release build run locally against its own database, which the runbook's
+pre-flight step 5 already requires before every tag. Demo's data resets nightly, so a bad migration
+there loses nothing that matters; the self-host upgrade contract ([[adr-0033]]) is unchanged.
+
+The body below records the routing as it was decided, and is superseded where it names `preview`
+or a dormant `production` route.
+
 ## Why now
 
 [[adr-0030]] welded two orthogonal things onto one axis, the tag's pre-release suffix:
