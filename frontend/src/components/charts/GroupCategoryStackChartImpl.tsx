@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Area, AreaChart, Brush, CartesianGrid, YAxis } from "recharts";
 import { MonthAxis } from "@/components/charts/MonthAxis";
 import {
@@ -47,7 +48,9 @@ export default function GroupCategoryStackChartImpl({
   showBrush,
   onWindowChange,
 }: Props) {
-  const data = toRows(series, categories);
+  // The Brush resets its handles whenever `data` is a new array, which cuts a
+  // drag off after one step: keep it stable across window changes.
+  const data = useMemo(() => toRows(series, categories), [series, categories]);
   // Ticks follow the visible window: with the Brush, chartData is every month.
   const visible = sliceWindow(data, win);
   const brush = showBrush && data.length > 2;

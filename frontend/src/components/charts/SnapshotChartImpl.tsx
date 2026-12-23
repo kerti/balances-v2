@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { MonthAxis } from "@/components/charts/MonthAxis";
 import {
@@ -153,7 +153,12 @@ export default function SnapshotChartImpl({
   const setPlotArea = useCallback((a: PlotArea | undefined) => {
     plotArea.current = a;
   }, []);
-  const data = toChartData(snapshots, costSeries, extraSeries);
+  // The Brush resets its handles whenever `data` is a new array, which cuts a
+  // drag off after one step: keep it stable across window changes.
+  const data = useMemo(
+    () => toChartData(snapshots, costSeries, extraSeries),
+    [snapshots, costSeries, extraSeries],
+  );
 
   // A terminated position carries a truthful 0-value close snapshot at its
   // termination month (#25). Drawn as-is the value line craters to 0, which
@@ -232,6 +237,8 @@ export default function SnapshotChartImpl({
         onClick={
           onSelectMonth
             ? (state, event) => {
+                // The mouseup that ends a Brush drag also lands here.
+                if ((event?.target as Element | null)?.closest(".recharts-brush")) return;
                 let label = state?.activeLabel;
                 const area = plotArea.current;
                 const svg = (event?.target as Element | null)?.closest("svg");
