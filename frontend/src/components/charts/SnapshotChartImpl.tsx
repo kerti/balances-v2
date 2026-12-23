@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { ChartDataTable } from "@/components/charts/ChartDataTable";
 import { MonthAxis } from "@/components/charts/MonthAxis";
 import {
   Area,
@@ -146,7 +147,7 @@ export default function SnapshotChartImpl({
   primaryLabel,
   primaryColor,
 }: Props) {
-  const { t } = useTranslation("dashboard");
+  const { t } = useTranslation(["dashboard", "common"]);
   // Recharts resolves no active point on a tap, so click falls back to the
   // tap's x within the plot area.
   const plotArea = useRef<PlotArea | undefined>(undefined);
@@ -229,174 +230,190 @@ export default function SnapshotChartImpl({
   // without it (phones) the chart itself draws only the window.
   const chartData = showBrush ? data : visible;
 
+  const tableKeys = ["amount", ...(hasCost ? ["cost"] : []), ...extras.map((s) => s.key)];
+  const tableColumns = [
+    t("common:chartTable.month"),
+    ...tableKeys.map((k) => String((chartConfig as ChartConfig)[k]?.label ?? k)),
+  ];
+  const tableRows = data.map((p) => ({
+    key: p.ym,
+    cells: [
+      p.month,
+      ...tableKeys.map((k) => (p[k] === undefined ? "" : formatCurrency(String(p[k]), currency))),
+    ],
+  }));
+
   return (
-    <ChartContainer config={chartConfig} className={showBrush ? "h-80 w-full" : "h-64 w-full"}>
-      <AreaChart
-        data={chartData}
-        className={onSelectMonth ? "cursor-pointer" : undefined}
-        onClick={
-          onSelectMonth
-            ? (state, event) => {
-                // The mouseup that ends a Brush drag also lands here.
-                if ((event?.target as Element | null)?.closest(".recharts-brush")) return;
-                let label = state?.activeLabel;
-                const area = plotArea.current;
-                const svg = (event?.target as Element | null)?.closest("svg");
-                if (label == null && area && svg && chartData.length > 0) {
-                  const x = event.clientX - svg.getBoundingClientRect().left;
-                  const f = Math.min(1, Math.max(0, (x - area.x) / area.width));
-                  label = chartData[Math.round(f * (chartData.length - 1))].month;
+    <div>
+      <ChartContainer config={chartConfig} className={showBrush ? "h-80 w-full" : "h-64 w-full"}>
+        <AreaChart
+          data={chartData}
+          className={onSelectMonth ? "cursor-pointer" : undefined}
+          onClick={
+            onSelectMonth
+              ? (state, event) => {
+                  // The mouseup that ends a Brush drag also lands here.
+                  if ((event?.target as Element | null)?.closest(".recharts-brush")) return;
+                  let label = state?.activeLabel;
+                  const area = plotArea.current;
+                  const svg = (event?.target as Element | null)?.closest("svg");
+                  if (label == null && area && svg && chartData.length > 0) {
+                    const x = event.clientX - svg.getBoundingClientRect().left;
+                    const f = Math.min(1, Math.max(0, (x - area.x) / area.width));
+                    label = chartData[Math.round(f * (chartData.length - 1))].month;
+                  }
+                  const hit = chartData.find((p) => p.month === label);
+                  if (hit) onSelectMonth(hit.ym);
                 }
-                const hit = chartData.find((p) => p.month === label);
-                if (hit) onSelectMonth(hit.ym);
-              }
-            : undefined
-        }
-        // Extra top headroom when a maturity/sold marker is drawn — its
-        // label sits above the dot, which often lands at the line's peak
-        // (plot top), so the default 12px margin clips the text vertically.
-        margin={{ left: 0, right: 24, top: marker ? 28 : 12, bottom: 0 }}
-      >
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
-        {/* Ticks follow the visible window: with the Brush, chartData is every month. */}
-        <MonthAxis months={visible.map((p) => p.month)} yAxisWidth={80} />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          fontSize={12}
-          width={80}
-          domain={fit.domain}
-          ticks={fit.ticks}
-          interval={0}
-          tickFormatter={compactTickFormatter(fit.ticks)}
-        />
-        {fit.crossesZero && (
-          <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeOpacity={0.6} />
-        )}
-        {selectedLabel && (
-          <ReferenceLine
-            x={selectedLabel}
-            stroke="var(--foreground)"
-            strokeOpacity={0.55}
-            strokeDasharray="4 3"
-            data-testid="chart-selected-month-marker"
+              : undefined
+          }
+          // Extra top headroom when a maturity/sold marker is drawn — its
+          // label sits above the dot, which often lands at the line's peak
+          // (plot top), so the default 12px margin clips the text vertically.
+          margin={{ left: 0, right: 24, top: marker ? 28 : 12, bottom: 0 }}
+        >
+          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          {/* Ticks follow the visible window: with the Brush, chartData is every month. */}
+          <MonthAxis months={visible.map((p) => p.month)} yAxisWidth={80} />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            fontSize={12}
+            width={80}
+            domain={fit.domain}
+            ticks={fit.ticks}
+            interval={0}
+            tickFormatter={compactTickFormatter(fit.ticks)}
           />
-        )}
-        <ChartTooltip
-          content={(props) => (
-            <ChartTooltipContent
-              active={props.active}
-              label={props.label}
-              payload={sortBySeriesOrder(props.payload ?? [], order, (p) => p.dataKey)}
-              // Render a full row per series — colored indicator + series
-              // label + formatted value — so amount vs cost is legible.
-              // (ChartTooltipContent renders *only* the formatter's output
-              // when one is set, dropping its own label/indicator, so the
-              // formatter must supply them itself.)
-              formatter={(value, name) => {
-                const key = String(name);
-                const seriesLabel = (chartConfig as ChartConfig)[key]?.label;
-                return (
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                        style={{ backgroundColor: `var(--color-${key})` }}
-                      />
-                      {seriesLabel ?? key}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {formatCurrency(String(value), currency)}
-                    </span>
-                  </div>
-                );
-              }}
-              labelFormatter={(label) => label}
+          {fit.crossesZero && (
+            <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeOpacity={0.6} />
+          )}
+          {selectedLabel && (
+            <ReferenceLine
+              x={selectedLabel}
+              stroke="var(--foreground)"
+              strokeOpacity={0.55}
+              strokeDasharray="4 3"
+              data-testid="chart-selected-month-marker"
             />
           )}
-        />
-        <Area
-          dataKey="amount"
-          type="monotone"
-          fill="var(--color-amount)"
-          fillOpacity={0.2}
-          stroke="var(--color-amount)"
-          strokeWidth={2}
-        />
-        {hasCost && (
-          <Line
-            dataKey="cost"
-            type="monotone"
-            stroke="var(--color-cost)"
-            strokeWidth={1.5}
-            dot={false}
-            activeDot={false}
-            isAnimationActive={false}
+          <ChartTooltip
+            content={(props) => (
+              <ChartTooltipContent
+                active={props.active}
+                label={props.label}
+                payload={sortBySeriesOrder(props.payload ?? [], order, (p) => p.dataKey)}
+                // Render a full row per series — colored indicator + series
+                // label + formatted value — so amount vs cost is legible.
+                // (ChartTooltipContent renders *only* the formatter's output
+                // when one is set, dropping its own label/indicator, so the
+                // formatter must supply them itself.)
+                formatter={(value, name) => {
+                  const key = String(name);
+                  const seriesLabel = (chartConfig as ChartConfig)[key]?.label;
+                  return (
+                    <div className="flex w-full items-center justify-between gap-3">
+                      <span className="flex items-center gap-1.5 text-muted-foreground">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                          style={{ backgroundColor: `var(--color-${key})` }}
+                        />
+                        {seriesLabel ?? key}
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {formatCurrency(String(value), currency)}
+                      </span>
+                    </div>
+                  );
+                }}
+                labelFormatter={(label) => label}
+              />
+            )}
           />
-        )}
-        {extras.map((s) => (
-          // Composition lines sit beneath the net-worth area — thin, unfilled,
-          // dotless — so the headline area reads first; they are context, not
-          // co-equal series (ADR-0001 Presentation).
-          <Line
-            key={s.key}
-            dataKey={s.key}
+          <Area
+            dataKey="amount"
             type="monotone"
-            stroke={`var(--color-${s.key})`}
-            strokeWidth={1.5}
-            dot={false}
-            activeDot={{ r: 3 }}
-            isAnimationActive={false}
-          />
-        ))}
-        {marker && (
-          <ReferenceDot
-            x={marker.month}
-            y={marker.amount}
-            r={4}
             fill="var(--color-amount)"
-            stroke="var(--background)"
-            strokeWidth={1.5}
-            // The dot sits at the rightmost data point, so a default
-            // (middle-anchored) top label is half-clipped by the chart's
-            // right edge. `textAnchor: 'end'` anchors the text at the dot and
-            // extends it leftward, back into the plot, so it stays readable.
-            label={{
-              value: marker.label,
-              position: "top",
-              textAnchor: "end",
-              fontSize: 11,
-              fontWeight: 500,
-              fill: "var(--muted-foreground)",
-            }}
+            fillOpacity={0.2}
+            stroke="var(--color-amount)"
+            strokeWidth={2}
           />
-        )}
-        {onSelectMonth && <PlotAreaProbe onChange={setPlotArea} />}
-        {showBrush && interaction && win && (
-          <Brush
-            dataKey="month"
-            height={28}
-            travellerWidth={10}
-            stroke="var(--border)"
-            fill="var(--card)"
-            startIndex={Math.min(win.start, data.length - 1)}
-            endIndex={Math.min(win.end, data.length - 1)}
-            onChange={(r) => {
-              if (r.startIndex === undefined || r.endIndex === undefined) return;
-              if (r.startIndex === win.start && r.endIndex === win.end) return;
-              interaction.onWindowChange({ start: r.startIndex, end: r.endIndex });
-            }}
-          />
-        )}
-        {(hasCost || hasExtras) && (
-          <ChartLegend
-            itemSorter={(item) => seriesRank(order, item.dataKey)}
-            content={<ChartLegendContent />}
-          />
-        )}
-      </AreaChart>
-    </ChartContainer>
+          {hasCost && (
+            <Line
+              dataKey="cost"
+              type="monotone"
+              stroke="var(--color-cost)"
+              strokeWidth={1.5}
+              dot={false}
+              activeDot={false}
+              isAnimationActive={false}
+            />
+          )}
+          {extras.map((s) => (
+            // Composition lines sit beneath the net-worth area — thin, unfilled,
+            // dotless — so the headline area reads first; they are context, not
+            // co-equal series (ADR-0001 Presentation).
+            <Line
+              key={s.key}
+              dataKey={s.key}
+              type="monotone"
+              stroke={`var(--color-${s.key})`}
+              strokeWidth={1.5}
+              dot={false}
+              activeDot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+          ))}
+          {marker && (
+            <ReferenceDot
+              x={marker.month}
+              y={marker.amount}
+              r={4}
+              fill="var(--color-amount)"
+              stroke="var(--background)"
+              strokeWidth={1.5}
+              // The dot sits at the rightmost data point, so a default
+              // (middle-anchored) top label is half-clipped by the chart's
+              // right edge. `textAnchor: 'end'` anchors the text at the dot and
+              // extends it leftward, back into the plot, so it stays readable.
+              label={{
+                value: marker.label,
+                position: "top",
+                textAnchor: "end",
+                fontSize: 11,
+                fontWeight: 500,
+                fill: "var(--muted-foreground)",
+              }}
+            />
+          )}
+          {onSelectMonth && <PlotAreaProbe onChange={setPlotArea} />}
+          {showBrush && interaction && win && (
+            <Brush
+              dataKey="month"
+              height={28}
+              travellerWidth={10}
+              stroke="var(--border)"
+              fill="var(--card)"
+              startIndex={Math.min(win.start, data.length - 1)}
+              endIndex={Math.min(win.end, data.length - 1)}
+              onChange={(r) => {
+                if (r.startIndex === undefined || r.endIndex === undefined) return;
+                if (r.startIndex === win.start && r.endIndex === win.end) return;
+                interaction.onWindowChange({ start: r.startIndex, end: r.endIndex });
+              }}
+            />
+          )}
+          {(hasCost || hasExtras) && (
+            <ChartLegend
+              itemSorter={(item) => seriesRank(order, item.dataKey)}
+              content={<ChartLegendContent />}
+            />
+          )}
+        </AreaChart>
+      </ChartContainer>
+      <ChartDataTable columns={tableColumns} rows={tableRows} />
+    </div>
   );
 }
 
