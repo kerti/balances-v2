@@ -1,4 +1,6 @@
+import { useTranslation } from "react-i18next";
 import { Cell, Pie, PieChart } from "recharts";
+import { ChartDataTable } from "@/components/charts/ChartDataTable";
 import {
   ChartContainer,
   ChartLegend,
@@ -25,6 +27,7 @@ export default function InvestmentPieChartImpl({
   legendPosition = "bottom",
   ordered = false,
 }: Props) {
+  const { t } = useTranslation("common");
   // Drop empty slices so the pie's `nameKey`-driven legend stays tight.
   const present = slices.filter((s) => s.value > 0);
   const total = present.reduce((s, sl) => s + sl.value, 0);
@@ -55,51 +58,64 @@ export default function InvestmentPieChartImpl({
       ? "h-52 w-full"
       : "h-64 w-full";
 
+  const tableColumns = [t("chartTable.name"), t("chartTable.amount"), t("chartTable.share")];
+  const tableRows = present.map((s) => ({
+    key: s.key,
+    cells: [
+      s.label,
+      formatCurrency(String(s.value), currency),
+      formatPercent(total > 0 ? (s.value / total) * 100 : 0, undefined, 1),
+    ],
+  }));
+
   return (
-    <ChartContainer config={chartConfig} className={containerHeight}>
-      <PieChart margin={isNone ? { top: 0, right: 0, bottom: 0, left: 0 } : undefined}>
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              nameKey="key"
-              hideLabel
-              formatter={(value, _name, item) => {
-                const pct = total > 0 ? (Number(value) / total) * 100 : 0;
-                const amount = formatCurrency(String(value), currency);
-                const label = item.payload.label as string;
-                return `${label}: ${amount} (${formatPercent(pct, undefined, 1)})`;
-              }}
+    <div>
+      <ChartContainer config={chartConfig} className={containerHeight}>
+        <PieChart margin={isNone ? { top: 0, right: 0, bottom: 0, left: 0 } : undefined}>
+          <ChartTooltip
+            content={
+              <ChartTooltipContent
+                nameKey="key"
+                hideLabel
+                formatter={(value, _name, item) => {
+                  const pct = total > 0 ? (Number(value) / total) * 100 : 0;
+                  const amount = formatCurrency(String(value), currency);
+                  const label = item.payload.label as string;
+                  return `${label}: ${amount} (${formatPercent(pct, undefined, 1)})`;
+                }}
+              />
+            }
+          />
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="key"
+            innerRadius={isRight ? 60 : 48}
+            outerRadius={isRight ? 110 : 88}
+            paddingAngle={1}
+            isAnimationActive={false}
+          >
+            {data.map((d) => (
+              <Cell key={d.key} fill={d.fill} stroke="var(--background)" />
+            ))}
+          </Pie>
+          {isNone ? null : isRight ? (
+            <ChartLegend
+              layout="vertical"
+              verticalAlign="middle"
+              align="right"
+              itemSorter={ordered ? null : undefined}
+              content={<ChartLegendContent nameKey="key" className="flex-col items-start" />}
             />
-          }
-        />
-        <Pie
-          data={data}
-          dataKey="value"
-          nameKey="key"
-          innerRadius={isRight ? 60 : 48}
-          outerRadius={isRight ? 110 : 88}
-          paddingAngle={1}
-          isAnimationActive={false}
-        >
-          {data.map((d) => (
-            <Cell key={d.key} fill={d.fill} stroke="var(--background)" />
-          ))}
-        </Pie>
-        {isNone ? null : isRight ? (
-          <ChartLegend
-            layout="vertical"
-            verticalAlign="middle"
-            align="right"
-            itemSorter={ordered ? null : undefined}
-            content={<ChartLegendContent nameKey="key" className="flex-col items-start" />}
-          />
-        ) : (
-          <ChartLegend
-            itemSorter={ordered ? null : undefined}
-            content={<ChartLegendContent nameKey="key" />}
-          />
-        )}
-      </PieChart>
-    </ChartContainer>
+          ) : (
+            <ChartLegend
+              itemSorter={ordered ? null : undefined}
+              content={<ChartLegendContent nameKey="key" />}
+            />
+          )}
+        </PieChart>
+      </ChartContainer>
+      <ChartDataTable columns={tableColumns} rows={tableRows} />
+    </div>
   );
 }

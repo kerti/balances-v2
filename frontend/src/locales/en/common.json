@@ -457,5 +457,12 @@
     "label3Y": "Last 3 years",
     "label5Y": "Last 5 years",
     "labelAll": "All history"
+  },
+  "chartTable": {
+    "caption": "Chart data",
+    "month": "Month",
+    "name": "Name",
+    "amount": "Amount",
+    "share": "Share"
   }
 }

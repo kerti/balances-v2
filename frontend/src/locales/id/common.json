@@ -455,5 +455,12 @@
     "label3Y": "3 tahun terakhir",
     "label5Y": "5 tahun terakhir",
     "labelAll": "Seluruh riwayat"
+  },
+  "chartTable": {
+    "caption": "Data grafik",
+    "month": "Bulan",
+    "name": "Nama",
+    "amount": "Jumlah",
+    "share": "Porsi"
   }
 }

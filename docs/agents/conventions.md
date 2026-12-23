@@ -236,3 +236,8 @@ Not ADRs because they're tactical, but load-bearing:
   allowlisted palettes in `frontend/scripts/check-colour-classes.mjs` (run by `npm run lint`, so by
   `make check`). Use `text-positive`/`text-negative` (direction), `text-warning` / `<Callout>`
   (warning), `--primary` (changed). Extend the allowlist only for a category/tag palette.
+- **Accessibility target is WCAG 2.1 AA** (#375). `frontend/e2e/axe.ts` gates the serious/critical
+  A+AA violations on the @smoke screens; the rest of AA is the bar for review, not yet automated.
+  A chart is an SVG a screen reader can't read, so every chart `*Impl.tsx` renders a
+  `ChartDataTable` (visually hidden, every row regardless of zoom) with the figures the tooltip
+  shows. A new chart gets one too.
