@@ -1,9 +1,8 @@
-# Fly config for the backend API (ADR-0030). One app per environment; the
-# deploy workflow overrides the app name per env via `flyctl deploy --app
-# balances-<env>`. Secrets (DATABASE_URL, GOOGLE_*, RESEND/SMTP_*, etc.) are set
+# Fly config for the backend API (ADR-0030). One deployed app, `balances-demo`
+# (ADR-0049 as amended 2026-12-23); the deploy workflow passes `--app` too. Secrets (DATABASE_URL, GOOGLE_*, RESEND/SMTP_*, etc.) are set
 # with `fly secrets set`, never committed here. Region sin = Singapore, closest
 # to the Indonesia audience.
-app = "balances-preview"
+app = "balances-demo"
 primary_region = "sin"
 
 [build]

@@ -20,7 +20,6 @@
   "closeMenu": "Tutup menu",
   "footer": {
     "deploy": {
-      "preview": "Pratinjau",
       "demo": "Demo",
       "production": "Produksi",
       "self-hosted": "Mandiri",

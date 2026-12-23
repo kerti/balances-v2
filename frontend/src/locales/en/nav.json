@@ -20,7 +20,6 @@
   "closeMenu": "Close menu",
   "footer": {
     "deploy": {
-      "preview": "Preview",
       "demo": "Demo",
       "production": "Production",
       "self-hosted": "Self-hosted",

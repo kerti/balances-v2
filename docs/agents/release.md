@@ -1,28 +1,31 @@
-# Release runbook: cutting a batched alpha
+# Release runbook: cutting a batched release
 
-Releases are **tag-driven SemVer pre-releases** (ADR-0029). Several merged PRs accumulate on `main`,
-then one `vX.Y.Z-alpha.N` tag cuts a release: pushing the tag triggers `deploy.yml`, which builds the
-single-origin image, runs `goose up` inside Fly, and rolls out to the routed environment (ADR-0030).
+Releases are **tag-driven SemVer** (ADR-0029): pre-releases within a milestone, a bare tag to close
+one. Several merged PRs accumulate on `main`, then one tag cuts a release: pushing the tag triggers
+`deploy.yml`, which builds the single-origin image, runs `goose up` inside Fly, and rolls out to
+`demo` (ADR-0030).
 The first alpha (`v0.6.0-alpha.1`) was hand-written; every cut **from `v0.6.0-alpha.2` onward** follows
 this runbook and auto-generates notes from merged PRs.
 
-Tag → environment routing (`deploy.yml`, revised by ADR-0049 — target is decoupled from maturity):
+Tag → environment routing (`deploy.yml`, ADR-0049 as amended 2026-12-23): **one deployed
+environment, `demo`**, the same as Uruni and Afloat. `preview` is retired.
 
-| Tag shape            | Environment  | Trigger                                             |
-|----------------------|--------------|----------------------------------------------------|
-| `*-alpha.N` / `*-rc.N` / `*-beta.N` | `preview`    | auto on tag push (private, maintainer-only) |
-| any tag              | `demo`       | **manual** `workflow_dispatch` (public, disposable — promotes the tag's GHCR image, no rebuild) |
-| `vX.Y.Z` (no suffix) | `production` | dormant — deferred indefinitely (a future ADR when prod is real) |
+| Trigger | Environment |
+|---|---|
+| push any release tag (`vX.Y.Z`, `*-alpha.N`, `*-beta.N`, `*-rc.N`) | `demo`, automatically |
+| `workflow_dispatch` with an existing tag | `demo` (redeploy / roll back, reuses the tag's GHCR image, no rebuild) |
 
-Maturity (`alpha`/`rc`/`beta`) shapes only the **release notes**, not the target: every pre-release
-lands on `preview`; `demo` runs whatever tag you deliberately promote. An `rc` again means only
-"feature-frozen candidate" — cut one when that's true, not to reach an environment.
+`demo` is public and disposable: it resets to the sample household every night (`demo-reset.yml`).
+Maturity (`alpha`/`rc`/`beta`/bare) shapes only the **release notes**. An `rc` means only
+"feature-frozen candidate". Cut one when that's true. `make preview` is unrelated: it is the
+release build run locally (see step 5).
 
 ## Pick the version
 
 - Within a milestone, advance the `alpha.N` counter (`v0.6.0-alpha.1` → `v0.6.0-alpha.2`).
-- Milestone close → drop the suffix (`v0.6.0`) or roll to the next minor's alpha (`v0.7.0-alpha.1`),
-  decided at the time. "Milestone = minor" is a convention; **the version is the public contract.**
+- Milestone close → drop the suffix (`v0.9.0`); the next milestone starts at the next minor's alpha
+  (`v0.10.0-alpha.1`). "Milestone = minor" is a convention; **the version is the public contract.**
+  After the bare tag is live, move the milestone's open issues on and close it.
 
 ## Pre-flight checklist
 
@@ -73,9 +76,9 @@ Run from a clean, up-to-date `main`.
    ```
    - New `NNNNN_*.sql` files run via `release_command = "migrate up"` on deploy (goose, inside Fly).
    - **Breaking?** Flag any column drop/rename, `NOT NULL` on existing tables, type narrowing, or
-     destructive backfill. Preview's Neon branch is disposable (schema "not guaranteed stable" per
-     the alpha notes), but a breaking migration still needs a deliberate call before tagging —
-     it is irreversible against any data you care about. Confirm forward + `migrate down` both apply
+     destructive backfill. Demo's data is disposable (reset nightly), but a breaking migration
+     still needs a deliberate call before tagging: it is irreversible for every self-hoster who
+     upgrades. Confirm forward + `migrate down` both apply
      cleanly against a scratch DB before tagging.
    - No migration files changed → safe; `migrate up` is a no-op on deploy.
 
@@ -89,8 +92,8 @@ Run from a clean, up-to-date `main`.
 5. **CI is green on `main`.** `gh run list --branch main --limit 5`. The tag deploys whatever `main`
    points at — never tag a red `main`. Then run `make preview` and click through the release build
    at `http://localhost:16714`: service worker, real version string, the binary's own headers, none
-   of which dev (Vite) or the headless e2e shows. A bug found here costs a commit; found on the Fly
-   `preview`, it costs another tag. `make preview-stop` when done.
+   of which dev (Vite) or the headless e2e shows. A bug found here costs a commit; found on the
+   public `demo`, it costs another tag. `make preview-stop` when done.
 
 6. **Bump the self-host operator default tag — BEFORE the tag, not after.** If this cut is the new
    recommended self-hostable version, point `BALANCES_TAG` at it in **four** places:
@@ -114,52 +117,41 @@ Run from a clean, up-to-date `main`.
 ## Back up the database (migration-bearing cuts only)
 
 **Trigger:** step 4 found one or more `NNNNN_*.sql` in the batch, **or** the batch carries a
-schema/data change you couldn't reproduce by replaying migrations. A **no-migration cut** (e.g.
-`v0.6.0-alpha.5`) needs no snapshot — skip this section.
+schema/data change you couldn't reproduce by replaying migrations. A **no-migration cut** needs no
+snapshot. Skip this section.
 
-This is the **operator's** DB snapshot of the deployed environment, taken *before* `deploy.yml` runs
-`migrate up`. It is **not** the in-app **household** backup (ADR-0036) — that's a per-household JSON
-export *inside* the product; this is a whole-database point-in-time copy the operator can roll back to.
-Two layers, in order of convenience:
+The only deployed database is `demo`'s, and it holds nothing worth keeping: it resets to the sample
+household every night. So the snapshot is a convenience for a fast rollback, not a data-safety step.
+Before pushing the tag, branch the demo's Neon database as a named restore point (Neon console, or
+the CLI if it's set up):
+```sh
+neonctl branches create --name "demo-pre-<tag>" --parent <demo-branch>   # e.g. demo-pre-v0.10.0-alpha.1
+```
+If the migration goes wrong, reset the demo branch to it (Neon console → *Restore*). Without one, a
+broken demo is fixed forward, or by running `demo-reset` after a redeploy.
 
-1. **Neon branch snapshot (instant, preferred).** Neon keeps point-in-time history and branches with
-   no data copy (ADR-0030). Before pushing the tag, branch off the env's branch as a named restore
-   point — from the Neon console, or the CLI if it's set up:
-   ```sh
-   neonctl branches create --name "preview-pre-<tag>" --parent preview   # e.g. preview-pre-v0.7.0-alpha.1
-   ```
-   If the migration goes wrong, restore by resetting `preview` to that branch (Neon console →
-   *Restore*), or repoint the app's `DATABASE_URL` at the snapshot branch. Seconds, no dump/restore.
-
-2. **`pg_dump` (portable, off-vendor) — belt-and-suspenders.** A copy that survives leaving Neon
-   (ADR-0013's portability constraint; ADR-0030 leans on exactly this):
-   ```sh
-   pg_dump "$PREVIEW_DATABASE_URL" --no-owner --no-privileges -Fc -f "balances-preview-<tag>.dump"
-   # roll back into a scratch / replacement DB:
-   pg_restore --no-owner --no-privileges --clean --if-exists -d "$TARGET_DATABASE_URL" "balances-preview-<tag>.dump"
-   ```
-   `$PREVIEW_DATABASE_URL` is the env's Neon connection string — the value of the `DATABASE_URL` Fly
-   secret (`fly secrets list -a <app>` shows the name, not the value; copy the string from the Neon
-   console). Keep the `.dump` off the repo — it contains real data.
-
-> Alpha/preview scope only. The full production backup cadence, retention, and DR policy are deferred
-> to the `production` ADR that ADR-0030 promises ("backups, observability, … when it is stood up").
+This is not the in-app **household** backup (ADR-0036), and it says nothing about self-hosters, whose
+own pre-upgrade backup is in [SELF-HOSTING.md → The upgrade contract](../../SELF-HOSTING.md#the-upgrade-contract).
 
 ## Cut the release
 
 1. **Tag and push** from `main` at the reviewed commit:
    ```sh
-   git tag v0.6.0-alpha.2
-   git push origin v0.6.0-alpha.2
+   git tag v0.10.0-alpha.1
+   git push origin v0.10.0-alpha.1
    ```
    Pushing the tag is the trigger — `deploy.yml` fires on `push: tags: ['v*']`.
 
 2. **Generate the auto-notes**, then **rewrite the body to the template below.** First capture the
    auto-generated PR list — you'll paste it into the fold:
    ```sh
-   gh release create v0.6.0-alpha.2 --prerelease --generate-notes \
-     --notes-start-tag v0.6.0-alpha.1
-   gh release view v0.6.0-alpha.2 --json body --jq .body   # grab the `## What's Changed` block
+   gh release create v0.10.0-alpha.1 --prerelease --generate-notes \
+     --notes-start-tag v0.9.0
+   gh release view v0.10.0-alpha.1 --json body --jq .body   # grab the `## What's Changed` block
+   ```
+   A bare tag drops `--prerelease`, and GitHub marks it *Latest*:
+   ```sh
+   gh release create v0.9.0 --generate-notes --notes-start-tag v0.9.0-alpha.15
    ```
 
    ### Release-notes template
@@ -171,8 +163,8 @@ Two layers, in order of convenience:
    ```
 
    ```
-   > **Alpha preview** on the `preview` environment. Schema is not guaranteed stable
-   > between alphas; data may be reset. <MIGRATION CLAUSE>
+   > **Alpha** release, live on the `demo` environment. Schema is not guaranteed stable
+   > between alphas. <MIGRATION CLAUSE>
 
    <one-line, plain-language summary of what this release is — do NOT lead with the version number>
 
@@ -198,9 +190,10 @@ Two layers, in order of convenience:
 
    **Rules:**
    - **Banner blockquote is always first**, carries the environment + the stability disclaimer. Wording
-     swaps by channel: `*-alpha.N` → "**Alpha preview** on the `preview` environment…"; `*-rc.N` /
-     `*-beta.N` → "**Release candidate** on the `demo` environment."; `vX.Y.Z` → drop the instability
-     line (prod is the stable contract, ADR-0033).
+     swaps by channel: `*-alpha.N` → "**Alpha** release, live on the `demo` environment…"; `*-rc.N` /
+     `*-beta.N` → "**Release candidate**, live on the `demo` environment."; `vX.Y.Z` → "**Release**,
+     live on the `demo` environment." with no instability line, and a one-line note of the milestone
+     it closes. Below `v1.0.0` the upgrade contract still promises nothing (ADR-0033).
    - **`<MIGRATION CLAUSE>`** ends the banner — one of "No schema changes this release." /
      "Includes database migrations, applied automatically on deploy." (from step 4).
    - **Never lead the body with the version number** — it's already the release title.
@@ -223,17 +216,18 @@ Two layers, in order of convenience:
 
 ## Verify the deploy
 
-1. **Watch the pipeline:** `gh run watch` / `gh run list --workflow deploy.yml`. The `route` job picks
-   the env; `deploy` runs `flyctl deploy` (build → `goose up` release_command → rollout).
-2. **Confirm the footer** on `https://preview.<personal-domain>` shows the new tag + `preview` env —
-   `APP_VERSION`/`DEPLOY_ENV` are baked into the SPA bundle at build (issue #75, `appInfo.ts`).
+1. **Watch the pipeline:** `gh run watch` / `gh run list --workflow deploy.yml`. The `route` job
+   validates the tag; `deploy` runs `flyctl deploy` (build → `goose up` release_command → rollout)
+   and polls `https://balances-demo.fly.dev/healthz` until it reports the tag.
+2. **Confirm the footer** on the demo shows the new tag + `Demo`. `APP_VERSION` is baked into the
+   image; `DEPLOY_ENV` is read at runtime from `/healthz` (#354, `appInfo.ts`).
 3. **Smoke-test** the headline flows for anything in the batch.
 
 ## Rolling back
 
 A bad release is usually best **fixed forward**: revert the offending PR on `main` and cut the next
-tag. That is the default for `preview`, which has no real users. Roll back only when waiting for a
-fix-forward is worse than losing the release, e.g. `demo` or a self-host instance broken for visitors.
+tag. Roll back only when waiting for a fix-forward is worse than losing the release, e.g. the
+public `demo` or a self-host instance broken for visitors.
 
 ### Traps
 
@@ -271,18 +265,16 @@ Each tag's image is already on GHCR, so no rebuild is needed.
 
 | Environment | How |
 |---|---|
-| `demo` | Actions → **deploy** → *Run workflow* with the previous tag. This is the normal promote path. |
-| `preview` | `flyctl deploy --app balances-preview --image ghcr.io/kerti/balances:<prev-tag> --env DEPLOY_ENV=preview` (`workflow_dispatch` only targets `demo`). |
+| `demo` | Actions → **deploy** → *Run workflow* with the previous tag. |
 | self-host | Set `BALANCES_TAG=<prev-tag>` in `.env`, then `docker compose pull && docker compose up -d`. For case 3, restore the operator's pre-upgrade backup first ([SELF-HOSTING.md → The upgrade contract](../../SELF-HOSTING.md#the-upgrade-contract)). |
 
-To restore the database in case 3, use Neon console → *Restore* on the env's branch from the
-`<env>-pre-<tag>` snapshot branch, or `pg_restore` the pre-tag dump (commands in [Back up the
-database](#back-up-the-database-migration-bearing-cuts-only)). Restore **before** redeploying, so the
-old image never meets the new schema.
+To restore the demo database in case 3, use Neon console → *Restore* on the demo branch from the
+`demo-pre-<tag>` snapshot branch ([Back up the database](#back-up-the-database-migration-bearing-cuts-only)).
+Restore **before** redeploying, so the old image never meets the new schema.
 
 ### After a rollback
 
-- Confirm the env serves the old version: `curl -s https://balances-<env>.fly.dev/healthz | jq .version`.
+- Confirm the demo serves the old version: `curl -s https://balances-demo.fly.dev/healthz | jq .version`.
 - **Don't edit or delete the bad GitHub Release.** Prepend one line to its notes saying it was rolled
   back and why. The tag and image stay, since self-hosters may have pulled them.
 - If the bad tag was the self-host default, move `BALANCES_TAG` in `.env.example` + `SELF-HOSTING.md`
