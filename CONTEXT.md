@@ -60,7 +60,8 @@ period (tracked as a Coupon Transaction; the bond's accrued component at any sna
 *Indonesian: deposito.* _Avoid_: Deposit (ambiguous with cash held in a bank account). Its
 **term** is the window `[placement_date, maturity_date]` (maturity strictly after placement); every
 Snapshot (at month granularity) and the terminal Maturity Transaction must fall inside it — enforced
-in the repo layer, with the maturity-after-placement half backed by a DB CHECK (migration 00004).
+in the repo layer, with the maturity-after-placement half backed by a DB CHECK
+(`time_deposit_details_maturity_after_placement`).
 
 ### Snapshots and transactions
 
@@ -414,6 +415,13 @@ confirmation, not by Founder lineage). Restore never resurrects soft-deleted row
 the Recycle Bin is a separate, unbuilt feature. _Avoid_: Import (reserved for the per-position
 spreadsheet flow).
 
+**Database copy**: A copy of the **whole instance's** database — every Household in it — taken by the
+*operator* at the file or server level (for example `pg_dump`, or stopping the app and copying a
+SQLite file), not through the app. It restores only into the same kind of database at a compatible
+schema, only by the operator, and only as the whole instance: none of Restore's re-linking,
+dormant-member or confirmation rules apply to it, because it is not a Backup. _Avoid_: Backup (reserved
+for the per-Household portable artifact above), snapshot (reserved for the monthly Snapshot), Dump.
+
 **Erasure**: Permanent, whole-Household **hard delete** — the GDPR Art. 17 right-to-erasure path
 ([[adr-0040]]). Founder-only, gated by typing the Household's exact name back to confirm. Reuses the
 same wipe primitive Restore uses to clear a Household before loading, just with nothing loaded
@@ -479,5 +487,8 @@ loosely elsewhere for soft-delete), Deactivate (implies reversible).
   "position", "terminate", "lifecycle" or "native currency": name the subtype, and fall back to
   **item** only when a sentence cannot. Currency labels follow the multi-currency setting: on, every
   amount shows its **ISO code** ("IDR", "USD"); off, the locale's own symbol ("Rp" in Bahasa).
+- **"Backup"** also named the operator's file-level copy of the whole database (`pg_dump`, a copied
+  SQLite file). Resolved: **Backup** is the per-Household portable artifact the app writes and reads;
+  the whole-instance operator copy is a **Database copy**. Neither is a **Snapshot**.
 - **"Ownership"** means the Household's *intent* for attributing a Position in breakdowns, not the
   legal deed or registered account holder.
