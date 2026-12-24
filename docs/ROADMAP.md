@@ -95,7 +95,7 @@ via #218 (prod Neon isolation) and #299's remaining GDPR scope — not its own m
 
 ## Milestone 8 — Next domain features
 
-**Status (2026-07-03):** now the active milestone — M7 closed above.
+**Status (2026-07-03):** now the active milestone — M7 closed above. *(Closed 2026-12-23; see the end of this section.)*
 
 **Goal:** the next wave of domain capability, **prioritized by real-user feedback from M7**, not
 pre-specified here. Candidates currently parked in the backlog (#66 per-bond coupon disposition, #145
@@ -108,3 +108,8 @@ expected-coupon projection, #69 component tests, etc.) compete on observed signa
 - **Riding along, not domain features** — small M7 leftovers that don't gate anything, moved here so
   M7 could close clean: **#299** (privacy policy — preview-scoped note + breach runbook, not blocked
   on prod) and **#163** (email hosted-wordmark raster).
+
+**Closed 2026-12-23 with `v0.9.0`.** M8 spans two minor lines: `v0.8.0` stopped at `rc.1` when two
+epics landed after it, and the line moved to `v0.9.0-alpha.1` (ADR-0049). To restore milestone =
+minor (ADR-0033), M9 is skipped: the next milestone is **M10** (`v0.10.0`), then **M11**, the
+SQLite swap (`v0.11.0`, ADR-0060).
