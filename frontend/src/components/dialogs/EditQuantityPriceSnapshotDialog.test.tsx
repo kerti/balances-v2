@@ -58,16 +58,18 @@ describe("EditQuantityPriceSnapshotDialog", () => {
   });
 
   // covers: INV-SNAPSHOTS-20
-  it("sends every digit of a 20-digit product", async () => {
+  // The quantity takes 10 integer digits (ADR-0060 R1); 1234567890 x 98765432 is still
+  // an 18-digit product, well past what a double holds.
+  it("sends every digit of an 18-digit product", async () => {
     const mutate = setup();
-    await retype("Quantity", "123456789012");
+    await retype("Quantity", "1234567890");
     await retype(/Price per unit/, "98765432");
 
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(mutate).toHaveBeenCalledWith(
       {
         snapshotId: "s1",
-        payload: expect.objectContaining({ amount: "12193263100103033184" }),
+        payload: expect.objectContaining({ amount: "121932630989178480" }),
       },
       expect.anything(),
     );

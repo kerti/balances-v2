@@ -15,7 +15,7 @@ touching the area it governs.
 | [0008](0008-earned-income-tracking-with-derived-returns-and-residual-expenses.md) | Earned income explicit; investment return derived; expenses are the residual | income, comprehensive income |
 | [0009](0009-position-storage-lifecycle-and-maturity-disposition.md) | Position storage, status/lifecycle, Maturity disposition (roll vs cash-out) | positions, maturity |
 | [0010](0010-user-and-household-entity-shape.md) | User + Household entity shapes and fields | identity |
-| [0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md) | DECIMAL(20,4) money, (20,8) qty/rates/FX; decimals are strings on wire | data types |
+| [0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md) | DECIMAL(20,4) money, (20,8) qty/rates/FX; decimals are strings on wire. **Amended by 0056** (IDR shows 2 minor units) **and 0060** (scaled-`INTEGER` storage with a range per column, precision contract unchanged; input range narrows to 12 integer digits money / 10 for the 8-decimal columns, 14 for materialised report figures) | data types |
 | [0012](0012-monthly-report-row-hybrid-column-layout.md) | Monthly report row: hybrid columns + JSON layout | reports |
 | [0013](0013-postgresql-with-docker-portability-hosting-deferred.md) | PostgreSQL via Docker; hosting deferred (see 0030) | infra |
 | [0014](0014-chi-as-the-go-http-router.md) | Chi as the Go HTTP router | backend routing |

@@ -4,12 +4,12 @@
 <!-- Rows come from docs/qa/invariants/; counts are computed from
      `// covers:` annotations in the test suite. -->
 
-**271 / 271** invariants are verified in the per-PR gate (0 covered only nightly, 0 uncovered). The per-PR number is what `make qa-matrix -strict` enforces.
+**275 / 275** invariants are verified in the per-PR gate (0 covered only nightly, 0 uncovered). The per-PR number is what `make qa-matrix -strict` enforces.
 
 | Zone | Per-PR | Coverage |
 |----|----|----|
 | TENANCY | 13 / 13 | [TENANCY](01-tenancy.md) |
-| FINANCE | 42 / 42 | [FINANCE](02-finance.md) |
+| FINANCE | 43 / 43 | [FINANCE](02-finance.md) |
 | LIFECYCLE | 10 / 10 | [LIFECYCLE](03-lifecycle.md) |
 | AUTH | 34 / 34 | [AUTH](04-auth.md) |
 | SNAPSHOTS | 20 / 20 | [SNAPSHOTS](05-snapshots.md) |
@@ -26,6 +26,6 @@
 | PRESENTATION | 39 / 39 | [PRESENTATION](16-presentation.md) |
 | JOURNEYS | 6 / 6 | [JOURNEYS](17-journeys.md) |
 | NOTIFICATIONS | 13 / 13 | [NOTIFICATIONS](18-notifications.md) |
-| CONTRACT | 6 / 6 | [CONTRACT](19-contract.md) |
-| BACKUP | 16 / 16 | [BACKUP](20-backup.md) |
+| CONTRACT | 8 / 8 | [CONTRACT](19-contract.md) |
+| BACKUP | 17 / 17 | [BACKUP](20-backup.md) |
 | SERVING | 8 / 8 | [SERVING](21-serving.md) |

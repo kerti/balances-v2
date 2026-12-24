@@ -325,3 +325,53 @@ func TestReportsHandlers_RequiresAuth(t *testing.T) {
 		t.Errorf("status: got %d, want 401", rec.Code)
 	}
 }
+
+// A figure that overflows its 14-digit column fails that Household's reports as a
+// 500 (ADR-0060 R1, ruled): the envelope is the bare INTERNAL one, so nothing of
+// the figure leaks, and nothing is stored (raw COUNT(*)).
+//
+// covers: INV-FINANCE-43
+func TestReportsHandlers_figureOverflowIs500(t *testing.T) {
+	tdb := testutil.NewTestDB(t)
+	q := db.New(tdb.Pool)
+	user := testutil.CreateHouseholdWithUser(t, q, "Alice")
+	ctx := context.Background()
+	for _, amount := range []string{"99999999999999.9999", "1"} { // 14 digits, then one more
+		asset, err := q.CreateAsset(ctx, db.CreateAssetParams{
+			HouseholdID: user.HouseholdID, DisplayName: "Acct", Subtype: "bank_account",
+			OwnershipType: "joint", NativeCurrency: "IDR", CreatedBy: &user.ID,
+			EntryType: repo.EntryTypeAcquired,
+			NewID:     uuid.New(), Now: testutil.Now(),
+		})
+		if err != nil {
+			t.Fatalf("CreateAsset: %v", err)
+		}
+		if _, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
+			ID: asset.ID, HouseholdID: user.HouseholdID,
+			YearMonth: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+			Amount:    decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: &user.ID,
+			NewID: uuid.New(), Now: testutil.Now(),
+		}); err != nil {
+			t.Fatalf("CreateAssetSnapshot: %v", err)
+		}
+	}
+	router := chi.NewRouter()
+	reports.New(repo.NewMonthlyReportRepo(tdb.Pool)).Mount(router)
+
+	for _, path := range []string{"/reports", "/reports/2026-01"} {
+		rec := do(t, router, path, &user)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s: status: got %d, want 500 (%s)", path, rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); !strings.Contains(body, `"INTERNAL"`) || strings.Contains(body, "overflow") || strings.Contains(body, "9999") {
+			t.Errorf("%s: want the bare INTERNAL envelope, got %s", path, body)
+		}
+	}
+	var n int
+	if err := tdb.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, user.HouseholdID).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("reports stored: want 0, got %d", n)
+	}
+}

@@ -19,7 +19,7 @@ type createGoldReq struct {
 	NativeCurrency  string           `json:"native_currency"    validate:"required,iso4217"`
 	RiskProfile     string           `json:"risk_profile"       validate:"required,oneof=low medium high"`
 	Form            string           `json:"form"               validate:"required,oneof=bar coin digital jewelry"`
-	Purity          *decimal.Decimal `json:"purity"             validate:"required"`
+	Purity          *decimal.Decimal `json:"purity"             validate:"required,purity"`
 	// EntryType declares where the Position came from (ADR-0053 §3). Optional on
 	// the wire: absent means `acquired`, the column DEFAULT and the pre-ADR-0053
 	// behaviour, so a client that never learned the field still creates genuine
@@ -38,7 +38,7 @@ type updateGoldReq struct {
 	SoleOwnerUserID *uuid.UUID       `json:"sole_owner_user_id" validate:"required_if=OwnershipType sole"`
 	RiskProfile     string           `json:"risk_profile"       validate:"required,oneof=low medium high"`
 	Form            string           `json:"form"               validate:"required,oneof=bar coin digital jewelry"`
-	Purity          *decimal.Decimal `json:"purity"             validate:"required"`
+	Purity          *decimal.Decimal `json:"purity"             validate:"required,purity"`
 	// EntryType re-declares where the Position came from. Absent (null) leaves the
 	// existing declaration alone rather than resetting it to `acquired` — silently
 	// undoing a `newly_tracked` declaration is the residual ADR-0053 warns about.

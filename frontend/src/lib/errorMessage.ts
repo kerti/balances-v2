@@ -43,6 +43,20 @@ export function errorMessage(err: unknown, fallback?: string): string {
           rule,
         });
       }
+      // BACKUP_VALUE_OUT_OF_RANGE names where a Restore was refused with the
+      // backend's own ids (`asset_snapshots`, `price_per_unit`). Resolve each to its
+      // readable label first, falling back to the raw id for one with no label, and
+      // let `reason` (`range` | `scale`) pick the `_range` / `_scale` template.
+      if (env.code === "BACKUP_VALUE_OUT_OF_RANGE" && env.args) {
+        const section = String(env.args.section ?? "");
+        const field = String(env.args.field ?? "");
+        return i18n.t("errors:code.BACKUP_VALUE_OUT_OF_RANGE", {
+          context: String(env.args.reason ?? "range"),
+          row: String(env.args.row ?? ""),
+          section: i18n.t(`errors:code.BACKUP_SECTION.${section}`, { defaultValue: section }),
+          field: i18n.t(`errors:code.BACKUP_FIELD.${field}`, { defaultValue: field }),
+        });
+      }
       const key = `errors:code.${env.code}`;
       const translated = i18n.t(key, {
         ...(env.args ?? {}),

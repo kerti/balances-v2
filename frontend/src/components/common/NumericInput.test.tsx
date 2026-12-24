@@ -157,6 +157,16 @@ describe("NumericInput", () => {
     expect(input.value).toBe("1,234");
   });
 
+  // covers: INV-CONTRACT-07
+  it("takes at most 12 integer digits unless the field says otherwise (the money input cap)", async () => {
+    const { onChange, input } = setup({ decimals: 4 });
+    await userEvent.type(input, "1234567890123");
+    expect(input.value).toBe("123,456,789,012");
+    expect(onChange).toHaveBeenLastCalledWith("123456789012");
+    await userEvent.type(input, ".12345");
+    expect(onChange).toHaveBeenLastCalledWith("123456789012.1234");
+  });
+
   it("drops a leading zero but keeps 0 before a decimal point", async () => {
     const { onChange, input } = setup();
     await userEvent.type(input, "05");

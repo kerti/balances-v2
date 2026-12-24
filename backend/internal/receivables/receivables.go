@@ -263,14 +263,14 @@ func (h *Handlers) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 type createSnapshotReq struct {
 	YearMonth   string           `json:"year_month"  validate:"required"`
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"`
 	Description *string          `json:"description"`
 }
 
 type updateSnapshotReq struct {
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"`
 	Description *string          `json:"description"`

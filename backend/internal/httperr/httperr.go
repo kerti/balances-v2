@@ -18,9 +18,10 @@ import (
 	"strings"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/errs"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Envelope is the wire JSON shape for an HTTP error response. Code is the
@@ -90,23 +91,12 @@ func WriteRepo(w http.ResponseWriter, op string, err error) {
 		Write(w, http.StatusConflict, CodeSnapshotCloseNotMovable, nil)
 	case errors.Is(err, errs.ErrSnapshotMoveSameMonth):
 		Write(w, http.StatusBadRequest, CodeSnapshotMoveSameMonth, nil)
-	case isNumericOutOfRange(err):
+	case errors.Is(err, errs.ErrValueOutOfRange):
 		Write(w, http.StatusUnprocessableEntity, CodeValueOutOfRange, nil)
 	default:
 		slog.Error(op, "err", err)
 		Write(w, http.StatusInternalServerError, CodeInternal, nil)
 	}
-}
-
-// pgNumericValueOutOfRange is Postgres SQLSTATE 22003: a value wider than its
-// NUMERIC column (a 17-digit amount in DECIMAL(20,4), a 13-digit quantity in
-// DECIMAL(20,8)). The wire has no per-field digit limits, so one generic
-// mapping covers every write rather than each handler pre-checking its columns.
-const pgNumericValueOutOfRange = "22003"
-
-func isNumericOutOfRange(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == pgNumericValueOutOfRange
 }
 
 // WriteValidation maps a validator.ValidationErrors to a 400 VALIDATION
@@ -119,6 +109,13 @@ func WriteValidation(w http.ResponseWriter, err error) {
 	var verrs validator.ValidationErrors
 	if errors.As(err, &verrs) && len(verrs) > 0 {
 		first := verrs[0]
+		if _, isRange := rangeTags[first.Tag()]; isRange {
+			// The range tags are the application-side range check (ADR-0060 R1):
+			// a figure the column cannot hold is a 422 the client can act on, not
+			// a malformed request.
+			Write(w, http.StatusUnprocessableEntity, CodeValueOutOfRange, nil)
+			return
+		}
 		Write(w, http.StatusBadRequest, CodeValidation, map[string]any{
 			"field": first.Field(),
 			"rule":  first.Tag(),
@@ -139,6 +136,11 @@ func WriteValidation(w http.ResponseWriter, err error) {
 // field, so this fall-through is a safety net, not a path we ride.
 func NewValidator() *validator.Validate {
 	v := validator.New(validator.WithRequiredStructEnabled())
+	for tag, kind := range rangeTags {
+		if err := v.RegisterValidation(tag, decimalInRange(kind)); err != nil {
+			panic(err) // a duplicate tag name is a programming error
+		}
+	}
 	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
 		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
 		if name == "-" {
@@ -147,4 +149,26 @@ func NewValidator() *validator.Validate {
 		return name
 	})
 	return v
+}
+
+// rangeTags are the validator tags that check a decimal field against its
+// column's range (ADR-0060 R1, internal/scaled): `money` (12 integer digits, 4
+// decimals), `dec8` (10 integer digits, 8 decimals: quantities, percentage rates,
+// FX), `purity` (0 < x <= 1). A request struct tags each decimal field with the
+// kind of the column it lands in; WriteValidation answers a failure 422
+// VALUE_OUT_OF_RANGE. A value with more decimals than the column holds is
+// rounded half away from zero, as NUMERIC did, not refused.
+var rangeTags = map[string]scaled.Kind{
+	"money":  scaled.Money,
+	"dec8":   scaled.Dec8,
+	"purity": scaled.Purity,
+}
+
+// decimalInRange adapts a Kind to a validator func. A field that is not a
+// decimal (a tag on the wrong type) fails closed.
+func decimalInRange(kind scaled.Kind) validator.Func {
+	return func(fl validator.FieldLevel) bool {
+		d, ok := fl.Field().Interface().(decimal.Decimal)
+		return ok && kind.Check(d) == nil
+	}
 }

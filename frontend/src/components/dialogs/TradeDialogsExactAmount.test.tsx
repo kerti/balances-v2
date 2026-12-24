@@ -78,9 +78,9 @@ const cases: Array<[string, string, string, string]> = [
   ["a float artefact", "0.1", "3", "0.3"],
   [
     "a product wider than a double holds",
-    "123456789012",
-    "1234567890.1234",
-    "152415787531954592444.0808",
+    "1234567890",
+    "123456789012.1234",
+    "152415787516872370357.626",
   ],
   ["a fifth decimal of 5 rounds up", "0.00005", "1", "0.0001"],
   ["a fifth decimal below 5 rounds down", "0.00004", "1", "0"],

@@ -15,6 +15,7 @@ import { useFormErrors } from "@/components/ui/field-error";
 import {
   groupCanonical,
   hasMalformedGrouping,
+  MONEY_INTEGER_DIGITS,
   numberSeparators,
   parseLocaleNumber,
 } from "@/lib/format";
@@ -42,7 +43,8 @@ type Props = Omit<ComponentProps<typeof Input>, "value" | "onChange" | "type" | 
   // Decimal places a typed or pasted figure may carry. A stored value with more
   // keeps them (it arrived that way; the edit shouldn't silently round it).
   decimals: number;
-  // Integer digits the column holds: 16 for NUMERIC(20,4), 12 for (20,8).
+  // Integer digits the column takes (lib/format's *_INTEGER_DIGITS): 12 for
+  // money and a price, which is the default; 10 for a quantity or a rate.
   maxIntegerDigits?: number;
   // A signed figure (an appreciation or inflation rate). A typed minus toggles
   // the sign wherever the caret is.
@@ -101,7 +103,7 @@ export function NumericInput({
   value,
   onChange,
   decimals,
-  maxIntegerDigits = 16,
+  maxIntegerDigits = MONEY_INTEGER_DIGITS,
   allowNegative = false,
   className,
   onFocus,

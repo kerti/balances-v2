@@ -331,11 +331,15 @@ type Caller struct {
 }
 
 // Validate runs the full pre-commit checks: the object graph is internally
-// consistent, and the caller is a member of the backup's household (the security
-// guard — you can only restore a household you belong to). Returns the preview
-// Summary on success.
+// consistent, every decimal fits its column, and the caller is a member of the
+// backup's household (the security guard — you can only restore a household you
+// belong to). Returns the preview Summary on success.
 func Validate(env *Envelope, caller Caller) (*Summary, error) {
 	if err := validateGraph(env); err != nil {
+		return nil, err
+	}
+	// Every decimal fits its column (ADR-0060 R1), checked here, before any wipe.
+	if err := validateDecimals(env); err != nil {
 		return nil, err
 	}
 	if _, ok := matchCaller(env, caller); !ok {

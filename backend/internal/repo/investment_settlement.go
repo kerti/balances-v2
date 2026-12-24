@@ -93,7 +93,10 @@ func settlementParams(inv db.Investment, txnType string, s InvestmentSettlement,
 		if s.PrincipalAmount != nil || s.InterestAmount != nil {
 			return p, fmt.Errorf("%w: settling a sale must not carry maturity columns", ErrInvalidTransactionShape)
 		}
-		amount := snapshotamount.QuantityPrice(*s.Quantity, *s.PricePerUnit)
+		amount, err := snapshotamount.QuantityPriceChecked(*s.Quantity, *s.PricePerUnit)
+		if err != nil {
+			return p, err
+		}
 		p.Amount = &amount
 		p.Quantity = s.Quantity
 		p.PricePerUnit = s.PricePerUnit

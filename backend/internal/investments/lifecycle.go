@@ -31,10 +31,10 @@ type updateLifecycleReq struct {
 // repo resolves which pair that is from the subtype and the terminal status, and
 // rejects a mismatch as ErrInvalidTransactionShape (→ 400).
 type settlementReq struct {
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount *decimal.Decimal `json:"principal_amount"`
-	InterestAmount  *decimal.Decimal `json:"interest_amount"`
+	Quantity        *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit" validate:"omitempty,money"`
+	PrincipalAmount *decimal.Decimal `json:"principal_amount" validate:"omitempty,money"`
+	InterestAmount  *decimal.Decimal `json:"interest_amount" validate:"omitempty,money"`
 }
 
 func (h *Handlers) handleUpdateLifecycle(w http.ResponseWriter, r *http.Request) {

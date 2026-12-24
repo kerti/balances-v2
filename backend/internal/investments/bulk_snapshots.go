@@ -19,8 +19,8 @@ import (
 // quantity × price_per_unit, so no client-computed amount is trusted.
 type bulkInvestmentSnapshotRow struct {
 	InvestmentID string           `json:"investment_id"  validate:"required,uuid"`
-	Quantity     *decimal.Decimal `json:"quantity"       validate:"required"`
-	PricePerUnit *decimal.Decimal `json:"price_per_unit" validate:"required"`
+	Quantity     *decimal.Decimal `json:"quantity"       validate:"required,dec8"`
+	PricePerUnit *decimal.Decimal `json:"price_per_unit" validate:"required,money"`
 	Currency     string           `json:"currency"       validate:"required,iso4217"`
 }
 
@@ -209,11 +209,11 @@ func (h *Handlers) handleBulkCreateInvestmentSnapshots(w http.ResponseWriter, r 
 // per-position accrued dialog takes: the total value and the accrued component.
 type bulkInvestmentAccruedSnapshotRow struct {
 	InvestmentID string           `json:"investment_id"    validate:"required,uuid"`
-	Amount       *decimal.Decimal `json:"amount"           validate:"required"`
+	Amount       *decimal.Decimal `json:"amount"           validate:"required,money"`
 	// Required for a bond, ignored for a time deposit — the server derives it as
 	// Value − principal in force (#844). The repo enforces the bond half, since
 	// the subtype is only known there.
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest" validate:"omitempty,money"`
 	Currency        string           `json:"currency"         validate:"required,iso4217"`
 }
 

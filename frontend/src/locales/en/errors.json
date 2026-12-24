@@ -42,6 +42,42 @@
     "BACKUP_FORMAT_TOO_NEW": "This backup was made by a newer version. Please update before restoring it.",
     "NOT_A_MEMBER_OF_BACKUP": "You can only restore a backup of your own household.",
     "BACKUP_VALIDATION_FAILED": "This backup is internally inconsistent and can't be restored.",
+    "BACKUP_VALUE_OUT_OF_RANGE_range": "This backup can't be restored. In {{section}}, row {{row}}, the {{field}} is too large or too small for Balances to store. Nothing was changed. In the household this backup came from, change that figure to a smaller one, download a new backup, and restore that one.",
+    "BACKUP_VALUE_OUT_OF_RANGE_scale": "This backup can't be restored. In {{section}}, row {{row}}, the {{field}} has more decimal places than Balances can store. Nothing was changed. In the household this backup came from, round that figure, download a new backup, and restore that one.",
+    "BACKUP_SECTION": {
+      "asset_snapshots": "Asset snapshots",
+      "bonds": "Bonds",
+      "fx_rates": "Exchange rates",
+      "golds": "Gold",
+      "household": "Household settings",
+      "income": "Income",
+      "inflation_rates": "Inflation rates",
+      "investment_snapshots": "Investment snapshots",
+      "investment_transactions": "Investment transactions",
+      "liabilities": "Liabilities",
+      "liability_snapshots": "Liability snapshots",
+      "properties": "Properties",
+      "receivable_snapshots": "Receivable snapshots",
+      "time_deposits": "Time deposits",
+      "vehicles": "Vehicles"
+    },
+    "BACKUP_FIELD": {
+      "accrued_interest": "Accrued interest",
+      "acquisition_cost": "Acquisition cost",
+      "amount": "Amount",
+      "annual_appreciation_rate": "Annual appreciation rate",
+      "annual_depreciation_rate": "Annual depreciation rate",
+      "assumed_annual_inflation": "Assumed annual inflation",
+      "coupon_rate": "Coupon rate",
+      "interest_amount": "Interest amount",
+      "interest_rate": "Interest rate",
+      "price_per_unit": "Price per unit",
+      "principal": "Principal",
+      "principal_amount": "Principal amount",
+      "purity": "Purity",
+      "quantity": "Quantity",
+      "rate": "Rate"
+    },
     "RESTORE_STRANDS_LOCAL_MEMBERS": "This backup has members who sign in with a password, but password sign-in is turned off here. Enable AUTH_LOCAL_ENABLED before restoring, or those members won't be able to sign in.",
     "VALIDATION": "{{field}} {{rule}}.",
     "VALIDATION_RULE": {
@@ -70,6 +106,6 @@
     "UNDO_REPLACEMENT_CHANGED": "Can't undo: this value was changed again after it was replaced.",
     "SNAPSHOT_CLOSE_NOT_MOVABLE": "This is the closing snapshot written when the item was closed, so it can't be moved. Reopen the item to remove it.",
     "SNAPSHOT_MOVE_SAME_MONTH": "That snapshot is already in this month.",
-    "VALUE_OUT_OF_RANGE": "One of the numbers is too big to save. Check the numbers you entered, then try again."
+    "VALUE_OUT_OF_RANGE": "One of the numbers is outside what can be saved: amounts must be under 1 trillion, quantities and rates under 10 billion, and gold purity above 0 and at most 1. Check the numbers you entered, then try again."
   }
 }

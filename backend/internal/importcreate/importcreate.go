@@ -462,6 +462,10 @@ func RuleMessage(fe validator.FieldError) string {
 		return "must be one of: " + strings.ReplaceAll(fe.Param(), " ", ", ")
 	case "iso4217":
 		return "must be a 3-letter ISO currency code"
+	case "money", "dec8":
+		return "is too large"
+	case "purity":
+		return "must be above 0 and at most 1"
 	default:
 		return "is invalid"
 	}

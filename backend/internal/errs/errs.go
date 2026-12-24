@@ -161,4 +161,12 @@ var (
 	// ErrSnapshotMoveSameMonth is returned when a move's target month is the
 	// snapshot's own month, which would be a no-op. Mapped to 400.
 	ErrSnapshotMoveSameMonth = errors.New("repo: snapshot is already in that month")
+
+	// ErrValueOutOfRange is returned when a decimal is outside its column's range
+	// (ADR-0060 R1): an input past the 12/10-digit cap, a derived product that
+	// overflows, an out-of-range purity. The application owns the range, so this
+	// is raised from Go, never read off the database; the wire answers it 422
+	// VALUE_OUT_OF_RANGE with none of the figure's text. internal/scaled's
+	// ErrOutOfRange is this value, so errors.Is matches either spelling.
+	ErrValueOutOfRange = errors.New("repo: value out of range")
 )

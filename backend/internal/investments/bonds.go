@@ -26,9 +26,9 @@ type createBondReq struct {
 	// FaceValue + PlacementDate seed the placement Buy for a govt_primary bond
 	// (issue #27); secondary_market bonds omit them and record the real Buy
 	// themselves. Required only for govt_primary.
-	FaceValue         *decimal.Decimal `json:"face_value"         validate:"required_if=BondType govt_primary"`
+	FaceValue         *decimal.Decimal `json:"face_value"         validate:"required_if=BondType govt_primary,omitempty,money"`
 	PlacementDate     string           `json:"placement_date"     validate:"required_if=BondType govt_primary"`
-	CouponRate        *decimal.Decimal `json:"coupon_rate"         validate:"required"`
+	CouponRate        *decimal.Decimal `json:"coupon_rate"         validate:"required,dec8"`
 	CouponFrequency   string           `json:"coupon_frequency"    validate:"required,oneof=monthly quarterly semi_annual annual"`
 	CouponDisposition string           `json:"coupon_disposition"  validate:"omitempty,oneof=pays_out accrues"`
 	MaturityDate      string           `json:"maturity_date"       validate:"required"`
@@ -52,7 +52,7 @@ type updateBondReq struct {
 	BondType          string           `json:"bond_type"          validate:"required,oneof=govt_primary secondary_market"`
 	SeriesCode        *string          `json:"series_code"`
 	Issuer            string           `json:"issuer"             validate:"required"`
-	CouponRate        *decimal.Decimal `json:"coupon_rate"         validate:"required"`
+	CouponRate        *decimal.Decimal `json:"coupon_rate"         validate:"required,dec8"`
 	CouponFrequency   string           `json:"coupon_frequency"    validate:"required,oneof=monthly quarterly semi_annual annual"`
 	CouponDisposition string           `json:"coupon_disposition"  validate:"omitempty,oneof=pays_out accrues"`
 	MaturityDate      string           `json:"maturity_date"       validate:"required"`

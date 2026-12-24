@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
 
 	"github.com/kerti/balances-v2/backend/internal/httperr"
@@ -433,6 +434,32 @@ func TestCollectFieldErrorsAndRuleMessage(t *testing.T) {
 			t.Errorf("field %q: want %q, got %q", field, msg, got[field])
 		}
 	}
+
+	// The range tags (ADR-0060 R1) reach a create-from-file row as a field error
+	// that says what is wrong, not the generic "is invalid".
+	t.Run("a decimal past its column's range is too large", func(t *testing.T) {
+		type ranged struct {
+			Cost   *decimal.Decimal `json:"acquisition_cost" validate:"omitempty,money"`
+			Rate   *decimal.Decimal `json:"coupon_rate"      validate:"omitempty,dec8"`
+			Purity *decimal.Decimal `json:"purity"           validate:"omitempty,purity"`
+		}
+		big, rate, purity := decimal.RequireFromString("1000000000000"), decimal.RequireFromString("10000000000"), decimal.RequireFromString("2")
+		fes := importcreate.CollectFieldErrors(v.Struct(&ranged{Cost: &big, Rate: &rate, Purity: &purity}))
+		got := map[string]string{}
+		for _, fe := range fes {
+			got[fe.Field] = fe.Message
+		}
+		want := map[string]string{
+			"acquisition_cost": "is too large",
+			"coupon_rate":      "is too large",
+			"purity":           "must be above 0 and at most 1",
+		}
+		for field, msg := range want {
+			if got[field] != msg {
+				t.Errorf("field %q: want %q, got %q", field, msg, got[field])
+			}
+		}
+	})
 
 	t.Run("non-validation error yields nil", func(t *testing.T) {
 		if importcreate.CollectFieldErrors(errors.New("plain")) != nil {

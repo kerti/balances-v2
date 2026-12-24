@@ -26,7 +26,7 @@ type createVehicleReq struct {
 	Model                  *string          `json:"model"`
 	Year                   *int32           `json:"year"`
 	PlateNumber            *string          `json:"plate_number"`
-	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate"`
+	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate" validate:"omitempty,dec8"`
 	// EntryType declares where the Position came from (ADR-0053 §3). Optional on
 	// the wire: absent means `acquired`, the column DEFAULT and the pre-ADR-0053
 	// behaviour, so a client that never learned the field still creates genuine
@@ -48,7 +48,7 @@ type updateVehicleReq struct {
 	Model                  *string          `json:"model"`
 	Year                   *int32           `json:"year"`
 	PlateNumber            *string          `json:"plate_number"`
-	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate"`
+	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate" validate:"omitempty,dec8"`
 	// EntryType re-declares where the Position came from. Absent (null) leaves the
 	// existing declaration alone rather than resetting it to `acquired` — silently
 	// undoing a `newly_tracked` declaration is the residual ADR-0053 warns about.

@@ -1,0 +1,102 @@
+[
+  {
+    "section": "asset_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "bonds",
+    "field": "coupon_rate"
+  },
+  {
+    "section": "fx_rates",
+    "field": "rate"
+  },
+  {
+    "section": "golds",
+    "field": "purity"
+  },
+  {
+    "section": "household",
+    "field": "assumed_annual_inflation"
+  },
+  {
+    "section": "income",
+    "field": "amount"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "rate"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "accrued_interest"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "price_per_unit"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "quantity"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "amount"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "interest_amount"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "price_per_unit"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "principal_amount"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "quantity"
+  },
+  {
+    "section": "liabilities",
+    "field": "interest_rate"
+  },
+  {
+    "section": "liabilities",
+    "field": "principal"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "properties",
+    "field": "acquisition_cost"
+  },
+  {
+    "section": "properties",
+    "field": "annual_appreciation_rate"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "time_deposits",
+    "field": "interest_rate"
+  },
+  {
+    "section": "time_deposits",
+    "field": "principal"
+  },
+  {
+    "section": "vehicles",
+    "field": "annual_depreciation_rate"
+  }
+]

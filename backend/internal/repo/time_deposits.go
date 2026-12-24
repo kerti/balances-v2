@@ -12,6 +12,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // RolloverRef is the minimal pointer to a neighbour in a rollover chain — just
@@ -163,13 +164,27 @@ func timeDepositBounds(ctx context.Context, q *db.Queries, inv db.Investment) (t
 // stored with. A time deposit's statement shows one net figure (the Value), so
 // the server derives the interest as Value − principal in force and ignores any
 // accrued_interest the client sent (#844); every other subtype stores what the
-// client supplied.
-func (b termBounds) accruedForSnapshot(amount decimal.Decimal, supplied *decimal.Decimal) *decimal.Decimal {
+// client supplied. The derived figure is range-checked where it is made: Value
+// and principal each fit 12 integer digits, but their difference needs 13 when
+// the signs differ (ADR-0060 R1), so it is refused as ErrValueOutOfRange.
+func (b termBounds) accruedForSnapshot(amount decimal.Decimal, supplied *decimal.Decimal) (*decimal.Decimal, error) {
 	if !b.derivesAccrued() {
-		return supplied
+		return supplied, nil
 	}
-	derived := amount.Sub(b.principal)
-	return &derived
+	derived, err := derivedAccrued(amount, b.principal)
+	if err != nil {
+		return nil, err
+	}
+	return &derived, nil
+}
+
+// derivedAccrued is Value − principal, checked against the Money range.
+func derivedAccrued(amount, principal decimal.Decimal) (decimal.Decimal, error) {
+	derived := amount.Sub(principal)
+	if err := scaled.Money.Check(derived); err != nil {
+		return decimal.Decimal{}, fmt.Errorf("derived accrued interest: %w", err)
+	}
+	return derived, nil
 }
 
 // accruedForImportedSnapshot is accruedForSnapshot for a workbook-import row
@@ -178,10 +193,10 @@ func (b termBounds) accruedForSnapshot(amount decimal.Decimal, supplied *decimal
 // terminal flip wrote at the termination month (an export carries it, so a
 // re-import must hand it back untouched). A zero Value at a terminated deposit's
 // termination month is recognised the way isCloseRow does everywhere else.
-func (b termBounds) accruedForImportedSnapshot(terminatedAt *time.Time, month time.Time, amount decimal.Decimal, supplied *decimal.Decimal) *decimal.Decimal {
+func (b termBounds) accruedForImportedSnapshot(terminatedAt *time.Time, month time.Time, amount decimal.Decimal, supplied *decimal.Decimal) (*decimal.Decimal, error) {
 	if b.derivesAccrued() && isCloseRow(terminatedAt, month, amount) {
 		zero := decimal.Zero
-		return &zero
+		return &zero, nil
 	}
 	return b.accruedForSnapshot(amount, supplied)
 }

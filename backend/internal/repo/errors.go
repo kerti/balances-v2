@@ -36,4 +36,5 @@ var (
 	ErrUndoReplacementChanged   = errs.ErrUndoReplacementChanged
 	ErrSnapshotCloseNotMovable  = errs.ErrSnapshotCloseNotMovable
 	ErrSnapshotMoveSameMonth    = errs.ErrSnapshotMoveSameMonth
+	ErrValueOutOfRange          = errs.ErrValueOutOfRange
 )

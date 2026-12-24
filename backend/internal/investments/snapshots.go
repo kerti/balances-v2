@@ -19,21 +19,21 @@ import (
 // handler maps to 400.
 type createSnapshotReq struct {
 	YearMonth       string           `json:"year_month"        validate:"required"`
-	Amount          *decimal.Decimal `json:"amount"            validate:"required"`
+	Amount          *decimal.Decimal `json:"amount"            validate:"required,money"`
 	Currency        string           `json:"currency"          validate:"required,iso4217"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	Quantity        *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit" validate:"omitempty,money"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest" validate:"omitempty,money"`
 	AsOfDate        *string          `json:"as_of_date"`
 	Description     *string          `json:"description"`
 }
 
 type updateSnapshotReq struct {
-	Amount          *decimal.Decimal `json:"amount"            validate:"required"`
+	Amount          *decimal.Decimal `json:"amount"            validate:"required,money"`
 	Currency        string           `json:"currency"          validate:"required,iso4217"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	Quantity        *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit" validate:"omitempty,money"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest" validate:"omitempty,money"`
 	AsOfDate        *string          `json:"as_of_date"`
 	Description     *string          `json:"description"`
 }

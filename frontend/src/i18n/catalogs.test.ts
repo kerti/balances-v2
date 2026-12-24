@@ -100,10 +100,18 @@ describe("backend error codes", () => {
     expect(codes).toContain("ERASURE_DISABLED_DEMO");
   });
 
+  // A code whose copy is chosen by an i18next context (errorMessage passes the
+  // envelope's `reason`), so its catalog holds one entry per context, not a bare one.
+  const contexts: Record<string, string[]> = {
+    BACKUP_VALUE_OUT_OF_RANGE: ["range", "scale"],
+  };
+
   for (const lng of SUPPORTED_LOCALES) {
     it(`${lng} errors catalog has an entry for every code`, () => {
       const entries = (CATALOGS[lng].errors as { code: Record<string, string> }).code;
-      const missing = codes.filter((c) => !entries[c]);
+      const missing = codes.filter((c) =>
+        contexts[c] ? contexts[c].some((x) => !entries[`${c}_${x}`]) : !entries[c],
+      );
       expect(missing, `codes without ${lng} copy`).toEqual([]);
     });
   }

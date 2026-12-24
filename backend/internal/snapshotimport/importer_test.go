@@ -767,3 +767,84 @@ func TestParseTransactions(t *testing.T) {
 		}
 	})
 }
+
+// A cell past its column's range is a row error that names the column, caught at
+// parse time (ADR-0060 R1) rather than left for the database: money above 12
+// integer digits, a quantity above 10, and a quantity x price whose product is
+// wider than the amount column. The boundary rows stay accepted.
+//
+// covers: INV-CONTRACT-06
+func TestParse_ValuesPastTheColumnRangeAreRowErrors(t *testing.T) {
+	t.Run("amount shape", func(t *testing.T) {
+		parsed, errs := parse(t, [][]string{
+			{"2016-01", "", "999999999999.9999", "", ""},
+			{"2016-02", "", "1000000000000", "", ""},
+			{"2016-03", "", "-1000000000000", "", ""},
+			{"2016-04", "", "12345678901234", "", ""}, // inside the old 16-digit column
+		}, Options{DefaultCurrency: "IDR"})
+		if len(parsed) != 1 || len(errs) != 3 {
+			t.Fatalf("want 1 row and 3 errors, got %d rows %+v", len(parsed), errs)
+		}
+		for i, e := range errs {
+			if e.Row != i+3 || !strings.Contains(e.Message, "amount") || !strings.Contains(e.Message, "too large") {
+				t.Errorf("error %d: %+v", i, e)
+			}
+		}
+	})
+
+	t.Run("quantity x price shape", func(t *testing.T) {
+		parsed, errs := parseShaped(t, ShapeQuantityPrice, [][]string{
+			{"2015-01", "", "9999999999.99999999", "1", "", ""}, // boundary quantity
+			{"2015-02", "", "10000000000", "1", "", ""},         // quantity past 10 digits
+			{"2015-03", "", "1", "1000000000000", "", ""},       // price past 12 digits
+			{"2015-04", "", "100000", "100000000", "", ""},      // product 10^13, factors in range
+			{"2015-05", "", "9999999999", "99", "", ""},         // product 989999999901, inside the cap
+		}, Options{DefaultCurrency: "IDR"})
+		if len(parsed) != 2 || len(errs) != 3 {
+			t.Fatalf("want 2 rows and 3 errors, got %d rows %+v", len(parsed), errs)
+		}
+		wantCol := []string{"quantity", "price_per_unit", "amount"}
+		for i, e := range errs {
+			if !strings.Contains(e.Message, wantCol[i]) || !strings.Contains(e.Message, "too large") {
+				t.Errorf("error %d should name %s: %+v", i, wantCol[i], e)
+			}
+		}
+	})
+
+	t.Run("accrued interest shape", func(t *testing.T) {
+		parsed, errs := parseShaped(t, ShapeAccruedInterest, [][]string{
+			{"2015-01", "", "999999999999", "999999999999", "", ""},
+			{"2015-02", "", "1000000000000", "0", "", ""},
+			{"2015-03", "", "1", "1000000000000", "", ""},
+		}, Options{DefaultCurrency: "IDR"})
+		if len(parsed) != 1 || len(errs) != 2 {
+			t.Fatalf("want 1 row and 2 errors, got %d rows %+v", len(parsed), errs)
+		}
+		if !strings.Contains(errs[0].Message, "amount") || !strings.Contains(errs[1].Message, "accrued_interest") {
+			t.Errorf("errors should name their column: %+v", errs)
+		}
+	})
+
+	t.Run("ledger", func(t *testing.T) {
+		rows := [][]string{
+			transactionHeaders,
+			{"buy", "2026-02-11", "IDR", "1000", "9999999999.99999999", "1", "", "", "", "", ""},
+			{"buy", "2026-02-12", "IDR", "1000000000000", "1", "1", "", "", "", "", ""},
+			{"buy", "2026-02-13", "IDR", "1000", "10000000000", "1", "", "", "", "", ""},
+			{"maturity", "2026-02-14", "IDR", "", "", "", "1000000000000", "1", "cash_out", "cash_out", ""},
+		}
+		xlsx := buildSheet(t, TransactionsSheetName, rows)
+		parsed, rowErrs, err := ParseTransactions(bytes.NewReader(xlsx), Options{DefaultCurrency: "IDR"})
+		if err != nil {
+			t.Fatalf("ParseTransactions: %v", err)
+		}
+		if len(parsed) != 1 || len(rowErrs) != 3 {
+			t.Fatalf("want 1 row and 3 errors, got %d rows %v", len(parsed), rowErrs)
+		}
+		for i, col := range []string{"amount", "quantity", "principal_amount"} {
+			if !strings.Contains(rowErrs[i].Message, col) {
+				t.Errorf("error %d should name %s: %+v", i, col, rowErrs[i])
+			}
+		}
+	})
+}

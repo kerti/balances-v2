@@ -22,11 +22,11 @@ type createTransactionReq struct {
 	TransactionDate      string           `json:"transaction_date" validate:"required"`
 	Currency             string           `json:"currency"         validate:"required,iso4217"`
 	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
+	Amount               *decimal.Decimal `json:"amount" validate:"omitempty,money"`
+	Quantity             *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	PricePerUnit         *decimal.Decimal `json:"price_per_unit" validate:"omitempty,money"`
+	PrincipalAmount      *decimal.Decimal `json:"principal_amount" validate:"omitempty,money"`
+	InterestAmount       *decimal.Decimal `json:"interest_amount" validate:"omitempty,money"`
 	PrincipalDisposition *string          `json:"principal_disposition" validate:"omitempty,oneof=rolled_to_new cash_out"`
 	InterestDisposition  *string          `json:"interest_disposition"  validate:"omitempty,oneof=rolled_to_new cash_out"`
 }
@@ -37,11 +37,11 @@ type updateTransactionReq struct {
 	TransactionDate      string           `json:"transaction_date" validate:"required"`
 	Currency             string           `json:"currency"         validate:"required,iso4217"`
 	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
+	Amount               *decimal.Decimal `json:"amount" validate:"omitempty,money"`
+	Quantity             *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	PricePerUnit         *decimal.Decimal `json:"price_per_unit" validate:"omitempty,money"`
+	PrincipalAmount      *decimal.Decimal `json:"principal_amount" validate:"omitempty,money"`
+	InterestAmount       *decimal.Decimal `json:"interest_amount" validate:"omitempty,money"`
 	PrincipalDisposition *string          `json:"principal_disposition" validate:"omitempty,oneof=rolled_to_new cash_out"`
 	InterestDisposition  *string          `json:"interest_disposition"  validate:"omitempty,oneof=rolled_to_new cash_out"`
 }
