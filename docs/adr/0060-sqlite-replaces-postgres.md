@@ -169,9 +169,9 @@ stores and sqlc is told the Go type per column (`sqlc.yaml` overrides).
 | Postgres (columns) | SQLite `STRICT` | Go type |
 |---|---|---|
 | `uuid` (about 90) | `TEXT`, lowercase canonical 36 characters; `CHECK` on each primary key (every other uuid column is a foreign key to one, bar the onboarding handshake's `hint_invitation_id`) | `uuid.UUID` (already `Scan`/`Value` over text) |
-| `numeric` (67) | `INTEGER`, `value × 10^scale`, range `CHECK` per column (R1) | one type per scale, wrapping `decimal.Decimal` |
-| `date` (24) | `TEXT 'YYYY-MM-DD'`, `CHECK (date(x) IS NOT NULL AND date(x) = x)`; `year_month` stays first-of-month | repo-owned `Date` |
-| `timestamptz` (59) | `TEXT`, UTC, fixed width to the **millisecond**, `YYYY-MM-DDTHH:MM:SS.sssZ`: string order is time order. `CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', x) IS NOT NULL AND x = strftime('%Y-%m-%dT%H:%M:%fZ', x))`, which refuses a `+07:00` offset (it sorts wrong against `Z`), a missing fraction and an impossible date | repo-owned `Instant` |
+| `numeric` (67) | `INTEGER`, `value × 10^scale`, range `CHECK` per column (R1); `STRICT` still coerces a lossless `2.0` or `'12'` into it (slice 0), so the Go types own refusing non-integral and non-numeric input | one type per scale, wrapping `decimal.Decimal` |
+| `date` (24) | `TEXT 'YYYY-MM-DD'`, `CHECK (date(x) IS NOT NULL AND date(x) = x)`, on a nullable column `CHECK (x IS NULL OR (...))` (slice 0: the bare form refuses `NULL`, and the `IS NOT NULL` leg cannot be dropped); `year_month` stays first-of-month | repo-owned `Date` |
+| `timestamptz` (59) | `TEXT`, UTC, fixed width to the **millisecond**, `YYYY-MM-DDTHH:MM:SS.sssZ`: string order is time order. `CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', x) IS NOT NULL AND x = strftime('%Y-%m-%dT%H:%M:%fZ', x))`, which refuses a `+07:00` offset (it sorts wrong against `Z`), a missing fraction and an impossible date; nullable columns take the same `x IS NULL OR (...)` wrapper | repo-owned `Instant` |
 | `boolean` (1) | `INTEGER`, `CHECK (x IN (0, 1))` | `bool` |
 | `jsonb` (7) | `TEXT`, `CHECK (json_valid(x))`; defaults `'{}'`/`'[]'` stay strings | `[]byte` (unchanged) |
 | `= ANY (ARRAY[...])` enum `CHECK`s (47), `date_trunc` in 4 `CHECK`s (00003), `char_length` in 1 | `IN (...)`, `date(x, 'start of month')`, `length()`; **every enum `CHECK` is kept** (R8) | — |
@@ -200,10 +200,12 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   `.github/dependabot.yml`, and a test that the pair has not drifted. `make licenses` is rerun.
 - **sqlc** `engine: sqlite`, `sql_package: database/sql`, schema still `internal/migrations`. Two
   silent traps known from the siblings: query files must be **pure ASCII** (the SQLite engine slices
-  source by bytes but measures in runes, so a non-ASCII character chops a byte off a statement with
-  a green build; **23 of 31 query files carry 88 non-ASCII lines today**, in comments; a guard test
+  source by bytes but measures in runes, so a non-ASCII character garbles every later statement in
+  the file with a green build (slice 0); **23 of 31 query files carry 88 non-ASCII lines today**, in comments; a guard test
   and the clean-up land with the port) and every aggregate is cast (sqlc has been seen to emit
-  `interface{}` for one; the spike confirms for `MAX`). **Three query shapes are not supported by
+  `interface{}` for one; slice 0 confirmed it for `MAX`) **and, where the set can be empty,
+  `COALESCE`d or read as nullable**: a cast drops the column's type override, and a cast `MAX` over
+  no rows fails to scan `NULL`. **Three query shapes are not supported by
   sqlc 1.31.1's SQLite engine at all** (the grill's finding, R5): `UPDATE ... FROM` (25 queries,
   including the snapshot and transaction tenancy guards and the cascades), `RETURNING s.*` (5) and a
   CTE-fed `INSERT ... SELECT` (9). Spellings that compile exist; slice 0 proves each against the
@@ -215,7 +217,8 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   `pgtype.Timestamptz` (59 model fields, 14 non-test files) to `Instant`.
 - **One connection, one writer, no read pool** (ruled): `SetMaxOpenConns(1)`, every write transaction
   `BEGIN IMMEDIATE` (`_txlock=immediate` in the DSN, proved by a test that a second connection is
-  refused at its own `BEGIN`). A read pool is not added: a read inside a write transaction would not
+  refused at its own `BEGIN`; slice 0: the refusal arrives after the full 5 s `busy_timeout`, which is
+  the intended failure for a second process against a busy server, and accepted). A read pool is not added: a read inside a write transaction would not
   see its own rows, and Balances' write rate does not warrant it (Uruni ADR-004 names the same
   upgrade path if a stall is ever measured). The cost: a function holding a transaction owns the only
   connection, so a call inside it that goes to the pool waits on a connection its own caller holds and
@@ -263,15 +266,15 @@ column says where each rewrite lands: anything with a form that runs on both eng
 | Construct | Count | Rewrite | Slice |
 |---|---|---|---|
 | `now()`, `CURRENT_DATE`, `DEFAULT now()`, `gen_random_uuid()` | 105, 8, 38 (chain), 17 (chain) | R2: parameters from Go (month start in the User's `time_zone`); no defaults | 2 |
-| `= ANY($n::uuid[])` | 27 in 14 files | **20 of the 27 carry no `household_id` filter in SQL today** (the id list is trusted from a caller that already checked ownership): each gets one in slice 3, the belt-and-suspenders rule of `conventions.md`, with the tenancy suites as oracle. At the swap it becomes `sqlc.slice` (`IN (?,?,...)`; an empty slice matches nothing, as an empty array did; the variable limit is far above a Household's position count) | 3, then 6 |
+| `= ANY($n::uuid[])` | 27 in 14 files | **20 of the 27 carry no `household_id` filter in SQL today** (the id list is trusted from a caller that already checked ownership): each gets one in slice 3, the belt-and-suspenders rule of `conventions.md`, with the tenancy suites as oracle. At the swap it becomes `sqlc.slice` (`IN (?,?,...)`; an empty slice matches nothing, as an empty array did; the variable limit is far above a Household's position count). **Slice 0:** a `sqlc.arg` written after a `sqlc.slice` binds to the wrong value and returns wrong rows with no error, and about 10 of the 27 are written that way; the rule is every scalar parameter before the slice, or plain `?` throughout, and a guard test in slice 6 fails any query that breaks it | 3, then 6 |
 | `DISTINCT ON (k)` | 10 queries in 5 files (latest Snapshot per Position, latest Invitation per Household) | `ROW_NUMBER() OVER (PARTITION BY k ORDER BY ...) = 1` in a subselect, valid on both engines | 3 |
 | `LEFT JOIN LATERAL (... ORDER BY year_month DESC LIMIT 1)` | 4, all `ListTaggableItemsByHousehold` | correlated scalar subselects per column, or a window CTE, valid on both | 3 |
 | `GREATEST(...)` over 12 `MAX` operands | 1 | no portable multi-argument form, and SQLite's scalar `max(a, b, ...)` returns `NULL` if **any** operand is `NULL` where `GREATEST` ignores them: return the 12 aggregates as columns and take the largest in Go, nulls ignored (slice 3 chooses) | 3 |
 | `date_trunc('month', x)::date` | 16 in 2 files | the 8 on `CURRENT_DATE` go with R2; the rest become `date(x, 'start of month')` | 2, then 6 |
 | `ON CONFLICT (k) WHERE deleted_at IS NULL DO UPDATE` | 4 snapshot upserts (+2 plain) | supported; the 4 are `WITH ... INSERT ... SELECT ... ON CONFLICT`, which needs `WHERE true` on the `SELECT` or the parser reads `ON` as a join | 6 |
-| `UPDATE ... FROM` | 25 | **sqlc's SQLite engine rejects it** (R4). Candidate rewrites are `UPDATE ... WHERE id IN (SELECT ...)` or a correlated `EXISTS`; slice 0 settles the shape. These carry the tenancy guards, so each is proved against its `*_tenancy_test.go` | 0, 6 |
-| `RETURNING s.*` | 5 | rejected by sqlc; candidate: an explicit column list | 0, 6 |
-| CTE-fed `INSERT ... SELECT` (`WITH owned_x AS (...)` tenancy guards) | 9 | rejected by sqlc in the form used; a compiling spelling keeps the guard shape (load-bearing, `conventions.md`) | 0, 6 |
+| `UPDATE ... FROM` | 25 | **sqlc's SQLite engine rejects it** (R4), and any alias on the `UPDATE` target too. **Settled by slice 0:** an unaliased target with a table-qualified `WHERE ... id IN (SELECT ...)` guard, and a correlated `EXISTS` for the cascade restores, where the guard compares rows; recorded in `conventions.md` in slice 6. These carry the tenancy guards, so each is proved against its `*_tenancy_test.go` | 0, 6 |
+| `RETURNING s.*` | 5 | rejected by sqlc; **settled by slice 0:** plain `RETURNING *` | 0, 6 |
+| CTE-fed `INSERT ... SELECT` (`WITH owned_x AS (...)` tenancy guards) | 9 | rejected by sqlc in the form used; **settled by slice 0:** the guard keeps its name as a derived table, `FROM (...) AS owned_x`, so its shape (load-bearing, `conventions.md`) survives | 0, 6 |
 | `RETURNING` (elsewhere) | 62 | supported | 6 |
 | `::type` casts | about 160 (`::date` 45, `::text` 31, `::uuid` 28, `::uuid[]` 27, `::bool` 22) | dropped; column overrides carry the Go type; a parameter with no column takes a pseudo-type `CAST` | 6 |
 | `btrim(x)`; `lower()` | 10, all `import_matches.sql`; 10 (8 there, 2 `ORDER BY` in `tags.sql`) plus the `tags_household_name_live` index | `trim(x)`; SQLite's `lower` is **ASCII-only**, so two Tag names or an import match between two Position names differing only in a non-ASCII letter's case stop being equal (accepted) | 6 |
@@ -664,3 +667,301 @@ The questions this revision raised, as the maintainer ruled them; each is writte
 - **`/healthz` timing (R4):** the no-SQL probe lands with the swap, not in slice 2.
 - **The swap pair (Rollout):** slices 6 and 7 are two issues and one PR.
 - **`Instant` precision (R3):** truncation to the millisecond starts with the swap, not in slice 4.
+
+## Slice 0 findings (2026-12-24)
+
+*Appended by the slice 0 spike (#1070). The five amendments under* Amendments *were accepted by the
+maintainer on 2026-12-24 and are written into R3, R4 and R5 above, each marked "slice 0". The spike is throwaway: its code, `go.mod` and generated files are not
+merged, and the commit is not linked here.*
+
+**Verdict.** R5 is not falsified. Each of the three shapes sqlc 1.31.1's SQLite engine rejects has a
+spelling that compiles, keeps the tenancy guard's shape and passes the ported oracle. Slice 0 did
+turn up five places where the Decision is too loose to implement as written; none of them changes a
+ruling's direction.
+
+**Versions recorded.** SQLite **3.54.1**, bundled by `modernc.org/sqlite` v1.64.0 (its `go.mod`
+requires `modernc.org/libc` v1.80.1 exactly, so the pair R4 wants guarded is already one resolved
+version); sqlc 1.31.1; Go 1.27.5. A `CGO_ENABLED=0` test binary builds for `linux/amd64` and
+`linux/arm64` (compiled, not run). The spike's suite is 30 top-level tests, all green; the evidence
+names below are those tests.
+
+### The oracle
+
+**Ported first.** Query-layer ports, not repo-layer: the sqlc-generated SQLite `Queries` are called
+directly, because the `repo.*` wrappers belong to the slice-4 sweep. From
+`assets_tenancy_test.go` and `liabilities_tenancy_test.go`: the snapshot half (a foreign Household's
+create, update, delete, list and get are refused and change nothing; the owner's happy paths). From
+`investments_tenancy_test.go` and `investment_transactions_tenancy_test.go`: create, update, delete
+under a foreign parent, and the transaction shape `CHECK`. From `lifecycle_tenancy_test.go`: the
+cascade pair and its parent-`deleted_at` discriminator (INV-SOFT-DELETE-05, -12), and every write
+under a soft-deleted parent. Receivables share liabilities' shape and run through the same table of
+four families. **Not ported:** the position CRUD halves, the bulk, group and tag breakdown, report,
+FX, income, inflation, property and vehicle suites (no `UPDATE ... FROM` among them, and slice 6 ports
+them with the repo). Every mutation is checked with a raw `COUNT(*)` or a raw column read, never only
+through a guarded getter.
+
+**It can fail.** Twenty-one deliberate breaks, each reverted with `cp` from a backup and each turning
+a test red: a guard weakened to `OR true` in `UpdateAssetSnapshot`, `CreateAssetSnapshot`,
+`UpsertAssetSnapshot`, `RestoreAssetSnapshot`, the investment transaction update and cascade delete,
+and the three `CascadeRestore*` guards; the parent-live condition dropped from a create;
+`deleted_at IS NULL` dropped from a soft delete (it re-stamps); the cascade restore's discriminator
+dropped; the archived-row filter or the month bound dropped from the two rewrites; and the DSN
+without `foreign_keys`, `journal_mode` or `_txlock`, the instant `CHECK` without its `IS NOT NULL`,
+the money range off by one, the uuid `CHECK` without its character class. **One break survived the
+first draft:** `OR true` on the household test of `CascadeRestoreReceivableSnapshots` stayed green
+because the suite never asked a foreign Household to cascade-restore. The case was added
+(`TestSnapshotCascadeDiscriminator`) and all three cascade-restore breaks now go red. Whether today's Postgres suites
+have the case was not checked; slice 6 should carry it across either way.
+
+### Criteria
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Tenancy suites ported first | **pass** | `TestSnapshotTenancyIsolation`, `TestSnapshotCascadeDiscriminator`, `TestInvestmentTransaction_TenancyAndCRUD` (above) |
+| 2 | `UPDATE ... FROM` | **pass** | `TestSnapshotTenancyIsolation`, `TestSnapshotCascadeDiscriminator`; `TestSqlcRejectsTheThreeShapes`, `TestSqlcAcceptsTheSpellings` |
+| 3 | `RETURNING s.*` | **pass** | same, `UpdateAssetSnapshot` returns the updated row |
+| 4 | CTE-fed `INSERT ... SELECT`, guard shape kept | **pass** | `TestSnapshotTenancyIsolation` ("bob create ... writes nothing"), `TestSqlcRejectsTheThreeShapes` |
+| 5 | `ON CONFLICT ... WHERE deleted_at IS NULL` upsert, `WHERE true` | **pass** | `TestUpsert_PartialIndexConflictTarget`, `TestUpsert_WhereTrueIsNeededByTheSQLiteParser` |
+| 6 | `DISTINCT ON` and `LATERAL` rewrites | **pass** | `TestDistinctOnRewrite_LatestSnapshotPerAsset`, `TestLateralRewrite_ListTaggableItems` |
+| 7 | `sqlc.slice`, windows, aggregate cast | **pass, with a trap** | `TestSqlcSlice`, `TestSqlcSlice_MixedWithScalar`, `TestSqlcSlice_NumberedAfterSliceMisbinds`, `TestAggregateCast_*` |
+| 8 | Pure-ASCII trap reproduced | **pass** | `TestPureASCIITrap_Reproduced`, `TestQueriesArePureASCII` |
+| 9 | R3 forms under `STRICT`; R1 range `CHECK` | **pass, with amendments** | `TestStrict_*`, `TestCheck_*`, `TestErrorCodes` |
+| 10 | Bundled SQLite 3.37 or later | **pass** (3.54.1) | `TestSQLiteVersion` |
+| 11 | Pragma read-backs, `_txlock=immediate`, `foreign_keys` cascade | **pass, with amendments** | `TestPragmas_ReadBackThroughProductionConstructor`, `TestTxLockImmediate_SecondConnectionRefusedAtBegin`, `TestForeignKeysOn_CascadeFires` |
+| 12 | Amendment section, not a silent rewrite | this section | |
+| 13 | PR is documentation only | n/a to the spike; holds for the PR that appends this | |
+
+### 2. `UPDATE ... FROM`: IN-subselect, or a correlated `EXISTS` where the guard compares rows
+
+All 25 compile. The guard moves from the joined parent into a subselect on the parent, and the target
+carries **no alias**:
+
+```sql
+UPDATE asset_snapshots
+SET deleted_at = sqlc.arg('now'), updated_by = sqlc.arg('by'), updated_at = sqlc.arg('now')
+WHERE asset_snapshots.id = sqlc.arg('id')
+  AND asset_snapshots.asset_id IN (
+      SELECT a.id FROM assets a
+      WHERE a.household_id = sqlc.arg('household_id') AND a.deleted_at IS NULL)
+  AND asset_snapshots.deleted_at IS NULL;
+```
+
+The cascade restores compare the child's `deleted_at` with the **parent's** (the discriminator,
+INV-SOFT-DELETE-12), a per-row comparison an `IN` cannot carry, so they are a correlated `EXISTS`:
+
+```sql
+  AND EXISTS (SELECT 1 FROM assets p
+              WHERE p.id = asset_snapshots.asset_id AND p.household_id = sqlc.arg('household_id')
+                AND p.deleted_at IS NOT NULL AND p.deleted_at = asset_snapshots.deleted_at)
+```
+
+Chosen: **IN-subselect for every guard, `EXISTS` for the cascade restore (five queries: the four
+snapshot families and investment transactions).** Three things the Decision
+did not say, all reproduced against sqlc itself (`TestSqlcRejectsTheThreeShapes`):
+
+- `FROM` in an `UPDATE` is a parse error, with or without an alias.
+- The SQLite grammar sqlc ships does not accept an alias on an `UPDATE` target at all: `UPDATE t s`
+  is `no viable alternative at input 'UPDATE asset_snapshots s'`, and `UPDATE t AS s` is mis-read as the
+  relation `asset_snapshotsass`. The 25 aliased `UPDATE` targets in `backend/queries/` are exactly
+  the 25 `UPDATE ... FROM` queries, so the rewrite is also a de-aliasing.
+- With a subselect present, an unqualified target column is `column reference "id" is ambiguous`;
+  every target column in the `WHERE` is written `table.column`. This is a compile error, so it cannot
+  be missed.
+
+### 3. `RETURNING s.*`: plain `RETURNING *`
+
+`RETURNING s.*`, and the unaliased `RETURNING asset_snapshots.*`, do not parse. With the alias and the
+joined table gone there is nothing for `*` to be ambiguous with, so `RETURNING *` is the spelling, and
+sqlc expands it to the explicit column list in the generated SQL (the model struct comes back
+unchanged). The explicit-column-list candidate is not needed.
+
+### 4. CTE-fed `INSERT ... SELECT`: the guard becomes a derived table of the same name
+
+sqlc cannot see a CTE from the `INSERT` side, whether the `WITH` is in front of the `INSERT` or inside
+its `SELECT` (`relation "owned_asset" does not exist`, both forms). The guard keeps its name and its
+body and moves into `FROM`:
+
+```sql
+INSERT INTO asset_snapshots (id, asset_id, year_month, amount, currency, created_at, updated_at, ...)
+SELECT sqlc.arg('id'), owned_asset.aid, sqlc.arg('year_month'), ...
+FROM (
+    SELECT a.id AS aid FROM assets a
+    WHERE a.id = sqlc.arg('asset_id') AND a.household_id = sqlc.arg('household_id') AND a.deleted_at IS NULL
+) AS owned_asset
+RETURNING *;
+```
+
+A foreign Household, a soft-deleted parent and a missing parent each yield no row, `sql.ErrNoRows`
+and no write (raw `COUNT(*)`), which is what the repo maps to `ErrNotFound`. The literal Postgres form,
+`WITH` in front, **is valid SQLite at run time**; only sqlc cannot compile it
+(`TestUpsert_WhereTrueIsNeededByTheSQLiteParser`), so a hand-written exception outside sqlc remains
+available and is not needed.
+
+### 5. The snapshot upserts
+
+The derived-table form takes `ON CONFLICT (asset_id, year_month) WHERE deleted_at IS NULL DO UPDATE SET
+... = excluded....` with `WHERE true` after the derived table. The conflict target's partial predicate
+matches the partial unique index: an upsert beside an **archived** row inserts a new row and leaves the
+archived one untouched; an upsert onto the live row overwrites in place, keeps its `id` and
+`created_at`, and moves `updated_at`. **sqlc compiles the form with or without `WHERE true`**; SQLite
+refuses it without, at run time, with `a JOIN clause is required before ON`, and also when the `FROM`
+is a derived table. The `WHERE true` is therefore not caught by `sqlc generate`: each of the four
+upserts needs a run-time test (it has one here).
+
+### 6. `DISTINCT ON` and `LATERAL`
+
+`DISTINCT ON (k) ... ORDER BY k, year_month DESC` becomes
+`ROW_NUMBER() OVER (PARTITION BY k ORDER BY year_month DESC, id)` in a subselect, filtered on
+`rn = 1`; the outer select lists the table's columns, so sqlc still returns the model struct. The `id`
+tie-break is an addition (R2's rule for instant orderings) and makes the pick deterministic. Proved for
+the latest-per-Position query and its as-of-month variant: an archived newest row falls back to the
+previous month, a Position with no snapshot is absent, an unrelated Position is excluded, and the
+month bound holds.
+
+`ListTaggableItemsByHousehold`'s four `LEFT JOIN LATERAL` blocks were written both ways and return
+identical rows on one fixture (a future-month snapshot ignored, an archived newest snapshot skipped,
+a Position with no snapshot present with `has_value` false, a second currency, a tagged Position, a
+terminated-early and a deleted Position excluded, another Household excluded):
+
+- **Correlated scalar subselects**, one per column (`currency`, `amount`, the `has_value` test), each
+  `ORDER BY year_month DESC LIMIT 1` on the snapshot's own index.
+- **A window CTE per group**, left-joined. A `SELECT`-side `WITH` compiles; only the `INSERT` side
+  does not.
+
+Chosen: **the correlated scalar subselects.** They are served per Position by the unique index
+`(parent_id, year_month) WHERE deleted_at IS NULL` and never read another Household's rows; the
+window form ranks every snapshot in the table before the join discards them. Performance was not
+measured here; at household scale either is cheap, so the call rests on the tenancy shape. Both need
+`CAST(... AS TEXT)` on the `COALESCE`d currency, `CAST(... AS INTEGER)` on the amount and on the
+`has_value` test, or sqlc types them `interface{}`. A `CAST` also drops a column override: the amount
+comes back as a plain `int64`, wrapped into the scale-4 type in Go.
+
+### 7. `sqlc.slice`, windows, aggregates
+
+`IN (sqlc.slice('ids'))` generates `IN (?,?,...)`; **an empty or nil slice becomes `IN (NULL)` and
+matches nothing, with no error**, as an empty array did; 1,505 ids work (SQLite's default variable
+limit is 32,766, not stressed). Window functions generate and run.
+
+**The trap the Decision does not mention.** sqlc writes `sqlc.arg` as a numbered `?N` and the slice as
+anonymous `?`s. SQLite numbers an anonymous `?` one past the largest number so far, and the generated
+code expands the slice in place, so a `sqlc.arg` written **after** a slice binds the wrong value, with
+no error:
+
+```sql
+WHERE asset_id IN (sqlc.slice('asset_ids')) AND year_month <= sqlc.arg('year_month')
+-- 3 ids, bound January: returns all 3 May rows, because ?2 is the second id, not year_month
+```
+
+It is hidden by luck at one id and by a lucky string comparison (a uuid sorts after any date). With an
+empty slice the same query errors (`missing named argument "2"`), which is the loud half. Spellings
+that bind correctly (`TestSqlcSlice_MixedWithScalar`): write every `sqlc.arg` **before** the slice in
+the text, or use plain `?` for every scalar in that query. By a crude textual scan **10 of the 27**
+`= ANY(...)` queries have a parameter after the array (the five `*AsOfMonth` latest-snapshot queries,
+`ListTimeDepositPrincipalsByInvestmentIDs`, the four `Assign*Tag` queries). The trap is pinned by a
+test that asserts the bug, so a future sqlc that fixes it turns the test red.
+
+**Aggregates.** `MAX(amount)` and `MAX(updated_at)` are `interface{}` in sqlc 1.31.1, as R4
+suspected. `CAST(MAX(x) AS INTEGER)` is `int64` and `AS TEXT` is `string`. A cast `MAX` over no rows
+scans `NULL` into a non-pointer `int64` and **errors** (`converting NULL to int64 is unsupported`), so
+a `MAX` that can be empty is cast and also wrapped in `COALESCE` or read into a nullable type. `COUNT`
+and a `COALESCE`d `SUM` are `int64` without help.
+
+### 8. The pure-ASCII trap
+
+Reproduced by running sqlc on a throwaway copy: one `é` in a comment above a statement cut
+`... LIMIT 1` to `... LIMIT` in the generated constant, and sqlc exited 0. With several accented or CJK
+characters in a file the offset grows and **every later statement in it is shifted by the extra
+bytes**: constants begin mid-statement, one statement's text appears inside the previous constant. The
+The first draft's "chops a byte off a statement" understated the multi-character case (R4 now says so). The guard is a scan
+for any byte at or above `0x80` over the query files (`TestQueriesArePureASCII`); recounted on `main`,
+23 of 31 files and 88 lines carry them, as R4 says.
+
+### 9. R3 and R1 forms under `STRICT`
+
+All forms work. Spellings used, and what the Decision should carry:
+
+```sql
+id    TEXT NOT NULL PRIMARY KEY CHECK (length(id) = 36 AND id NOT GLOB '*[^0-9a-f-]*'
+                                       AND id GLOB '????????-????-????-????-????????????'),
+month TEXT NOT NULL CHECK (date(month) IS NOT NULL AND date(month) = month),
+at    TEXT NOT NULL CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', at) IS NOT NULL
+                           AND at = strftime('%Y-%m-%dT%H:%M:%fZ', at)),
+flag  INTEGER NOT NULL CHECK (flag IN (0, 1)),
+doc   TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(doc)),
+money INTEGER NOT NULL CHECK (money BETWEEN -9999999999999999 AND 9999999999999999)
+```
+
+- **Nullable columns need a guard.** `date(NULL) IS NOT NULL` is false, so the literal R3 form refuses
+  `NULL`. Every nullable date and instant (`terminated_at`, `as_of_date`, every `deleted_at`) is
+  written `x IS NULL OR (...)` (`TestCheck_NullableColumnsNeedAnIsNullGuard`).
+- **The `IS NOT NULL` leg is load-bearing.** Without it `strftime` returns `NULL` for garbage, the
+  comparison is `NULL`, and `CHECK` treats `NULL` as a pass: `''` and `'not a time'` were accepted
+  until it was restored.
+- The instant form refuses `+07:00`, a missing or short fraction, microseconds, an impossible date, a
+  space separator and a missing `Z`; the date form refuses `2026-02-30`, `2026-5-01`, a timestamp and
+  whitespace; the month-boundary as-of rule (`date(as_of, 'start of month') = year_month`) accepts the
+  31st and refuses the 1st of the next month.
+- **`STRICT` coerces losslessly.** `INTEGER` columns refuse `1.5`, `'abc'`, `'1.5'` and blobs
+  (`SQLITE_CONSTRAINT_DATATYPE`, 3091) but **accept `2.0` and `'12'`** as the integers `2` and `12`,
+  and a boolean column accepts the text `'1'`. A float can never be *stored* as one, as R1 says, but
+  it can be *accepted*: the Go types must refuse a non-integral or non-numeric value themselves.
+- **R1's range form.** `BETWEEN` accepts both boundaries and refuses boundary plus one, both signs,
+  for the 12-digit, 18-digit and purity columns. The smallest `int64` against a symmetric `BETWEEN` is
+  refused by the `CHECK` (275). The `abs(x) <= n` form raises `integer overflow` on the same value,
+  confirming why R1 forbids it; a SQL `SUM` past `int64` also raises `integer overflow`.
+- **Error classification (R5).** The driver's extended codes are exactly the ones R5 lists: `2067`
+  (the partial unique index), `1555` (primary key), `787`, `275`, `1299` (not null) and `3091`
+  (`STRICT` type). Messages name the columns or the `CHECK` text, never a constraint name, as R5
+  expects. A soft-deleted row releases the partial index's slot.
+
+### 11. Pragmas, `_txlock`, `foreign_keys`
+
+All four pragmas read back (`wal`, `5000`, `1`, `2`) on **three simultaneous connections** obtained
+through the constructor (the test lifts the one-connection pin on its own handle to hold three). A
+bare `sql.Open` reads `foreign_keys=0` and `busy_timeout=0`, so the read-back is not vacuous;
+`journal_mode=WAL` persists in the file. **`synchronous` is `FULL` by default in this build**, so
+that read-back only discriminates against a different request (a DSN asking for `NORMAL` reads `1`).
+
+`_txlock=immediate`: with one handle holding an open transaction and no statement run (only `BEGIN
+IMMEDIATE` has taken the write lock), a second handle from the same constructor is refused **at its own
+`BeginTx`** with `database is locked (5) (SQLITE_BUSY)`, **after 5.1 s**, the whole `busy_timeout`.
+Under the default deferred lock the second `BEGIN` succeeds and the first write fails later. Release
+the first, and the second `BEGIN` succeeds.
+
+`foreign_keys(ON)` fires `ON DELETE CASCADE` (deleting a user removes its `local_credentials` row, raw
+`COUNT(*)`), `PRAGMA foreign_key_check` is empty, and a dangling reference is refused. On a bare
+connection the same delete leaves the credential orphaned and `foreign_key_check` reports it.
+
+### Amendments (accepted 2026-12-24)
+
+None falsifies an R-ruling. These amend or sharpen one; each recommendation below was accepted:
+
+1. **R4/R5, `UPDATE`.** R5 lists `UPDATE ... FROM` as the problem; the engine also refuses any alias
+   on an `UPDATE` target, so the rewrite is de-aliasing plus a table-qualified `WHERE`, not only a new
+   guard shape. *Recommend:* amend the R5 row to name the IN-subselect, the `EXISTS` for the
+   cascade restores, the unaliased target and `RETURNING *`, and state it in
+   `conventions.md` at slice 6. Settles "slice 0 settles the shape".
+2. **R5, `= ANY` to `sqlc.slice`.** A `sqlc.arg` after a `sqlc.slice` mis-binds silently, and 10 of the
+   27 queries are written that way. *Recommend:* amend R5 with the rule "every scalar parameter before
+   the slice, or plain `?` throughout" and add a guard test that fails any query with a `sqlc.arg`
+   after a `sqlc.slice`, in slice 6; the Postgres-side `$n` numbering cannot catch it earlier.
+3. **R3, `CHECK` forms.** The date and instant forms as written refuse `NULL`, and the `IS NOT NULL`
+   leg cannot be dropped. *Recommend:* amend R3 to give the nullable form (`x IS NULL OR (...)`) and
+   note that `STRICT` coerces `2.0` and `'12'`, so the Go types own refusing non-integral and
+   non-numeric input (R1's round-trip test already covers the types).
+4. **R4, aggregates.** Casting `MAX` fixes `interface{}`, but a cast drops the column's type override
+   and a cast `MAX` over no rows fails to scan. *Recommend:* amend R4's "every aggregate is cast" to
+   "cast and, where the set can be empty, `COALESCE`d or read as nullable".
+5. **R4, `_txlock=immediate` and the busy timeout.** The refusal at `BEGIN` is correct but arrives
+   after the full 5 s `busy_timeout`, so a second process (`reset-password`, `session-token`,
+   `seed-e2e`) against a busy server waits 5 s and then fails at `BEGIN`; the proving test costs
+   5 s. *Recommend:* accept as is (it is the intended failure mode) and say so in R4; a test hook
+   for a shorter timeout is optional.
+
+Smaller notes, no call needed: the pure-ASCII trap is worse than R4 says (every later statement in a
+file is garbled, not one byte); `synchronous(FULL)` is also the driver's default, so the pragma pins
+rather than changes it; sqlc infers a parameter's type from its first use, so `now` used first in
+`deleted_at` comes out nullable and `month_start` is a date in one query and a nullable date in
+another; the foreign-Household cascade-restore case the oracle needed (above) should be checked against
+the Postgres suites; and a `libc`/`sqlite` drift test can compare `go list -m` against the `modernc.org/sqlite`
+`go.mod`, where v1.64.0 pins `libc` v1.80.1.
