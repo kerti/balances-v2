@@ -29,7 +29,7 @@ Read these first, in order:
 
 ## Where we are now
 
-**M1–M8 closed; M9 is the active milestone**, opened 2026-12-23. CI is green.
+**M1–M8 closed; M10 is the active milestone** (M9 skipped to realign milestone = minor), opened 2026-12-23. CI is green.
 
 - **Latest release:** `v0.9.0` (closes M8), on `demo`. The next milestone's tags start at
   `v0.10.0-alpha.1`.
