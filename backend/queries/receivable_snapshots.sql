@@ -10,10 +10,10 @@ WITH owned_receivable AS (
     WHERE r.id = $1 AND r.household_id = sqlc.arg('household_id')::uuid AND r.deleted_at IS NULL
 )
 INSERT INTO receivable_snapshots (
-    receivable_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by, supersedes
+    id, receivable_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, sqlc.narg('supersedes')
+SELECT sqlc.arg(new_id), owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, sqlc.narg('supersedes'), sqlc.arg(now), sqlc.arg(now)
 FROM owned_receivable
 RETURNING *;
 
@@ -43,7 +43,7 @@ SET amount      = $3,
     as_of_date  = $5,
     description = $6,
     updated_by  = $7,
-    updated_at  = now()
+    updated_at  = sqlc.arg(now)
 FROM receivables r
 WHERE s.id = $1
   AND s.receivable_id = r.id
@@ -71,9 +71,9 @@ ORDER BY receivable_id, year_month;
 
 -- name: SoftDeleteReceivableSnapshot :execrows
 UPDATE receivable_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM receivables r
 WHERE s.id = $1
   AND s.receivable_id = r.id
@@ -86,9 +86,9 @@ WHERE s.id = $1
 -- and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 -- name: CascadeSoftDeleteReceivableSnapshots :execrows
 UPDATE receivable_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM receivables r
 WHERE s.receivable_id = $1
   AND s.receivable_id = r.id
@@ -117,10 +117,10 @@ WITH owned_receivable AS (
     WHERE r.id = $1 AND r.household_id = sqlc.arg('household_id')::uuid AND r.deleted_at IS NULL
 )
 INSERT INTO receivable_snapshots (
-    receivable_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by
+    id, receivable_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7
+SELECT sqlc.arg(new_id), owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, sqlc.arg(now), sqlc.arg(now)
 FROM owned_receivable
 ON CONFLICT (receivable_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -129,7 +129,7 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = now()
+    updated_at  = sqlc.arg(now)
 RETURNING *;
 
 -- ListEligibleReceivableIDsForMonth returns the ids of the household's
@@ -188,7 +188,7 @@ WHERE s.receivable_id = sqlc.arg('receivable_id')
 UPDATE receivable_snapshots s
 SET deleted_at = NULL,
     updated_by = sqlc.arg('updated_by'),
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM receivables rc
 WHERE s.id = sqlc.arg('id')
   AND s.receivable_id = rc.id
@@ -208,7 +208,7 @@ WHERE s.id = $1
 
 -- CascadeRestoreReceivableSnapshots is the child half of a position undo-delete. It
 -- restores exactly the snapshots the position delete cascaded: those whose
--- `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+-- `deleted_at` equals the parent's (both stamped from one clock reading). A
 -- snapshot the user deleted or replaced earlier carries a different timestamp
 -- and stays archived. Runs *before* the parent UPDATE, while the parent is still
 -- deleted: the mirror of CascadeSoftDeleteReceivableSnapshots.
@@ -216,7 +216,7 @@ WHERE s.id = $1
 UPDATE receivable_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM receivables p
 WHERE s.receivable_id = $1
   AND s.receivable_id = p.id

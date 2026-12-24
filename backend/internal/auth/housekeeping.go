@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // StartHousekeeping runs an hourly sweep for state that is written once and
@@ -27,13 +29,14 @@ func (h *Handlers) StartHousekeeping(ctx context.Context, interval time.Duration
 }
 
 func (h *Handlers) sweep(ctx context.Context) {
-	if err := h.q.DeleteExpiredSessions(ctx); err != nil {
+	now := dbtx.Timestamp(h.now())
+	if err := h.q.DeleteExpiredSessions(ctx, now); err != nil {
 		slog.Error("housekeeping: delete expired sessions", "err", err)
 	}
-	if err := h.q.DeleteExpiredOnboardingHandshakes(ctx); err != nil {
+	if err := h.q.DeleteExpiredOnboardingHandshakes(ctx, now); err != nil {
 		slog.Error("housekeeping: delete expired onboarding handshakes", "err", err)
 	}
-	if err := h.q.DeleteExpiredPasswordResetTokens(ctx); err != nil {
+	if err := h.q.DeleteExpiredPasswordResetTokens(ctx, now); err != nil {
 		slog.Error("housekeeping: delete expired password reset tokens", "err", err)
 	}
 	h.limiter.evictExpired()

@@ -3,9 +3,21 @@ package testutil
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// Now is the wall-clock instant a test hands to a query that sets one: tests
+// that call the generated queries directly take the clock the way the repos
+// do, as a parameter (ADR-0060 R2).
+func Now() pgtype.Timestamptz {
+	return dbtx.Timestamp(time.Now())
+}
 
 // CreateHouseholdWithUser creates a household and a single user within it,
 // bypassing the OAuth flow. Returns the persisted User row, suitable for
@@ -17,6 +29,8 @@ func CreateHouseholdWithUser(t *testing.T, q *db.Queries, displayName string) db
 	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       displayName + "'s Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateHousehold(%s): %v", displayName, err)
@@ -30,6 +44,8 @@ func CreateHouseholdWithUser(t *testing.T, q *db.Queries, displayName string) db
 		Locale:      "id-ID",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   nil,
+		NewID:       uuid.New(),
+		Now:         Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateUser(%s): %v", displayName, err)

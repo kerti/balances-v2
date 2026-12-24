@@ -33,6 +33,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
 		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
@@ -68,12 +69,16 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 	debt, err := q.CreateLiability(ctx, db.CreateLiabilityParams{
 		HouseholdID: alice.HouseholdID, DisplayName: "Loan", Subtype: "personal", OwnershipType: "joint",
 		NativeCurrency: "IDR", CounterpartyName: "Bank", EntryType: repo.EntryTypeAcquired,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateLiability: %v", err)
 	}
 	if _, err := q.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
 		ID: debt.ID, HouseholdID: alice.HouseholdID, YearMonth: jan, Amount: decimal.NewFromInt(300), Currency: "IDR",
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateLiabilitySnapshot: %v", err)
 	}
@@ -82,7 +87,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 	deleted := createAsset(t, q, alice.HouseholdID, &alice.ID, nil, "joint")
 	createAssetSnapshot(t, q, alice.HouseholdID, deleted, jan, "999999")
 	assign(aliceCtx, repo.TagGroupAsset, deleted, aliceTag.ID)
-	if n, err := q.SoftDeleteAsset(ctx, db.SoftDeleteAssetParams{ID: deleted, HouseholdID: alice.HouseholdID}); err != nil || n != 1 {
+	if n, err := q.SoftDeleteAsset(ctx, db.SoftDeleteAssetParams{ID: deleted, HouseholdID: alice.HouseholdID, Now: testutil.Now()}); err != nil || n != 1 {
 		t.Fatalf("soft-delete asset: n=%d err=%v", n, err)
 	}
 
@@ -92,6 +97,8 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
 		HouseholdID: alice.HouseholdID, YearMonth: jan, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateFxRate: %v", err)
 	}

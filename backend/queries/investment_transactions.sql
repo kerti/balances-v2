@@ -13,13 +13,13 @@ WITH owned_investment AS (
     WHERE i.id = $1 AND i.household_id = sqlc.arg('household_id')::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_transactions (
-    investment_id, transaction_type, transaction_date, currency, description,
+    id, investment_id, transaction_type, transaction_date, currency, description,
     amount, quantity, price_per_unit,
     principal_amount, interest_amount,
     principal_disposition, interest_disposition,
-    created_by, updated_by
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13
+SELECT sqlc.arg(new_id), owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, sqlc.arg(now), sqlc.arg(now)
 FROM owned_investment
 RETURNING *;
 
@@ -31,7 +31,7 @@ WHERE t.investment_id = $1
   AND i.household_id = $2
   AND i.deleted_at IS NULL
   AND t.deleted_at IS NULL
-ORDER BY t.transaction_date DESC, t.created_at DESC;
+ORDER BY t.transaction_date DESC, t.created_at DESC, t.id;
 
 -- Batch fetch of all (non-deleted) transactions across many investments, for
 -- list-view cost-basis aggregates (issue #18). The caller supplies only
@@ -42,7 +42,7 @@ ORDER BY t.transaction_date DESC, t.created_at DESC;
 SELECT *
 FROM investment_transactions
 WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, transaction_date, created_at;
+ORDER BY investment_id, transaction_date, created_at, id;
 
 -- name: GetInvestmentTransactionByID :one
 SELECT t.*
@@ -66,7 +66,7 @@ SET transaction_date      = $3,
     principal_disposition = $11,
     interest_disposition  = $12,
     updated_by            = $13,
-    updated_at            = now()
+    updated_at            = sqlc.arg(now)
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -77,9 +77,9 @@ RETURNING t.*;
 
 -- name: SoftDeleteInvestmentTransaction :execrows
 UPDATE investment_transactions t
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -94,9 +94,9 @@ WHERE t.id = $1
 -- a duplicate investment deleted 17s after creation kept its live `buy`.
 -- name: CascadeSoftDeleteInvestmentTransactions :execrows
 UPDATE investment_transactions t
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE t.investment_id = $1
   AND t.investment_id = i.id
@@ -111,7 +111,7 @@ WHERE t.investment_id = $1
 UPDATE investment_transactions t
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -127,7 +127,7 @@ WHERE t.id = $1
 UPDATE investment_transactions t
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE t.investment_id = $1
   AND t.investment_id = i.id

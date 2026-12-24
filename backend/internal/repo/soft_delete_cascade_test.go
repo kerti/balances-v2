@@ -95,7 +95,7 @@ type cascadeGroup struct {
 	children []childRef
 	// build creates a position carrying one row in each of its child tables and
 	// returns its id plus the delete call under test.
-	build func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, func(context.Context) error)
+	build func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error)
 }
 
 func cascadeGroups() []cascadeGroup {
@@ -104,8 +104,8 @@ func cascadeGroups() []cascadeGroup {
 			name:     "asset",
 			parent:   "assets",
 			children: []childRef{{"asset_snapshots", "asset_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, func(context.Context) error) {
-				r := repo.NewAssetRepo(pool)
+			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+				r := repo.NewAssetRepo(pool, opts...)
 				acct := newBankAccount(ctx, t, r, name)
 				if _, err := r.CreateAssetSnapshot(ctx, repo.CreateAssetSnapshotParams{
 					AssetID:   acct.Asset.ID,
@@ -122,8 +122,8 @@ func cascadeGroups() []cascadeGroup {
 			name:     "liability",
 			parent:   "liabilities",
 			children: []childRef{{"liability_snapshots", "liability_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, func(context.Context) error) {
-				r := repo.NewLiabilityRepo(pool)
+			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+				r := repo.NewLiabilityRepo(pool, opts...)
 				liab, err := r.CreateLiability(ctx, repo.CreateLiabilityParams{
 					DisplayName:      name,
 					Subtype:          "personal",
@@ -149,8 +149,8 @@ func cascadeGroups() []cascadeGroup {
 			name:     "receivable",
 			parent:   "receivables",
 			children: []childRef{{"receivable_snapshots", "receivable_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, func(context.Context) error) {
-				r := repo.NewReceivableRepo(pool)
+			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+				r := repo.NewReceivableRepo(pool, opts...)
 				recv, err := r.CreateReceivable(ctx, repo.CreateReceivableParams{
 					DisplayName:      name,
 					OwnershipType:    "joint",
@@ -181,8 +181,8 @@ func cascadeGroups() []cascadeGroup {
 				{"investment_snapshots", "investment_id"},
 				{"investment_transactions", "investment_id"},
 			},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, func(context.Context) error) {
-				r := repo.NewInvestmentRepo(pool)
+			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+				r := repo.NewInvestmentRepo(pool, opts...)
 				stock := newCascadeStock(ctx, t, r, name)
 				return stock.Investment.ID, func(c context.Context) error { return r.DeleteStock(c, stock.Investment.ID) }
 			},

@@ -24,9 +24,9 @@ ORDER BY u.display_name ASC;
 -- Create or replace a User's local password credential. The founder register
 -- creates the first one; reset/reactivation (later slices) replace it. Keyed on
 -- the user_id PK so a member never accumulates more than one local credential.
-INSERT INTO local_credentials (user_id, password_hash)
-VALUES ($1, $2)
+INSERT INTO local_credentials (user_id, password_hash, created_at, updated_at)
+VALUES ($1, $2, sqlc.arg(now), sqlc.arg(now))
 ON CONFLICT (user_id) DO UPDATE
 SET password_hash = EXCLUDED.password_hash,
-    updated_at    = now()
+    updated_at    = sqlc.arg(now)
 RETURNING *;

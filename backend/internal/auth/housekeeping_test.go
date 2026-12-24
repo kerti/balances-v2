@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // countRows is a raw, expiry-agnostic existence check. Every getter sweep()
@@ -43,6 +44,7 @@ func TestSweep_DeletesExpiredRowsAndEvictsLimiter(t *testing.T) {
 		ID:        HashToken(sessionID),
 		UserID:    h.user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: past, Valid: true},
+		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired session: %v", err)
 	}
@@ -54,6 +56,7 @@ func TestSweep_DeletesExpiredRowsAndEvictsLimiter(t *testing.T) {
 		TokenHash: tokenHash,
 		UserID:    h.user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: past, Valid: true},
+		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired password reset token: %v", err)
 	}
@@ -131,6 +134,7 @@ func TestStartHousekeeping_SweepsOnTick(t *testing.T) {
 		ID:        HashToken(sessionID),
 		UserID:    h.user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true},
+		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired session: %v", err)
 	}

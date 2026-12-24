@@ -47,6 +47,8 @@ func (h *authHarness) seedDormantMember(t *testing.T, email string) db.User {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &h.user.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed dormant member: %v", err)
@@ -150,6 +152,8 @@ func TestReactivation_RefusesGoogleMember(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &h.user.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed google member: %v", err)
@@ -213,6 +217,8 @@ func TestReactivation_CrossHouseholdIs404(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &other.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed outsider: %v", err)

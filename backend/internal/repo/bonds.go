@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // CouponDispositionPaysOut is the default coupon disposition (#66): coupons pay
@@ -125,7 +126,7 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 			ErrInvalidBondTerm, p.MaturityDate.Format("2006-01-02"), p.PlacementDate.Format("2006-01-02"))
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -143,6 +144,8 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 		RiskProfile:     p.RiskProfile,
 		CreatedBy:       &user,
 		EntryType:       entryTypeOrDefault(p.EntryType),
+		NewID:           uuid.New(),
+		Now:             tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create investment: %w", err)
@@ -183,6 +186,8 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 			PricePerUnit:    &price,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
+			NewID:           uuid.New(),
+			Now:             tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("seed placement buy: %w", err)
 		}
@@ -190,7 +195,7 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 	}
 
 	if p.TagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID, tx.Now); err != nil {
 			return nil, err
 		}
 		inv.TagID = p.TagID
@@ -309,7 +314,7 @@ func (r *InvestmentRepo) UpdateBond(ctx context.Context, id uuid.UUID, p UpdateB
 
 	p.CouponDisposition = defaultCouponDisposition(p.CouponDisposition)
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -326,6 +331,7 @@ func (r *InvestmentRepo) UpdateBond(ctx context.Context, id uuid.UUID, p UpdateB
 		RiskProfile:     p.RiskProfile,
 		UpdatedBy:       &user,
 		EntryType:       p.EntryType,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -362,7 +368,7 @@ func (r *InvestmentRepo) UpdateBond(ctx context.Context, id uuid.UUID, p UpdateB
 		return nil, fmt.Errorf("update bond_details: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}

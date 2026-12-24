@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Commit performs the destructive restore (ADR-0036): in one all-or-nothing
@@ -31,7 +32,7 @@ import (
 // Callers MUST Parse + Validate the envelope first — Commit trusts that the
 // graph is internally consistent and that the caller belongs to the backup.
 func Commit(ctx context.Context, pool *pgxpool.Pool, env *Envelope, caller Caller) (uuid.UUID, error) {
-	tx, err := pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, pool, nil)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("restore: begin tx: %w", err)
 	}
@@ -77,6 +78,7 @@ func Commit(ctx context.Context, pool *pgxpool.Pool, env *Envelope, caller Calle
 		if _, err := q.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 			UserID:       restoredID,
 			PasswordHash: *stashedHash,
+			Now:          tx.Now,
 		}); err != nil {
 			return uuid.Nil, fmt.Errorf("restore: re-bind credential: %w", err)
 		}

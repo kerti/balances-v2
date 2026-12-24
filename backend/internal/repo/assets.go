@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
 
@@ -21,12 +22,13 @@ import (
 // across all subtypes per ADR-0022, live here since they're not
 // subtype-specific.
 type AssetRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewAssetRepo(pool *pgxpool.Pool) *AssetRepo {
-	return &AssetRepo{pool: pool, q: db.New(pool)}
+func NewAssetRepo(pool *pgxpool.Pool, opts ...Option) *AssetRepo {
+	return &AssetRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 // ----- asset snapshots (shared across all subtypes) -----------------------
@@ -63,6 +65,8 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		if asOfMonthViolation(err) {
@@ -103,7 +107,7 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update asset snapshot: begin tx: %w", err)
 	}
@@ -126,6 +130,8 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -145,6 +151,7 @@ func (r *AssetRepo) DeleteAssetSnapshot(ctx context.Context, snapshotID uuid.UUI
 		ID:          snapshotID,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete snapshot: %w", err)
@@ -171,7 +178,7 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -182,6 +189,7 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 		AssetID:     id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade soft delete asset snapshots: %w", err)
 	}
@@ -190,6 +198,7 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 		ID:          id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete asset: %w", err)

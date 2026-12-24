@@ -10,24 +10,27 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
 const createInflationRate = `-- name: CreateInflationRate :one
 
 INSERT INTO inflation_rates (
-    household_id, year_month, rate, created_by, updated_by
+    id, household_id, year_month, rate, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $4
+    $5, $1, $2, $3, $4, $4, $6, $6
 )
 RETURNING id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateInflationRateParams struct {
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Rate        decimal.Decimal    `json:"rate"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // Manual monthly inflation rates (ADR-0048). Household-scoped; `rate` is an
@@ -40,6 +43,8 @@ func (q *Queries) CreateInflationRate(ctx context.Context, arg CreateInflationRa
 		arg.YearMonth,
 		arg.Rate,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 	)
 	var i InflationRate
 	err := row.Scan(
@@ -167,20 +172,26 @@ const restoreInflationRate = `-- name: RestoreInflationRate :execrows
 UPDATE inflation_rates
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreInflationRateParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreInflationRate undoes a delete (ADR-0058 §2). A unique_violation on the
 // live (household, year_month) index means the rate was re-entered meanwhile.
 func (q *Queries) RestoreInflationRate(ctx context.Context, arg RestoreInflationRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInflationRate, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, restoreInflationRate,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -189,20 +200,26 @@ func (q *Queries) RestoreInflationRate(ctx context.Context, arg RestoreInflation
 
 const softDeleteInflationRate = `-- name: SoftDeleteInflationRate :execrows
 UPDATE inflation_rates
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteInflationRateParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInflationRate(ctx context.Context, arg SoftDeleteInflationRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInflationRate, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteInflationRate,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -213,16 +230,17 @@ const updateInflationRate = `-- name: UpdateInflationRate :one
 UPDATE inflation_rates
 SET rate       = $3,
     updated_by = $4,
-    updated_at = now()
+    updated_at = $5
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateInflationRateParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Rate        decimal.Decimal `json:"rate"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Rate        decimal.Decimal    `json:"rate"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateInflationRate(ctx context.Context, arg UpdateInflationRateParams) (InflationRate, error) {
@@ -231,6 +249,7 @@ func (q *Queries) UpdateInflationRate(ctx context.Context, arg UpdateInflationRa
 		arg.HouseholdID,
 		arg.Rate,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i InflationRate
 	err := row.Scan(

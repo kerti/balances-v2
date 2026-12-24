@@ -2,9 +2,9 @@
 -- token_hash is the SHA-256 of the ≥256-bit random link token (ADR-0039/#281);
 -- the plaintext lives only in the emailed link, never at rest.
 INSERT INTO household_invitations (
-    household_id, invited_email, token_hash, created_by, expires_at
+    id, household_id, invited_email, token_hash, created_by, expires_at, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5
+    sqlc.arg(new_id), $1, $2, $3, $4, $5, sqlc.arg(now)
 )
 RETURNING *;
 
@@ -24,10 +24,10 @@ WHERE token_hash = $1;
 -- so it can never create a second account — the guard is the WHERE, not a prior
 -- read. Mirrors MarkInvitationUsed but conditional and by hash.
 UPDATE household_invitations
-SET used_at = now()
+SET used_at = sqlc.arg(now)
 WHERE token_hash = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > sqlc.arg(now)
 RETURNING *;
 
 -- name: GetInvitationByID :one
@@ -37,7 +37,7 @@ WHERE id = $1;
 
 -- name: MarkInvitationUsed :exec
 UPDATE household_invitations
-SET used_at = now()
+SET used_at = sqlc.arg(now)
 WHERE id = $1;
 
 -- name: ListPendingInvitationsForEmail :many
@@ -59,10 +59,10 @@ FROM (
     JOIN users u ON u.id = hi.created_by
     WHERE hi.invited_email = $1
       AND hi.used_at IS NULL
-      AND hi.expires_at > now()
-    ORDER BY hi.household_id, hi.created_at DESC
+      AND hi.expires_at > sqlc.arg(now)
+    ORDER BY hi.household_id, hi.created_at DESC, hi.id
 ) dedup
-ORDER BY created_at DESC;
+ORDER BY created_at DESC, invitation_id;
 
 -- name: GetValidInvitationForEmail :one
 -- TOCTOU re-validation at commit (ADR-0038): the chosen invitation must still
@@ -74,7 +74,7 @@ FROM household_invitations
 WHERE id = $1
   AND invited_email = $2
   AND used_at IS NULL
-  AND expires_at > now();
+  AND expires_at > sqlc.arg(now);
 
 -- name: ListPendingInvitationsByHousehold :many
 -- Settings → Members: the household's invitations that can still be accepted —
@@ -86,7 +86,7 @@ SELECT id, invited_email, created_at, expires_at
 FROM household_invitations
 WHERE household_id = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > sqlc.arg(now)
 ORDER BY created_at DESC, id;
 
 -- name: RevokeInvitation :execrows

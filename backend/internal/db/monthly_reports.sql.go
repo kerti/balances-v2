@@ -752,7 +752,7 @@ SELECT COALESCE(GREATEST(
     (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1),
     (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1),
     (SELECT MAX(updated_at) FROM households   WHERE id = $1)
-), to_timestamp(0))::timestamptz AS max_updated_at
+), '1970-01-01 00:00:00+00'::timestamptz)::timestamptz AS max_updated_at
 `
 
 type MaxReportInputUpdatedAtParams struct {
@@ -776,7 +776,7 @@ func (q *Queries) MaxReportInputUpdatedAt(ctx context.Context, arg MaxReportInpu
 
 const upsertMonthlyReport = `-- name: UpsertMonthlyReport :one
 INSERT INTO monthly_reports (
-    household_id, year_month, generated_at,
+    id, household_id, year_month, generated_at,
     nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments,
     earned_income_total, earned_income_salary, earned_income_business,
     earned_income_rental, earned_income_pension, earned_income_gift, earned_income_tax_refund,
@@ -798,7 +798,7 @@ INSERT INTO monthly_reports (
     write_offs, write_off_positions, unsettled_terminations,
     tracking_changes, tracking_change_positions
 ) VALUES (
-    $1, $2, now(),
+    $53, $1, $2, $54,
     $3, $4, $5, $6, $7,
     $8, $9, $10, $11, $12, $13, $14, $15, $16,
     $17, $18, $19, $20, $21, $22,
@@ -817,7 +817,7 @@ INSERT INTO monthly_reports (
     $51, $52
 )
 ON CONFLICT (household_id, year_month) DO UPDATE SET
-    generated_at                   = now(),
+    generated_at                   = $54,
     nw_total                       = EXCLUDED.nw_total,
     nw_assets                      = EXCLUDED.nw_assets,
     nw_liabilities                 = EXCLUDED.nw_liabilities,
@@ -872,58 +872,60 @@ RETURNING id, household_id, year_month, generated_at, nw_total, nw_assets, nw_li
 `
 
 type UpsertMonthlyReportParams struct {
-	HouseholdID                 uuid.UUID        `json:"household_id"`
-	YearMonth                   time.Time        `json:"year_month"`
-	NwTotal                     decimal.Decimal  `json:"nw_total"`
-	NwAssets                    decimal.Decimal  `json:"nw_assets"`
-	NwLiabilities               decimal.Decimal  `json:"nw_liabilities"`
-	NwReceivables               decimal.Decimal  `json:"nw_receivables"`
-	NwInvestments               decimal.Decimal  `json:"nw_investments"`
-	EarnedIncomeTotal           *decimal.Decimal `json:"earned_income_total"`
-	EarnedIncomeSalary          *decimal.Decimal `json:"earned_income_salary"`
-	EarnedIncomeBusiness        *decimal.Decimal `json:"earned_income_business"`
-	EarnedIncomeRental          *decimal.Decimal `json:"earned_income_rental"`
-	EarnedIncomePension         *decimal.Decimal `json:"earned_income_pension"`
-	EarnedIncomeGift            *decimal.Decimal `json:"earned_income_gift"`
-	EarnedIncomeTaxRefund       *decimal.Decimal `json:"earned_income_tax_refund"`
-	EarnedIncomeInsurance       *decimal.Decimal `json:"earned_income_insurance"`
-	EarnedIncomeOther           *decimal.Decimal `json:"earned_income_other"`
-	InvestmentReturnTotal       *decimal.Decimal `json:"investment_return_total"`
-	InvestmentReturnStock       *decimal.Decimal `json:"investment_return_stock"`
-	InvestmentReturnMutualFund  *decimal.Decimal `json:"investment_return_mutual_fund"`
-	InvestmentReturnBond        *decimal.Decimal `json:"investment_return_bond"`
-	InvestmentReturnGold        *decimal.Decimal `json:"investment_return_gold"`
-	InvestmentReturnTimeDeposit *decimal.Decimal `json:"investment_return_time_deposit"`
-	AssetValueChange            *decimal.Decimal `json:"asset_value_change"`
-	DerivedLivingExpenses       *decimal.Decimal `json:"derived_living_expenses"`
-	UserBreakdowns              []byte           `json:"user_breakdowns"`
-	StalePositions              []byte           `json:"stale_positions"`
-	FxRatesUsed                 []byte           `json:"fx_rates_used"`
-	MissingFx                   []byte           `json:"missing_fx"`
-	EarnedIncomeInterest        *decimal.Decimal `json:"earned_income_interest"`
-	EarnedIncomeTotalRoutine    *decimal.Decimal `json:"earned_income_total_routine"`
-	EarnedIncomeRentalRoutine   *decimal.Decimal `json:"earned_income_rental_routine"`
-	EarnedIncomePensionRoutine  *decimal.Decimal `json:"earned_income_pension_routine"`
-	EarnedIncomeInterestRoutine *decimal.Decimal `json:"earned_income_interest_routine"`
-	PassiveCouponCash           *decimal.Decimal `json:"passive_coupon_cash"`
-	EngineVersion               *int32           `json:"engine_version"`
-	InvestmentReturnLow         *decimal.Decimal `json:"investment_return_low"`
-	InvestmentReturnMedium      *decimal.Decimal `json:"investment_return_medium"`
-	InvestmentReturnHigh        *decimal.Decimal `json:"investment_return_high"`
-	InvestmentValueStock        *decimal.Decimal `json:"investment_value_stock"`
-	InvestmentValueMutualFund   *decimal.Decimal `json:"investment_value_mutual_fund"`
-	InvestmentValueBond         *decimal.Decimal `json:"investment_value_bond"`
-	InvestmentValueGold         *decimal.Decimal `json:"investment_value_gold"`
-	InvestmentValueTimeDeposit  *decimal.Decimal `json:"investment_value_time_deposit"`
-	InvestmentValueLow          *decimal.Decimal `json:"investment_value_low"`
-	InvestmentValueMedium       *decimal.Decimal `json:"investment_value_medium"`
-	InvestmentValueHigh         *decimal.Decimal `json:"investment_value_high"`
-	InvestmentPlacement         *decimal.Decimal `json:"investment_placement"`
-	WriteOffs                   *decimal.Decimal `json:"write_offs"`
-	WriteOffPositions           []byte           `json:"write_off_positions"`
-	UnsettledTerminations       []byte           `json:"unsettled_terminations"`
-	TrackingChanges             *decimal.Decimal `json:"tracking_changes"`
-	TrackingChangePositions     []byte           `json:"tracking_change_positions"`
+	HouseholdID                 uuid.UUID          `json:"household_id"`
+	YearMonth                   time.Time          `json:"year_month"`
+	NwTotal                     decimal.Decimal    `json:"nw_total"`
+	NwAssets                    decimal.Decimal    `json:"nw_assets"`
+	NwLiabilities               decimal.Decimal    `json:"nw_liabilities"`
+	NwReceivables               decimal.Decimal    `json:"nw_receivables"`
+	NwInvestments               decimal.Decimal    `json:"nw_investments"`
+	EarnedIncomeTotal           *decimal.Decimal   `json:"earned_income_total"`
+	EarnedIncomeSalary          *decimal.Decimal   `json:"earned_income_salary"`
+	EarnedIncomeBusiness        *decimal.Decimal   `json:"earned_income_business"`
+	EarnedIncomeRental          *decimal.Decimal   `json:"earned_income_rental"`
+	EarnedIncomePension         *decimal.Decimal   `json:"earned_income_pension"`
+	EarnedIncomeGift            *decimal.Decimal   `json:"earned_income_gift"`
+	EarnedIncomeTaxRefund       *decimal.Decimal   `json:"earned_income_tax_refund"`
+	EarnedIncomeInsurance       *decimal.Decimal   `json:"earned_income_insurance"`
+	EarnedIncomeOther           *decimal.Decimal   `json:"earned_income_other"`
+	InvestmentReturnTotal       *decimal.Decimal   `json:"investment_return_total"`
+	InvestmentReturnStock       *decimal.Decimal   `json:"investment_return_stock"`
+	InvestmentReturnMutualFund  *decimal.Decimal   `json:"investment_return_mutual_fund"`
+	InvestmentReturnBond        *decimal.Decimal   `json:"investment_return_bond"`
+	InvestmentReturnGold        *decimal.Decimal   `json:"investment_return_gold"`
+	InvestmentReturnTimeDeposit *decimal.Decimal   `json:"investment_return_time_deposit"`
+	AssetValueChange            *decimal.Decimal   `json:"asset_value_change"`
+	DerivedLivingExpenses       *decimal.Decimal   `json:"derived_living_expenses"`
+	UserBreakdowns              []byte             `json:"user_breakdowns"`
+	StalePositions              []byte             `json:"stale_positions"`
+	FxRatesUsed                 []byte             `json:"fx_rates_used"`
+	MissingFx                   []byte             `json:"missing_fx"`
+	EarnedIncomeInterest        *decimal.Decimal   `json:"earned_income_interest"`
+	EarnedIncomeTotalRoutine    *decimal.Decimal   `json:"earned_income_total_routine"`
+	EarnedIncomeRentalRoutine   *decimal.Decimal   `json:"earned_income_rental_routine"`
+	EarnedIncomePensionRoutine  *decimal.Decimal   `json:"earned_income_pension_routine"`
+	EarnedIncomeInterestRoutine *decimal.Decimal   `json:"earned_income_interest_routine"`
+	PassiveCouponCash           *decimal.Decimal   `json:"passive_coupon_cash"`
+	EngineVersion               *int32             `json:"engine_version"`
+	InvestmentReturnLow         *decimal.Decimal   `json:"investment_return_low"`
+	InvestmentReturnMedium      *decimal.Decimal   `json:"investment_return_medium"`
+	InvestmentReturnHigh        *decimal.Decimal   `json:"investment_return_high"`
+	InvestmentValueStock        *decimal.Decimal   `json:"investment_value_stock"`
+	InvestmentValueMutualFund   *decimal.Decimal   `json:"investment_value_mutual_fund"`
+	InvestmentValueBond         *decimal.Decimal   `json:"investment_value_bond"`
+	InvestmentValueGold         *decimal.Decimal   `json:"investment_value_gold"`
+	InvestmentValueTimeDeposit  *decimal.Decimal   `json:"investment_value_time_deposit"`
+	InvestmentValueLow          *decimal.Decimal   `json:"investment_value_low"`
+	InvestmentValueMedium       *decimal.Decimal   `json:"investment_value_medium"`
+	InvestmentValueHigh         *decimal.Decimal   `json:"investment_value_high"`
+	InvestmentPlacement         *decimal.Decimal   `json:"investment_placement"`
+	WriteOffs                   *decimal.Decimal   `json:"write_offs"`
+	WriteOffPositions           []byte             `json:"write_off_positions"`
+	UnsettledTerminations       []byte             `json:"unsettled_terminations"`
+	TrackingChanges             *decimal.Decimal   `json:"tracking_changes"`
+	TrackingChangePositions     []byte             `json:"tracking_change_positions"`
+	NewID                       uuid.UUID          `json:"new_id"`
+	Now                         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpsertMonthlyReport(ctx context.Context, arg UpsertMonthlyReportParams) (MonthlyReport, error) {
@@ -980,6 +982,8 @@ func (q *Queries) UpsertMonthlyReport(ctx context.Context, arg UpsertMonthlyRepo
 		arg.UnsettledTerminations,
 		arg.TrackingChanges,
 		arg.TrackingChangePositions,
+		arg.NewID,
+		arg.Now,
 	)
 	var i MonthlyReport
 	err := row.Scan(

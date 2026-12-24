@@ -14,6 +14,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // sessionTokenCmd is the dev helper `balances session-token <email>`. Sessions
@@ -57,11 +58,13 @@ func sessionTokenCmd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("generate session id: %w", err)
 	}
-	expiresAt := time.Now().Add(cfg.SessionTTL)
+	now := time.Now()
+	expiresAt := now.Add(cfg.SessionTTL)
 	if _, err := q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        auth.HashToken(plaintext),
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:       dbtx.Timestamp(now),
 	}); err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}

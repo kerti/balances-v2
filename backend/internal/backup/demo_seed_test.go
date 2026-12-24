@@ -55,6 +55,8 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       "Demo Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create household: %v", err)
@@ -67,6 +69,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		ReportingCurrency:      household.ReportingCurrency,
 		MultiCurrencyEnabled:   true,
 		AssumedAnnualInflation: household.AssumedAnnualInflation,
+		Now:                    testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
@@ -76,6 +79,8 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		Email:       "demo-recon@balances.local",
 		Locale:      "en-GB",
 		TimeZone:    demoTimeZone,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create owner: %v", err)
@@ -87,6 +92,8 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		Locale:      "en-GB",
 		TimeZone:    demoTimeZone,
 		CreatedBy:   &owner.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create member2: %v", err)
@@ -314,18 +321,22 @@ func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
 	q := db.New(tdb.Pool)
 	ctx := context.Background()
-	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{DisplayName: "Demo Household", ReportingCurrency: "IDR"})
+	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{DisplayName: "Demo Household", ReportingCurrency: "IDR", NewID: uuid.New(), Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("create household: %v", err)
 	}
 	owner, err := q.CreateLocalUser(ctx, db.CreateLocalUserParams{
 		HouseholdID: household.ID, DisplayName: "Demo", Email: "demo-window@balances.local", Locale: "en-GB", TimeZone: demoTimeZone,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create owner: %v", err)
 	}
 	member2, err := q.CreateLocalUser(ctx, db.CreateLocalUserParams{
 		HouseholdID: household.ID, DisplayName: "Alex", Email: "alex-window@balances.local", Locale: "en-GB", TimeZone: demoTimeZone, CreatedBy: &owner.ID,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create member2: %v", err)

@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // createFounder is the founding mechanism behind the gate's founder choice
@@ -64,6 +66,8 @@ func mustSeedInvitation(t *testing.T, h *authHarness, email string, expiresAt ti
 		TokenHash:    tokenHash,
 		CreatedBy:    h.user.ID,
 		ExpiresAt:    pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		NewID:        uuid.New(),
+		Now:          testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateInvitation: %v", err)

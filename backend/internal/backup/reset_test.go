@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -82,6 +83,8 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 	household, err := q.CreateHousehold(context.Background(), db.CreateHouseholdParams{
 		DisplayName:       "Old Demo Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed household: %v", err)
@@ -92,6 +95,8 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 		Email:       testDemoEmail,
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed demo user: %v", err)
@@ -103,6 +108,7 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 	if _, err := q.UpsertLocalCredential(context.Background(), db.UpsertLocalCredentialParams{
 		UserID:       demoUser.ID,
 		PasswordHash: oldHash,
+		Now:          testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed old credential: %v", err)
 	}

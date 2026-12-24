@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Position lifecycle (ADR-0009). Each group defines its own status enum; the
@@ -133,7 +135,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 	}
 	priorTerminatedAt := asset.TerminatedAt
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -147,6 +149,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 		TerminatedAt:    p.TerminatedAt,
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -155,7 +158,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 		return nil, fmt.Errorf("update asset lifecycle: %w", err)
 	}
 
-	ops := assetCloseSnapshotOps(qtx, id, asset.NativeCurrency, user, hid)
+	ops := assetCloseSnapshotOps(qtx, id, asset.NativeCurrency, user, hid, tx.Now)
 	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
 		return nil, err
 	}
@@ -184,7 +187,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 	}
 	priorTerminatedAt := liability.TerminatedAt
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -198,6 +201,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 		TerminatedAt:    p.TerminatedAt,
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -206,7 +210,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 		return nil, fmt.Errorf("update liability lifecycle: %w", err)
 	}
 
-	ops := liabilityCloseSnapshotOps(qtx, id, liability.NativeCurrency, user, hid)
+	ops := liabilityCloseSnapshotOps(qtx, id, liability.NativeCurrency, user, hid, tx.Now)
 	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
 		return nil, err
 	}
@@ -235,7 +239,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 	}
 	priorTerminatedAt := receivable.TerminatedAt
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -249,6 +253,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 		TerminatedAt:    p.TerminatedAt,
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -257,7 +262,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 		return nil, fmt.Errorf("update receivable lifecycle: %w", err)
 	}
 
-	ops := receivableCloseSnapshotOps(qtx, id, receivable.NativeCurrency, user, hid)
+	ops := receivableCloseSnapshotOps(qtx, id, receivable.NativeCurrency, user, hid, tx.Now)
 	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
 		return nil, err
 	}
@@ -323,7 +328,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		}
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -361,6 +366,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		TerminatedAt:    p.TerminatedAt,
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -372,12 +378,12 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 	// The settlement lands before the close snapshot so a failure in either half
 	// rolls the other back together with the flip (ADR-0052 §6).
 	if settle != nil {
-		if err := writeSettlement(ctx, qtx, inv, p, *settle, user, hid); err != nil {
+		if err := writeSettlement(ctx, qtx, inv, p, *settle, user, hid, tx.Now); err != nil {
 			return nil, err
 		}
 	}
 
-	ops := investmentCloseSnapshotOps(qtx, id, inv.Subtype, inv.NativeCurrency, user, hid)
+	ops := investmentCloseSnapshotOps(qtx, id, inv.Subtype, inv.NativeCurrency, user, hid, tx.Now)
 	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
 		return nil, err
 	}
@@ -495,7 +501,7 @@ func revertCloseSnapshot(ctx context.Context, ops closeSnapshotOps, priorTermina
 	return ops.restore(ctx, *live.supersedes)
 }
 
-func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID) closeSnapshotOps {
+func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{
@@ -509,12 +515,14 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("archive asset snapshot", n, err)
 		},
 		restore: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("restore asset snapshot", n, err)
 		},
@@ -528,6 +536,8 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
+				NewID:       uuid.New(),
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("close snapshot on termination: %w", err)
 			}
@@ -541,6 +551,7 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 				Currency:    currency,
 				AsOfDate:    &asOf,
 				UpdatedBy:   &user,
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("refresh close snapshot: %w", err)
 			}
@@ -549,7 +560,7 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 	}
 }
 
-func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID) closeSnapshotOps {
+func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetLiabilitySnapshotAtMonth(ctx, db.GetLiabilitySnapshotAtMonthParams{
@@ -563,12 +574,14 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("archive liability snapshot", n, err)
 		},
 		restore: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("restore liability snapshot", n, err)
 		},
@@ -582,6 +595,8 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
+				NewID:       uuid.New(),
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("close snapshot on termination: %w", err)
 			}
@@ -595,6 +610,7 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 				Currency:    currency,
 				AsOfDate:    &asOf,
 				UpdatedBy:   &user,
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("refresh close snapshot: %w", err)
 			}
@@ -603,7 +619,7 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 	}
 }
 
-func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID) closeSnapshotOps {
+func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{
@@ -617,12 +633,14 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("archive receivable snapshot", n, err)
 		},
 		restore: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("restore receivable snapshot", n, err)
 		},
@@ -636,6 +654,8 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
+				NewID:       uuid.New(),
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("close snapshot on termination: %w", err)
 			}
@@ -649,6 +669,7 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 				Currency:    currency,
 				AsOfDate:    &asOf,
 				UpdatedBy:   &user,
+				Now:         now,
 			}); err != nil {
 				return fmt.Errorf("refresh close snapshot: %w", err)
 			}
@@ -660,7 +681,7 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 // investmentCloseSnapshotOps differs from the other three only in insertZero:
 // the investment_snapshot_shape CHECK demands quantity/price_per_unit for
 // stock/mutual_fund/gold and accrued_interest for bond/time_deposit, all 0 here.
-func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency string, user, hid uuid.UUID) closeSnapshotOps {
+func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{
@@ -674,12 +695,14 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("archive investment snapshot", n, err)
 		},
 		restore: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{
 				ID: snapID, HouseholdID: hid, UpdatedBy: &user,
+				Now: now,
 			})
 			return closeSnapshotWriteErr("restore investment snapshot", n, err)
 		},
@@ -694,6 +717,8 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
+				NewID:       uuid.New(),
+				Now:         now,
 			}
 			switch subtype {
 			case "bond", "time_deposit":
@@ -716,6 +741,7 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 				Currency:    currency,
 				AsOfDate:    &asOf,
 				UpdatedBy:   &user,
+				Now:         now,
 			}
 			switch subtype {
 			case "bond", "time_deposit":

@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Transaction-type constants. Mirrors the CHECK constraint enum in
@@ -109,7 +110,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 		}
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -141,6 +142,8 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 		InterestDisposition:  p.InterestDisposition,
 		CreatedBy:            &user,
 		HouseholdID:          hid,
+		NewID:                uuid.New(),
+		Now:                  tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -161,6 +164,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 			Status:       StatusMatured,
 			TerminatedAt: &termDate,
 			UpdatedBy:    &user,
+			Now:          tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("flip investment to matured: %w", err)
 		}
@@ -184,7 +188,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 		// detail screen reads "Matured on {date}" from the status, not a
 		// fictional P/L — #25.)
 		if err := writeCloseSnapshot(ctx,
-			investmentCloseSnapshotOps(qtx, p.InvestmentID, inv.Subtype, p.Currency, user, hid),
+			investmentCloseSnapshotOps(qtx, p.InvestmentID, inv.Subtype, p.Currency, user, hid, tx.Now),
 			p.TransactionDate,
 		); err != nil {
 			return nil, err
@@ -293,6 +297,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	// Non-maturity transactions carry no position-level state, so a plain
 	// single-row update is the whole story.
 	if existing.TransactionType != TxnTypeMaturity {
+		updateParams.Now = r.clock.Now()
 		txn, err := r.q.UpdateInvestmentTransaction(ctx, updateParams)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -315,12 +320,13 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	// re-asserted below, so keeping the date in-window keeps that snapshot in-window
 	// too.
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
+	updateParams.Now = tx.Now
 
 	txn, err := qtx.UpdateInvestmentTransaction(ctx, updateParams)
 	if err != nil {
@@ -339,6 +345,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 		Status:       StatusMatured,
 		TerminatedAt: &newDate,
 		UpdatedBy:    &user,
+		Now:          tx.Now,
 	}); err != nil {
 		return nil, fmt.Errorf("re-flip investment to matured: %w", err)
 	}
@@ -348,7 +355,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	// leaves alone a value the user recorded there since), then assert it at the
 	// new month. These are the same group-agnostic helpers the lifecycle
 	// terminate/un-terminate path uses (ADR-0052 §2).
-	ops := investmentCloseSnapshotOps(qtx, existing.InvestmentID, inv.Subtype, inv.NativeCurrency, user, hid)
+	ops := investmentCloseSnapshotOps(qtx, existing.InvestmentID, inv.Subtype, inv.NativeCurrency, user, hid, tx.Now)
 	oldDate := existing.TransactionDate
 	if oldDate.Year() != newDate.Year() || oldDate.Month() != newDate.Month() {
 		if err := revertCloseSnapshot(ctx, ops, oldDate); err != nil {
@@ -407,6 +414,7 @@ func (r *InvestmentRepo) DeleteInvestmentTransaction(ctx context.Context, transa
 		ID:          transactionID,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete investment transaction: %w", err)

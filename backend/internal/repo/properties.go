@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 type Property struct {
@@ -155,7 +156,7 @@ func (r *AssetRepo) UpdateProperty(ctx context.Context, id uuid.UUID, p UpdatePr
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -171,6 +172,7 @@ func (r *AssetRepo) UpdateProperty(ctx context.Context, id uuid.UUID, p UpdatePr
 		SoleOwnerUserID: p.SoleOwnerUserID,
 		UpdatedBy:       &user,
 		EntryType:       p.EntryType,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -194,7 +196,7 @@ func (r *AssetRepo) UpdateProperty(ctx context.Context, id uuid.UUID, p UpdatePr
 		return nil, fmt.Errorf("update property_details: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupAsset, asset.ID, p.Tag, asset.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupAsset, asset.ID, p.Tag, asset.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +276,7 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -291,6 +293,8 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 		NativeCurrency:  p.NativeCurrency,
 		CreatedBy:       &user,
 		EntryType:       entryTypeOrDefault(p.EntryType),
+		NewID:           uuid.New(),
+		Now:             tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create asset: %w", err)
@@ -309,7 +313,7 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 	}
 
 	if tagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupAsset, asset.ID, tagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupAsset, asset.ID, tagID, tx.Now); err != nil {
 			return nil, err
 		}
 		asset.TagID = tagID
@@ -325,6 +329,8 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("import: upsert %s: %w", row.YearMonth.Format("2006-01"), err)
 		}

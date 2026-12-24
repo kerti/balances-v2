@@ -20,6 +20,8 @@ func createUSDAsset(t *testing.T, q *db.Queries, hid uuid.UUID, subtype string) 
 	a, err := q.CreateAsset(context.Background(), db.CreateAssetParams{
 		HouseholdID: hid, DisplayName: "USD " + subtype, Subtype: subtype,
 		OwnershipType: "joint", NativeCurrency: "USD", EntryType: repo.EntryTypeAcquired,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateAsset USD: %v", err)
@@ -32,6 +34,8 @@ func createSnapshotIn(t *testing.T, q *db.Queries, hid, assetID uuid.UUID, month
 	if _, err := q.CreateAssetSnapshot(context.Background(), db.CreateAssetSnapshotParams{
 		ID: assetID, HouseholdID: hid, YearMonth: month,
 		Amount: decimal.RequireFromString(amount), Currency: currency,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateAssetSnapshot: %v", err)
 	}
@@ -55,6 +59,7 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
 		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
@@ -67,7 +72,7 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 	createSnapshotIn(t, q, alice.HouseholdID, usdAcct, jan, "10", "USD")
 	deleted := createAsset(t, q, alice.HouseholdID, &alice.ID, nil, "joint")
 	createAssetSnapshot(t, q, alice.HouseholdID, deleted, jan, "999999")
-	if n, err := q.SoftDeleteAsset(ctx, db.SoftDeleteAssetParams{ID: deleted, HouseholdID: alice.HouseholdID}); err != nil || n != 1 {
+	if n, err := q.SoftDeleteAsset(ctx, db.SoftDeleteAssetParams{ID: deleted, HouseholdID: alice.HouseholdID, Now: testutil.Now()}); err != nil || n != 1 {
 		t.Fatalf("soft-delete asset: n=%d err=%v", n, err)
 	}
 
@@ -78,6 +83,8 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 	// USD's first rate is February; January has none.
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
 		HouseholdID: alice.HouseholdID, YearMonth: feb, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateFxRate: %v", err)
 	}
@@ -174,6 +181,7 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
 		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
@@ -198,7 +206,7 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 	mk(aliceCtx, "IDR loan", "IDR", "1000")
 	usdLoan := mk(aliceCtx, "USD loan", "USD", "10")
 	deleted := mk(aliceCtx, "Deleted loan", "IDR", "999999")
-	if n, err := q.SoftDeleteReceivable(ctx, db.SoftDeleteReceivableParams{ID: deleted, HouseholdID: alice.HouseholdID}); err != nil || n != 1 {
+	if n, err := q.SoftDeleteReceivable(ctx, db.SoftDeleteReceivableParams{ID: deleted, HouseholdID: alice.HouseholdID, Now: testutil.Now()}); err != nil || n != 1 {
 		t.Fatalf("soft-delete receivable: n=%d err=%v", n, err)
 	}
 	mk(carolCtx, "Carol loan", "IDR", "777777")
@@ -206,6 +214,8 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 	// USD's first rate is February; January has none.
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
 		HouseholdID: alice.HouseholdID, YearMonth: feb, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateFxRate: %v", err)
 	}

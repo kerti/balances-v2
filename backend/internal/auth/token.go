@@ -19,7 +19,7 @@ import (
 // (Argon2id would be miscost here). Lookup hashes the presented token and
 // queries by hash; the column is unique, so the hash is the key. Single-use and
 // TTL are enforced by each consumer's atomic UPDATE … WHERE used_at IS NULL AND
-// expires_at > now(), not by this primitive.
+// expires_at > $now (the handler's clock), not by this primitive.
 
 // setPasswordTokenBytes is 32 random bytes = 256 bits of entropy, the ADR floor.
 const setPasswordTokenBytes = 32

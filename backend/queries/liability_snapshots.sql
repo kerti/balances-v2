@@ -10,10 +10,10 @@ WITH owned_liability AS (
     WHERE l.id = $1 AND l.household_id = sqlc.arg('household_id')::uuid AND l.deleted_at IS NULL
 )
 INSERT INTO liability_snapshots (
-    liability_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by, supersedes
+    id, liability_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_liability.lid, $2, $3, $4, $5, $6, $7, $7, sqlc.narg('supersedes')
+SELECT sqlc.arg(new_id), owned_liability.lid, $2, $3, $4, $5, $6, $7, $7, sqlc.narg('supersedes'), sqlc.arg(now), sqlc.arg(now)
 FROM owned_liability
 RETURNING *;
 
@@ -43,7 +43,7 @@ SET amount      = $3,
     as_of_date  = $5,
     description = $6,
     updated_by  = $7,
-    updated_at  = now()
+    updated_at  = sqlc.arg(now)
 FROM liabilities l
 WHERE s.id = $1
   AND s.liability_id = l.id
@@ -70,9 +70,9 @@ ORDER BY liability_id, year_month;
 
 -- name: SoftDeleteLiabilitySnapshot :execrows
 UPDATE liability_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM liabilities l
 WHERE s.id = $1
   AND s.liability_id = l.id
@@ -85,9 +85,9 @@ WHERE s.id = $1
 -- and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 -- name: CascadeSoftDeleteLiabilitySnapshots :execrows
 UPDATE liability_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM liabilities l
 WHERE s.liability_id = $1
   AND s.liability_id = l.id
@@ -116,10 +116,10 @@ WITH owned_liability AS (
     WHERE l.id = $1 AND l.household_id = sqlc.arg('household_id')::uuid AND l.deleted_at IS NULL
 )
 INSERT INTO liability_snapshots (
-    liability_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by
+    id, liability_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_liability.lid, $2, $3, $4, $5, $6, $7, $7
+SELECT sqlc.arg(new_id), owned_liability.lid, $2, $3, $4, $5, $6, $7, $7, sqlc.arg(now), sqlc.arg(now)
 FROM owned_liability
 ON CONFLICT (liability_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -128,7 +128,7 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = now()
+    updated_at  = sqlc.arg(now)
 RETURNING *;
 
 -- ListEligibleLiabilityIDsForMonth returns the ids of the household's
@@ -188,7 +188,7 @@ WHERE s.liability_id = sqlc.arg('liability_id')
 UPDATE liability_snapshots s
 SET deleted_at = NULL,
     updated_by = sqlc.arg('updated_by'),
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM liabilities l
 WHERE s.id = sqlc.arg('id')
   AND s.liability_id = l.id
@@ -208,7 +208,7 @@ WHERE s.id = $1
 
 -- CascadeRestoreLiabilitySnapshots is the child half of a position undo-delete. It
 -- restores exactly the snapshots the position delete cascaded: those whose
--- `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+-- `deleted_at` equals the parent's (both stamped from one clock reading). A
 -- snapshot the user deleted or replaced earlier carries a different timestamp
 -- and stays archived. Runs *before* the parent UPDATE, while the parent is still
 -- deleted: the mirror of CascadeSoftDeleteLiabilitySnapshots.
@@ -216,7 +216,7 @@ WHERE s.id = $1
 UPDATE liability_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM liabilities p
 WHERE s.liability_id = $1
   AND s.liability_id = p.id

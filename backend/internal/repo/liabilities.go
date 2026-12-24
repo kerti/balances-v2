@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // LiabilityRepo wraps the generated queries for the Liability position group.
@@ -21,12 +22,13 @@ import (
 // per-group table (see ADR-0022) and live here since they're not
 // subtype-specific.
 type LiabilityRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewLiabilityRepo(pool *pgxpool.Pool) *LiabilityRepo {
-	return &LiabilityRepo{pool: pool, q: db.New(pool)}
+func NewLiabilityRepo(pool *pgxpool.Pool, opts ...Option) *LiabilityRepo {
+	return &LiabilityRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 // LiabilityListItem extends a Liability row with the most-recent Snapshot if
@@ -147,7 +149,7 @@ func (r *LiabilityRepo) UpdateLiability(ctx context.Context, id uuid.UUID, p Upd
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -169,6 +171,7 @@ func (r *LiabilityRepo) UpdateLiability(ctx context.Context, id uuid.UUID, p Upd
 		MaturityDate:     p.MaturityDate,
 		UpdatedBy:        &user,
 		EntryType:        p.EntryType,
+		Now:              tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -177,7 +180,7 @@ func (r *LiabilityRepo) UpdateLiability(ctx context.Context, id uuid.UUID, p Upd
 		return nil, fmt.Errorf("update liability: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupLiability, row.ID, p.Tag, row.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupLiability, row.ID, p.Tag, row.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +201,7 @@ func (r *LiabilityRepo) DeleteLiability(ctx context.Context, id uuid.UUID) error
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -209,6 +212,7 @@ func (r *LiabilityRepo) DeleteLiability(ctx context.Context, id uuid.UUID) error
 		LiabilityID: id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade soft delete liability snapshots: %w", err)
 	}
@@ -217,6 +221,7 @@ func (r *LiabilityRepo) DeleteLiability(ctx context.Context, id uuid.UUID) error
 		ID:          id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete liability: %w", err)
@@ -346,7 +351,7 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -369,13 +374,15 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 		MaturityDate:     p.MaturityDate,
 		CreatedBy:        &user,
 		EntryType:        entryTypeOrDefault(p.EntryType),
+		NewID:            uuid.New(),
+		Now:              tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create liability: %w", err)
 	}
 
 	if tagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupLiability, row.ID, tagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupLiability, row.ID, tagID, tx.Now); err != nil {
 			return nil, err
 		}
 		row.TagID = tagID
@@ -391,6 +398,8 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 			Description: s.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("import: upsert %s: %w", s.YearMonth.Format("2006-01"), err)
 		}
@@ -436,6 +445,8 @@ func (r *LiabilityRepo) CreateLiabilitySnapshot(ctx context.Context, p CreateLia
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		if asOfMonthViolation(err) {
@@ -473,7 +484,7 @@ func (r *LiabilityRepo) UpdateLiabilitySnapshot(ctx context.Context, p UpdateLia
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update liability snapshot: begin tx: %w", err)
 	}
@@ -496,6 +507,8 @@ func (r *LiabilityRepo) UpdateLiabilitySnapshot(ctx context.Context, p UpdateLia
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -515,6 +528,7 @@ func (r *LiabilityRepo) DeleteLiabilitySnapshot(ctx context.Context, snapshotID 
 		ID:          snapshotID,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete liability snapshot: %w", err)

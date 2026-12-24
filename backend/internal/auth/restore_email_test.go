@@ -13,6 +13,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/email"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 var errInjectedSendFailure = errors.New("smtp: injected failure")
@@ -38,6 +39,8 @@ func addMember(t *testing.T, q *db.Queries, householdID uuid.UUID, name, locale 
 		GoogleSub:   "sub-" + name,
 		Locale:      locale,
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)

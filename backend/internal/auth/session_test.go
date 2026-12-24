@@ -13,6 +13,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/identity"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 func TestWithUserAndUserFromContext(t *testing.T) {
@@ -137,6 +138,7 @@ func TestSessionMiddleware(t *testing.T) {
 			ID:        HashToken(sessionID),
 			UserID:    h.user.ID,
 			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-1 * time.Hour), Valid: true},
+			Now:       testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("CreateSession: %v", err)
@@ -162,6 +164,7 @@ func TestSessionMiddleware(t *testing.T) {
 			ID:        HashToken(sessionID),
 			UserID:    h.user.ID,
 			ExpiresAt: pgtype.Timestamptz{Time: originalExpiry, Valid: true},
+			Now:       testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("CreateSession: %v", err)
@@ -225,7 +228,7 @@ func TestIssueSession_HashesAtRest(t *testing.T) {
 		t.Errorf("hashed session id not found at rest, count = %d", got)
 	}
 
-	session, err := h.q.GetSessionByID(context.Background(), HashToken(cookie.Value))
+	session, err := h.q.GetSessionByID(context.Background(), db.GetSessionByIDParams{ID: HashToken(cookie.Value), Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("GetSessionByID(hash): %v", err)
 	}

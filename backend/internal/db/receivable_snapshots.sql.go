@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -17,7 +18,7 @@ const cascadeRestoreReceivableSnapshots = `-- name: CascadeRestoreReceivableSnap
 UPDATE receivable_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM receivables p
 WHERE s.receivable_id = $1
   AND s.receivable_id = p.id
@@ -27,19 +28,25 @@ WHERE s.receivable_id = $1
 `
 
 type CascadeRestoreReceivableSnapshotsParams struct {
-	ReceivableID uuid.UUID  `json:"receivable_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	ReceivableID uuid.UUID          `json:"receivable_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeRestoreReceivableSnapshots is the child half of a position undo-delete. It
 // restores exactly the snapshots the position delete cascaded: those whose
-// `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+// `deleted_at` equals the parent's (both stamped from one clock reading). A
 // snapshot the user deleted or replaced earlier carries a different timestamp
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteReceivableSnapshots.
 func (q *Queries) CascadeRestoreReceivableSnapshots(ctx context.Context, arg CascadeRestoreReceivableSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreReceivableSnapshots, arg.ReceivableID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeRestoreReceivableSnapshots,
+		arg.ReceivableID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -48,9 +55,9 @@ func (q *Queries) CascadeRestoreReceivableSnapshots(ctx context.Context, arg Cas
 
 const cascadeSoftDeleteReceivableSnapshots = `-- name: CascadeSoftDeleteReceivableSnapshots :execrows
 UPDATE receivable_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM receivables r
 WHERE s.receivable_id = $1
   AND s.receivable_id = r.id
@@ -60,16 +67,22 @@ WHERE s.receivable_id = $1
 `
 
 type CascadeSoftDeleteReceivableSnapshotsParams struct {
-	ReceivableID uuid.UUID  `json:"receivable_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	ReceivableID uuid.UUID          `json:"receivable_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeSoftDeleteReceivableSnapshots tombstones every live snapshot of one
 // receivable — see CascadeSoftDeleteAssetSnapshots for the ordering contract
 // and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 func (q *Queries) CascadeSoftDeleteReceivableSnapshots(ctx context.Context, arg CascadeSoftDeleteReceivableSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteReceivableSnapshots, arg.ReceivableID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeSoftDeleteReceivableSnapshots,
+		arg.ReceivableID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -81,27 +94,29 @@ const createReceivableSnapshot = `-- name: CreateReceivableSnapshot :one
 WITH owned_receivable AS (
     SELECT r.id AS rid
     FROM receivables r
-    WHERE r.id = $1 AND r.household_id = $9::uuid AND r.deleted_at IS NULL
+    WHERE r.id = $1 AND r.household_id = $11::uuid AND r.deleted_at IS NULL
 )
 INSERT INTO receivable_snapshots (
-    receivable_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by, supersedes
+    id, receivable_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, $8
+SELECT $8, owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, $9, $10, $10
 FROM owned_receivable
 RETURNING id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateReceivableSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID          `json:"id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Supersedes  *uuid.UUID         `json:"supersedes"`
+	Now         pgtype.Timestamptz `json:"now"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 // All snapshot queries verify the parent receivable belongs to the requesting
@@ -117,7 +132,9 @@ func (q *Queries) CreateReceivableSnapshot(ctx context.Context, arg CreateReceiv
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
 		arg.Supersedes,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i ReceivableSnapshot
@@ -558,23 +575,29 @@ const restoreReceivableSnapshot = `-- name: RestoreReceivableSnapshot :execrows
 UPDATE receivable_snapshots s
 SET deleted_at = NULL,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $2
 FROM receivables rc
-WHERE s.id = $2
+WHERE s.id = $3
   AND s.receivable_id = rc.id
-  AND rc.household_id = $3::uuid
+  AND rc.household_id = $4::uuid
   AND rc.deleted_at IS NULL
   AND s.deleted_at IS NOT NULL
 `
 
 type RestoreReceivableSnapshotParams struct {
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 func (q *Queries) RestoreReceivableSnapshot(ctx context.Context, arg RestoreReceivableSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreReceivableSnapshot, arg.UpdatedBy, arg.ID, arg.HouseholdID)
+	result, err := q.db.Exec(ctx, restoreReceivableSnapshot,
+		arg.UpdatedBy,
+		arg.Now,
+		arg.ID,
+		arg.HouseholdID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -583,9 +606,9 @@ func (q *Queries) RestoreReceivableSnapshot(ctx context.Context, arg RestoreRece
 
 const softDeleteReceivableSnapshot = `-- name: SoftDeleteReceivableSnapshot :execrows
 UPDATE receivable_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM receivables r
 WHERE s.id = $1
   AND s.receivable_id = r.id
@@ -595,13 +618,19 @@ WHERE s.id = $1
 `
 
 type SoftDeleteReceivableSnapshotParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteReceivableSnapshot(ctx context.Context, arg SoftDeleteReceivableSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteReceivableSnapshot, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteReceivableSnapshot,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -615,7 +644,7 @@ SET amount      = $3,
     as_of_date  = $5,
     description = $6,
     updated_by  = $7,
-    updated_at  = now()
+    updated_at  = $8
 FROM receivables r
 WHERE s.id = $1
   AND s.receivable_id = r.id
@@ -626,13 +655,14 @@ RETURNING s.id, s.receivable_id, s.year_month, s.amount, s.currency, s.as_of_dat
 `
 
 type UpdateReceivableSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateReceivableSnapshot(ctx context.Context, arg UpdateReceivableSnapshotParams) (ReceivableSnapshot, error) {
@@ -644,6 +674,7 @@ func (q *Queries) UpdateReceivableSnapshot(ctx context.Context, arg UpdateReceiv
 		arg.AsOfDate,
 		arg.Description,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i ReceivableSnapshot
 	err := row.Scan(
@@ -668,13 +699,13 @@ const upsertReceivableSnapshot = `-- name: UpsertReceivableSnapshot :one
 WITH owned_receivable AS (
     SELECT r.id AS rid
     FROM receivables r
-    WHERE r.id = $1 AND r.household_id = $8::uuid AND r.deleted_at IS NULL
+    WHERE r.id = $1 AND r.household_id = $10::uuid AND r.deleted_at IS NULL
 )
 INSERT INTO receivable_snapshots (
-    receivable_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by
+    id, receivable_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7
+SELECT $8, owned_receivable.rid, $2, $3, $4, $5, $6, $7, $7, $9, $9
 FROM owned_receivable
 ON CONFLICT (receivable_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -683,19 +714,21 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = now()
+    updated_at  = $9
 RETURNING id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertReceivableSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID          `json:"id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 // UpsertReceivableSnapshot inserts a snapshot or, when one already exists for
@@ -712,6 +745,8 @@ func (q *Queries) UpsertReceivableSnapshot(ctx context.Context, arg UpsertReceiv
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i ReceivableSnapshot

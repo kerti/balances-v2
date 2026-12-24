@@ -14,20 +14,25 @@ import (
 
 const consumeInvitationByTokenHash = `-- name: ConsumeInvitationByTokenHash :one
 UPDATE household_invitations
-SET used_at = now()
+SET used_at = $2
 WHERE token_hash = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > $2
 RETURNING id, household_id, invited_email, token_hash, created_by, created_at, expires_at, used_at
 `
+
+type ConsumeInvitationByTokenHashParams struct {
+	TokenHash string             `json:"token_hash"`
+	Now       pgtype.Timestamptz `json:"now"`
+}
 
 // Single-use atomic consume for the local set-password accept (#281): marks the
 // invitation used iff it is still pending AND unexpired, returning the row. A
 // consumed/expired/forwarded-after-use link matches zero rows (pgx.ErrNoRows),
 // so it can never create a second account — the guard is the WHERE, not a prior
 // read. Mirrors MarkInvitationUsed but conditional and by hash.
-func (q *Queries) ConsumeInvitationByTokenHash(ctx context.Context, tokenHash string) (HouseholdInvitation, error) {
-	row := q.db.QueryRow(ctx, consumeInvitationByTokenHash, tokenHash)
+func (q *Queries) ConsumeInvitationByTokenHash(ctx context.Context, arg ConsumeInvitationByTokenHashParams) (HouseholdInvitation, error) {
+	row := q.db.QueryRow(ctx, consumeInvitationByTokenHash, arg.TokenHash, arg.Now)
 	var i HouseholdInvitation
 	err := row.Scan(
 		&i.ID,
@@ -44,9 +49,9 @@ func (q *Queries) ConsumeInvitationByTokenHash(ctx context.Context, tokenHash st
 
 const createInvitation = `-- name: CreateInvitation :one
 INSERT INTO household_invitations (
-    household_id, invited_email, token_hash, created_by, expires_at
+    id, household_id, invited_email, token_hash, created_by, expires_at, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5
+    $6, $1, $2, $3, $4, $5, $7
 )
 RETURNING id, household_id, invited_email, token_hash, created_by, created_at, expires_at, used_at
 `
@@ -57,6 +62,8 @@ type CreateInvitationParams struct {
 	TokenHash    string             `json:"token_hash"`
 	CreatedBy    uuid.UUID          `json:"created_by"`
 	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	NewID        uuid.UUID          `json:"new_id"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // token_hash is the SHA-256 of the ≥256-bit random link token (ADR-0039/#281);
@@ -68,6 +75,8 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.TokenHash,
 		arg.CreatedBy,
 		arg.ExpiresAt,
+		arg.NewID,
+		arg.Now,
 	)
 	var i HouseholdInvitation
 	err := row.Scan(
@@ -137,12 +146,13 @@ FROM household_invitations
 WHERE id = $1
   AND invited_email = $2
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > $3
 `
 
 type GetValidInvitationForEmailParams struct {
-	ID           uuid.UUID `json:"id"`
-	InvitedEmail string    `json:"invited_email"`
+	ID           uuid.UUID          `json:"id"`
+	InvitedEmail string             `json:"invited_email"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // TOCTOU re-validation at commit (ADR-0038): the chosen invitation must still
@@ -150,7 +160,7 @@ type GetValidInvitationForEmailParams struct {
 // email here (not just the id) is the forwarded-link guard — the client's claim
 // of which invitation is never trusted.
 func (q *Queries) GetValidInvitationForEmail(ctx context.Context, arg GetValidInvitationForEmailParams) (HouseholdInvitation, error) {
-	row := q.db.QueryRow(ctx, getValidInvitationForEmail, arg.ID, arg.InvitedEmail)
+	row := q.db.QueryRow(ctx, getValidInvitationForEmail, arg.ID, arg.InvitedEmail, arg.Now)
 	var i HouseholdInvitation
 	err := row.Scan(
 		&i.ID,
@@ -170,9 +180,14 @@ SELECT id, invited_email, created_at, expires_at
 FROM household_invitations
 WHERE household_id = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > $2
 ORDER BY created_at DESC, id
 `
+
+type ListPendingInvitationsByHouseholdParams struct {
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Now         pgtype.Timestamptz `json:"now"`
+}
 
 type ListPendingInvitationsByHouseholdRow struct {
 	ID           uuid.UUID          `json:"id"`
@@ -186,8 +201,8 @@ type ListPendingInvitationsByHouseholdRow struct {
 // is not listed). household_id is filtered in SQL like every tenant query; the
 // token hash is deliberately not selected, so the plaintext can never be rebuilt
 // from a list response. Most-recently-sent first.
-func (q *Queries) ListPendingInvitationsByHousehold(ctx context.Context, householdID uuid.UUID) ([]ListPendingInvitationsByHouseholdRow, error) {
-	rows, err := q.db.Query(ctx, listPendingInvitationsByHousehold, householdID)
+func (q *Queries) ListPendingInvitationsByHousehold(ctx context.Context, arg ListPendingInvitationsByHouseholdParams) ([]ListPendingInvitationsByHouseholdRow, error) {
+	rows, err := q.db.Query(ctx, listPendingInvitationsByHousehold, arg.HouseholdID, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -225,11 +240,16 @@ FROM (
     JOIN users u ON u.id = hi.created_by
     WHERE hi.invited_email = $1
       AND hi.used_at IS NULL
-      AND hi.expires_at > now()
-    ORDER BY hi.household_id, hi.created_at DESC
+      AND hi.expires_at > $2
+    ORDER BY hi.household_id, hi.created_at DESC, hi.id
 ) dedup
-ORDER BY created_at DESC
+ORDER BY created_at DESC, invitation_id
 `
+
+type ListPendingInvitationsForEmailParams struct {
+	InvitedEmail string             `json:"invited_email"`
+	Now          pgtype.Timestamptz `json:"now"`
+}
 
 type ListPendingInvitationsForEmailRow struct {
 	InvitationID  uuid.UUID `json:"invitation_id"`
@@ -243,8 +263,8 @@ type ListPendingInvitationsForEmailRow struct {
 // double-invites deduped, keeping the most-recent inviter), ordered
 // most-recently-invited first. Keyed by the *verified* email, never by which
 // link was clicked — so a forwarded link can't surface someone else's invites.
-func (q *Queries) ListPendingInvitationsForEmail(ctx context.Context, invitedEmail string) ([]ListPendingInvitationsForEmailRow, error) {
-	rows, err := q.db.Query(ctx, listPendingInvitationsForEmail, invitedEmail)
+func (q *Queries) ListPendingInvitationsForEmail(ctx context.Context, arg ListPendingInvitationsForEmailParams) ([]ListPendingInvitationsForEmailRow, error) {
+	rows, err := q.db.Query(ctx, listPendingInvitationsForEmail, arg.InvitedEmail, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -270,12 +290,17 @@ func (q *Queries) ListPendingInvitationsForEmail(ctx context.Context, invitedEma
 
 const markInvitationUsed = `-- name: MarkInvitationUsed :exec
 UPDATE household_invitations
-SET used_at = now()
+SET used_at = $2
 WHERE id = $1
 `
 
-func (q *Queries) MarkInvitationUsed(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, markInvitationUsed, id)
+type MarkInvitationUsedParams struct {
+	ID  uuid.UUID          `json:"id"`
+	Now pgtype.Timestamptz `json:"now"`
+}
+
+func (q *Queries) MarkInvitationUsed(ctx context.Context, arg MarkInvitationUsedParams) error {
+	_, err := q.db.Exec(ctx, markInvitationUsed, arg.ID, arg.Now)
 	return err
 }
 

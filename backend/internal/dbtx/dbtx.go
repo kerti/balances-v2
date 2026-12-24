@@ -1,0 +1,65 @@
+// Package dbtx is the one place a unit of work gets its instant (ADR-0060 R2).
+//
+// The database's clock is never asked: every statement that sets an instant is
+// given it as a parameter. Rows written by one unit of work must carry the
+// *identical* instant, because the cascade-undo machinery finds a parent's
+// children by equal `deleted_at` and the Undo of a replace or a move matches a
+// displaced Snapshot's `deleted_at` to the replacement's `created_at`. So a unit
+// of work reads the clock exactly once, through Begin (or Clock.Now for a
+// single statement), and hands that value to every statement in it.
+package dbtx
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// Clock is the application's clock. A nil Clock is the wall clock; tests
+// inject a fake that advances once per unit of work.
+type Clock func() time.Time
+
+// Time reads the clock. Call it once per unit of work, never once per statement.
+func (c Clock) Time() time.Time {
+	if c == nil {
+		return time.Now()
+	}
+	return c()
+}
+
+// Now is Time as a query parameter.
+func (c Clock) Now() pgtype.Timestamptz {
+	return Timestamp(c.Time())
+}
+
+// Timestamp wraps an instant for a query parameter.
+func Timestamp(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t, Valid: true}
+}
+
+// Beginner is what Begin needs of a pool.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Tx is a transaction that carries the unit of work's single clock reading.
+type Tx struct {
+	pgx.Tx
+	// Now is the instant every statement in this transaction is given.
+	Now pgtype.Timestamptz
+}
+
+// Begin opens the transaction and only then reads the clock. The order is the
+// point: once the write lock is held no other writer can commit between the
+// reading and this transaction's first statement, so instant order agrees with
+// commit order (ADR-0060 R2). On Postgres the "lock" is simply the transaction
+// begin; SQLite's BEGIN IMMEDIATE takes its place in the swap.
+func Begin(ctx context.Context, pool Beginner, clock Clock) (*Tx, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Tx{Tx: tx, Now: clock.Now()}, nil
+}

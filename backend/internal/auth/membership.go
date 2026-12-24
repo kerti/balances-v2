@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -63,7 +64,7 @@ func (h *Handlers) handleGetMembership(w http.ResponseWriter, r *http.Request) {
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return
 	}
-	pending, err := h.q.ListPendingInvitationsByHousehold(ctx, user.HouseholdID)
+	pending, err := h.q.ListPendingInvitationsByHousehold(ctx, db.ListPendingInvitationsByHouseholdParams{HouseholdID: user.HouseholdID, Now: dbtx.Timestamp(h.now())})
 	if err != nil {
 		slog.Error("membership: list pending invitations", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)

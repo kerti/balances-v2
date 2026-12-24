@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
+
+	"github.com/google/uuid"
 )
 
 // TestMintResetPasswordLink_ResetsActiveMember is the #284 tracer bullet: the
@@ -105,6 +108,8 @@ func TestMintResetPasswordLink_RefusesGoogleMember(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &h.user.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed google member: %v", err)

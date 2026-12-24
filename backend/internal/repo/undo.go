@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Undo (ADR-0058 §2). A single-item soft delete is undone by clearing
@@ -47,7 +48,7 @@ func (r *AssetRepo) UndoDeleteAssetSnapshot(ctx context.Context, snapshotID uuid
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore asset snapshot", rows, err)
 }
 
@@ -56,7 +57,7 @@ func (r *LiabilityRepo) UndoDeleteLiabilitySnapshot(ctx context.Context, snapsho
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore liability snapshot", rows, err)
 }
 
@@ -65,7 +66,7 @@ func (r *ReceivableRepo) UndoDeleteReceivableSnapshot(ctx context.Context, snaps
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore receivable snapshot", rows, err)
 }
 
@@ -76,7 +77,7 @@ func (r *InvestmentRepo) UndoDeleteInvestmentSnapshot(ctx context.Context, snaps
 	}
 	// The restore and the term-window re-check share one transaction, so a refused
 	// month leaves nothing restored (#1002).
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("undo delete investment snapshot: begin tx: %w", err)
 	}
@@ -90,7 +91,7 @@ func (r *InvestmentRepo) UndoDeleteInvestmentSnapshot(ctx context.Context, snaps
 		}
 		return fmt.Errorf("undo delete investment snapshot: load: %w", err)
 	}
-	rows, err := qtx.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := qtx.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{ID: snapshotID, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err := undoRows("restore investment snapshot", rows, err); err != nil {
 		return err
 	}
@@ -108,14 +109,14 @@ func (r *InvestmentRepo) UndoDeleteInvestmentTransaction(ctx context.Context, tr
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("undo delete investment transaction: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
 
-	rows, err := qtx.RestoreInvestmentTransaction(ctx, db.RestoreInvestmentTransactionParams{ID: transactionID, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := qtx.RestoreInvestmentTransaction(ctx, db.RestoreInvestmentTransactionParams{ID: transactionID, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err := undoRows("restore investment transaction", rows, err); err != nil {
 		return err
 	}
@@ -217,7 +218,7 @@ func (r *IncomeRepo) UndoDeleteIncome(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreIncome(ctx, db.RestoreIncomeParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreIncome(ctx, db.RestoreIncomeParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore income", rows, err)
 }
 
@@ -226,7 +227,7 @@ func (r *FxRateRepo) UndoDeleteFxRate(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreFxRate(ctx, db.RestoreFxRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreFxRate(ctx, db.RestoreFxRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore fx rate", rows, err)
 }
 
@@ -235,7 +236,7 @@ func (r *InflationRateRepo) UndoDeleteInflationRate(ctx context.Context, id uuid
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.RestoreInflationRate(ctx, db.RestoreInflationRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.RestoreInflationRate(ctx, db.RestoreInflationRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	return undoRows("restore inflation rate", rows, err)
 }
 
@@ -243,7 +244,7 @@ func (r *InflationRateRepo) UndoDeleteInflationRate(ctx context.Context, id uuid
 
 // A position delete cascades its tombstone to the children that were live at
 // the time, stamping them with the parent's own `deleted_at` (one transaction,
-// one now()). The undo restores exactly those children, matched on that shared
+// one clock reading). The undo restores exactly those children, matched on that shared
 // timestamp, so a snapshot or transaction the user had deleted or replaced
 // earlier stays archived. Children go first, while the parent is still deleted,
 // and a miss on the parent (another household, wrong subtype, not deleted)
@@ -254,7 +255,7 @@ func (r *AssetRepo) undoDeleteAsset(ctx context.Context, id uuid.UUID, subtype s
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -263,10 +264,11 @@ func (r *AssetRepo) undoDeleteAsset(ctx context.Context, id uuid.UUID, subtype s
 
 	if _, err := qtx.CascadeRestoreAssetSnapshots(ctx, db.CascadeRestoreAssetSnapshotsParams{
 		AssetID: id, HouseholdID: hid, UpdatedBy: &user,
+		Now: tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade restore asset snapshots: %w", err)
 	}
-	rows, err := qtx.RestoreAsset(ctx, db.RestoreAssetParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Subtype: subtype})
+	rows, err := qtx.RestoreAsset(ctx, db.RestoreAssetParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Subtype: subtype, Now: tx.Now})
 	if err := undoRows("restore asset", rows, err); err != nil {
 		return err
 	}
@@ -293,7 +295,7 @@ func (r *LiabilityRepo) UndoDeleteLiability(ctx context.Context, id uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -302,10 +304,11 @@ func (r *LiabilityRepo) UndoDeleteLiability(ctx context.Context, id uuid.UUID) e
 
 	if _, err := qtx.CascadeRestoreLiabilitySnapshots(ctx, db.CascadeRestoreLiabilitySnapshotsParams{
 		LiabilityID: id, HouseholdID: hid, UpdatedBy: &user,
+		Now: tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade restore liability snapshots: %w", err)
 	}
-	rows, err := qtx.RestoreLiability(ctx, db.RestoreLiabilityParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := qtx.RestoreLiability(ctx, db.RestoreLiabilityParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err := undoRows("restore liability", rows, err); err != nil {
 		return err
 	}
@@ -320,7 +323,7 @@ func (r *ReceivableRepo) UndoDeleteReceivable(ctx context.Context, id uuid.UUID)
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -329,10 +332,11 @@ func (r *ReceivableRepo) UndoDeleteReceivable(ctx context.Context, id uuid.UUID)
 
 	if _, err := qtx.CascadeRestoreReceivableSnapshots(ctx, db.CascadeRestoreReceivableSnapshotsParams{
 		ReceivableID: id, HouseholdID: hid, UpdatedBy: &user,
+		Now: tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade restore receivable snapshots: %w", err)
 	}
-	rows, err := qtx.RestoreReceivable(ctx, db.RestoreReceivableParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := qtx.RestoreReceivable(ctx, db.RestoreReceivableParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err := undoRows("restore receivable", rows, err); err != nil {
 		return err
 	}
@@ -347,7 +351,7 @@ func (r *InvestmentRepo) undoDeleteInvestment(ctx context.Context, id uuid.UUID,
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -356,15 +360,17 @@ func (r *InvestmentRepo) undoDeleteInvestment(ctx context.Context, id uuid.UUID,
 
 	if _, err := qtx.CascadeRestoreInvestmentSnapshots(ctx, db.CascadeRestoreInvestmentSnapshotsParams{
 		InvestmentID: id, HouseholdID: hid, UpdatedBy: &user,
+		Now: tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade restore investment snapshots: %w", err)
 	}
 	if _, err := qtx.CascadeRestoreInvestmentTransactions(ctx, db.CascadeRestoreInvestmentTransactionsParams{
 		InvestmentID: id, HouseholdID: hid, UpdatedBy: &user,
+		Now: tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade restore investment transactions: %w", err)
 	}
-	rows, err := qtx.RestoreInvestment(ctx, db.RestoreInvestmentParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Subtype: subtype})
+	rows, err := qtx.RestoreInvestment(ctx, db.RestoreInvestmentParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Subtype: subtype, Now: tx.Now})
 	if err := undoRows("restore investment", rows, err); err != nil {
 		return err
 	}
@@ -400,14 +406,16 @@ func (r *InvestmentRepo) UndoDeleteTimeDeposit(ctx context.Context, id uuid.UUID
 // timestamps that link the rows of one write.
 //
 // A write that replaces or moves a snapshot archives the old row
-// (`deleted_at = now()`) and inserts the new one (`created_at DEFAULT now()`)
-// in one transaction, and `now()` is the transaction's start time, so the row a
-// write archived carries a `deleted_at` exactly equal to the `created_at` of
-// the row that took its place. An undo uses that equality to prove the rows it
-// is asked to swap really belong to one write: no stored link is needed (a
+// (`deleted_at = $now`) and inserts the new one (`created_at = $now`) in one
+// transaction, and both statements are given the one clock reading the unit of
+// work took after it began (dbtx.Begin, ADR-0060 R2), so the row a write
+// archived carries a `deleted_at` exactly equal to the `created_at` of the row
+// that took its place. An undo uses that equality to prove the rows it is asked
+// to swap really belong to one write: no stored link is needed (a
 // `supersedes` column would be wrong for these, see ADR-0058 §1). Every path
-// that archives and inserts does so in one transaction with DB time and no
-// Go-side timestamp; keep it that way, or the guard refuses a genuine undo.
+// that archives and inserts does so in one transaction and hands both
+// statements tx.Now; read the clock a second time and the guard refuses a
+// genuine undo.
 type snapshotSlot struct {
 	position uuid.UUID
 	month    time.Time
@@ -430,8 +438,8 @@ func (s snapshotSlot) archivedWith(created pgtype.Timestamptz) bool {
 // package.
 type snapshotUndoOps struct {
 	slot    func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (snapshotSlot, error)
-	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error)
-	restore func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error)
+	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error)
+	restore func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error)
 	// checkMonths re-checks the months an undo brought back against the position's
 	// term window (#1002). Nil for the groups that have none; only investments do.
 	checkMonths func(ctx context.Context, q *db.Queries, position, hid uuid.UUID, months ...time.Time) error
@@ -444,12 +452,12 @@ type snapshotUndoOps struct {
 // replacement's `created_at`, see snapshotSlot): edited again, deleted, from
 // another slot, or an older archived row of the slot all fail the same way. An id outside the
 // caller's household is ErrNotFound.
-func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, ops snapshotUndoOps, restoreID, replacementID uuid.UUID) error {
+func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, replacementID uuid.UUID) error {
 	user, hid, err := currentUser(ctx)
 	if err != nil {
 		return err
 	}
-	tx, err := pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, pool, clock)
 	if err != nil {
 		return fmt.Errorf("undo replace: begin tx: %w", err)
 	}
@@ -479,14 +487,14 @@ func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries,
 		return ErrUndoReplacementChanged
 	}
 
-	rows, err := ops.archive(ctx, qtx, replacementID, hid, user)
+	rows, err := ops.archive(ctx, qtx, replacementID, hid, user, tx.Now)
 	if err != nil {
 		return fmt.Errorf("undo replace: archive replacement: %w", err)
 	}
 	if rows == 0 {
 		return ErrUndoReplacementChanged
 	}
-	rows, err = ops.restore(ctx, qtx, restoreID, hid, user)
+	rows, err = ops.restore(ctx, qtx, restoreID, hid, user, tx.Now)
 	if err := undoRows("undo replace: restore original", rows, err); err != nil {
 		return err
 	}
@@ -507,11 +515,11 @@ func assetSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetAssetSnapshotAnyState(ctx, db.GetAssetSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.AssetID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
 }
@@ -522,11 +530,11 @@ func liabilitySnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetLiabilitySnapshotAnyState(ctx, db.GetLiabilitySnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.LiabilityID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
 }
@@ -537,11 +545,11 @@ func receivableSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetReceivableSnapshotAnyState(ctx, db.GetReceivableSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.ReceivableID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
 }
@@ -552,30 +560,30 @@ func investmentSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetInvestmentSnapshotAnyState(ctx, db.GetInvestmentSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.InvestmentID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		checkMonths: checkRestoredSnapshotMonths,
 	}
 }
 
 func (r *AssetRepo) UndoReplaceAssetSnapshot(ctx context.Context, restoreID, replacementID uuid.UUID) error {
-	return undoReplaceSnapshot(ctx, r.pool, r.q, assetSnapshotUndoOps(), restoreID, replacementID)
+	return undoReplaceSnapshot(ctx, r.pool, r.clock, r.q, assetSnapshotUndoOps(), restoreID, replacementID)
 }
 
 func (r *LiabilityRepo) UndoReplaceLiabilitySnapshot(ctx context.Context, restoreID, replacementID uuid.UUID) error {
-	return undoReplaceSnapshot(ctx, r.pool, r.q, liabilitySnapshotUndoOps(), restoreID, replacementID)
+	return undoReplaceSnapshot(ctx, r.pool, r.clock, r.q, liabilitySnapshotUndoOps(), restoreID, replacementID)
 }
 
 func (r *ReceivableRepo) UndoReplaceReceivableSnapshot(ctx context.Context, restoreID, replacementID uuid.UUID) error {
-	return undoReplaceSnapshot(ctx, r.pool, r.q, receivableSnapshotUndoOps(), restoreID, replacementID)
+	return undoReplaceSnapshot(ctx, r.pool, r.clock, r.q, receivableSnapshotUndoOps(), restoreID, replacementID)
 }
 
 func (r *InvestmentRepo) UndoReplaceInvestmentSnapshot(ctx context.Context, restoreID, replacementID uuid.UUID) error {
-	return undoReplaceSnapshot(ctx, r.pool, r.q, investmentSnapshotUndoOps(), restoreID, replacementID)
+	return undoReplaceSnapshot(ctx, r.pool, r.clock, r.q, investmentSnapshotUndoOps(), restoreID, replacementID)
 }
 
 // ----- undo a move --------------------------------------------------------
@@ -589,12 +597,12 @@ func (r *InvestmentRepo) UndoReplaceInvestmentSnapshot(ctx context.Context, rest
 // displaced row shares the moved row's month; the original sits in a different
 // month). A slot something else has filled since is ErrUndoSlotTaken. An id
 // outside the caller's household is ErrNotFound.
-func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, ops snapshotUndoOps, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
+func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
 	user, hid, err := currentUser(ctx)
 	if err != nil {
 		return err
 	}
-	tx, err := pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, pool, clock)
 	if err != nil {
 		return fmt.Errorf("undo move: begin tx: %w", err)
 	}
@@ -638,7 +646,7 @@ func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, op
 		}
 	}
 
-	rows, err := ops.archive(ctx, qtx, movedID, hid, user)
+	rows, err := ops.archive(ctx, qtx, movedID, hid, user, tx.Now)
 	if err != nil {
 		return fmt.Errorf("undo move: archive moved row: %w", err)
 	}
@@ -646,12 +654,12 @@ func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, op
 		return ErrUndoReplacementChanged
 	}
 	if displacedID != nil {
-		rows, err = ops.restore(ctx, qtx, *displacedID, hid, user)
+		rows, err = ops.restore(ctx, qtx, *displacedID, hid, user, tx.Now)
 		if err := undoRows("undo move: restore displaced row", rows, err); err != nil {
 			return err
 		}
 	}
-	rows, err = ops.restore(ctx, qtx, restoreID, hid, user)
+	rows, err = ops.restore(ctx, qtx, restoreID, hid, user, tx.Now)
 	if err := undoRows("undo move: restore original", rows, err); err != nil {
 		return err
 	}
@@ -675,17 +683,17 @@ func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, op
 }
 
 func (r *AssetRepo) UndoMoveAssetSnapshot(ctx context.Context, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
-	return undoMoveSnapshot(ctx, r.pool, r.q, assetSnapshotUndoOps(), restoreID, movedID, displacedID)
+	return undoMoveSnapshot(ctx, r.pool, r.clock, r.q, assetSnapshotUndoOps(), restoreID, movedID, displacedID)
 }
 
 func (r *LiabilityRepo) UndoMoveLiabilitySnapshot(ctx context.Context, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
-	return undoMoveSnapshot(ctx, r.pool, r.q, liabilitySnapshotUndoOps(), restoreID, movedID, displacedID)
+	return undoMoveSnapshot(ctx, r.pool, r.clock, r.q, liabilitySnapshotUndoOps(), restoreID, movedID, displacedID)
 }
 
 func (r *ReceivableRepo) UndoMoveReceivableSnapshot(ctx context.Context, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
-	return undoMoveSnapshot(ctx, r.pool, r.q, receivableSnapshotUndoOps(), restoreID, movedID, displacedID)
+	return undoMoveSnapshot(ctx, r.pool, r.clock, r.q, receivableSnapshotUndoOps(), restoreID, movedID, displacedID)
 }
 
 func (r *InvestmentRepo) UndoMoveInvestmentSnapshot(ctx context.Context, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
-	return undoMoveSnapshot(ctx, r.pool, r.q, investmentSnapshotUndoOps(), restoreID, movedID, displacedID)
+	return undoMoveSnapshot(ctx, r.pool, r.clock, r.q, investmentSnapshotUndoOps(), restoreID, movedID, displacedID)
 }

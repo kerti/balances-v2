@@ -12,6 +12,9 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
+
+	"github.com/google/uuid"
 )
 
 // post issues a JSON POST carrying the given cookies and returns the recorder.
@@ -217,6 +220,8 @@ func (h *authHarness) seedLocalUser(t *testing.T, email, password string) db.Use
 		Email:       email,
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed local user: %v", err)
@@ -227,6 +232,7 @@ func (h *authHarness) seedLocalUser(t *testing.T, email, password string) db.Use
 	}
 	if _, err := h.q.UpsertLocalCredential(context.Background(), db.UpsertLocalCredentialParams{
 		UserID: user.ID, PasswordHash: hash,
+		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed credential: %v", err)
 	}
@@ -249,6 +255,8 @@ func TestLocalLogin_NoEnumeration(t *testing.T) {
 		GoogleSub:   "sub-dormant",
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed dormant user: %v", err)
 	}

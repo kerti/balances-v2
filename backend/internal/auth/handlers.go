@@ -21,6 +21,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -340,7 +341,7 @@ func (h *Handlers) handleCallback(w http.ResponseWriter, r *http.Request) {
 		// This also backfills users created before picture_url existed; the
 		// equality guard skips the write on steady-state logins.
 		if pic := nullableString(claims.Picture); !equalStringPtr(user.PictureUrl, pic) {
-			user, err = h.q.SetUserPicture(ctx, db.SetUserPictureParams{ID: user.ID, PictureUrl: pic})
+			user, err = h.q.SetUserPicture(ctx, db.SetUserPictureParams{ID: user.ID, PictureUrl: pic, Now: dbtx.Timestamp(h.now())})
 			if err != nil {
 				slog.Error("refresh user picture", "err", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
@@ -408,6 +409,7 @@ func (h *Handlers) IssueSession(ctx context.Context, w http.ResponseWriter, user
 		UserID:    userID,
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 		UserAgent: ua,
+		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
@@ -469,6 +471,8 @@ func (h *Handlers) createFounder(ctx context.Context, c *googleClaims, seedLocal
 	household, err := h.q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       householdName,
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		return db.User{}, err
@@ -482,6 +486,8 @@ func (h *Handlers) createFounder(ctx context.Context, c *googleClaims, seedLocal
 		TimeZone:    "Asia/Jakarta",
 		PictureUrl:  nullableString(c.Picture),
 		CreatedBy:   nil,
+		NewID:       uuid.New(),
+		Now:         dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		return db.User{}, err
@@ -653,6 +659,7 @@ func (h *Handlers) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		next, err := h.q.UpdateUserNickname(r.Context(), db.UpdateUserNicknameParams{
 			UpdatedBy: &user.ID,
 			Nickname:  stored,
+			Now:       dbtx.Timestamp(h.now()),
 		})
 		if err != nil {
 			slog.Error("update user nickname", "err", err)
@@ -681,6 +688,7 @@ func (h *Handlers) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		next, err := h.q.UpdateUserLocale(r.Context(), db.UpdateUserLocaleParams{
 			UpdatedBy: &user.ID,
 			Locale:    *locale,
+			Now:       dbtx.Timestamp(h.now()),
 		})
 		if err != nil {
 			slog.Error("update user locale", "err", err)
@@ -709,6 +717,7 @@ func (h *Handlers) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		next, err := h.q.UpdateUserTheme(r.Context(), db.UpdateUserThemeParams{
 			UpdatedBy: &user.ID,
 			Theme:     *theme,
+			Now:       dbtx.Timestamp(h.now()),
 		})
 		if err != nil {
 			slog.Error("update user theme", "err", err)
@@ -860,6 +869,7 @@ func (h *Handlers) handleUpdateHouseholdSettings(w http.ResponseWriter, r *http.
 		MultiCurrencyEnabled:   req.MultiCurrencyEnabled,
 		AssumedAnnualInflation: *req.AssumedAnnualInflation,
 		UpdatedBy:              &user.ID,
+		Now:                    dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		slog.Error("update household settings", "err", err)

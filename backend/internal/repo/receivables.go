@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // ReceivableRepo wraps the generated queries for the Receivable position
@@ -20,12 +21,13 @@ import (
 // table). Receivable snapshots share their own per-group table (see
 // ADR-0022) and live here since there are no subtypes to share with.
 type ReceivableRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewReceivableRepo(pool *pgxpool.Pool) *ReceivableRepo {
-	return &ReceivableRepo{pool: pool, q: db.New(pool)}
+func NewReceivableRepo(pool *pgxpool.Pool, opts ...Option) *ReceivableRepo {
+	return &ReceivableRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 type ReceivableListItem struct {
@@ -132,7 +134,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -150,6 +152,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 		DueDate:          p.DueDate,
 		UpdatedBy:        &user,
 		EntryType:        p.EntryType,
+		Now:              tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -158,7 +161,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 		return nil, fmt.Errorf("update receivable: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupReceivable, row.ID, p.Tag, row.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupReceivable, row.ID, p.Tag, row.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +182,7 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -190,6 +193,7 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 		ReceivableID: id,
 		HouseholdID:  hid,
 		UpdatedBy:    &user,
+		Now:          tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade soft delete receivable snapshots: %w", err)
 	}
@@ -198,6 +202,7 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 		ID:          id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete receivable: %w", err)
@@ -327,7 +332,7 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -345,13 +350,15 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 		DueDate:          p.DueDate,
 		CreatedBy:        &user,
 		EntryType:        entryTypeOrDefault(p.EntryType),
+		NewID:            uuid.New(),
+		Now:              tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create receivable: %w", err)
 	}
 
 	if tagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupReceivable, row.ID, tagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupReceivable, row.ID, tagID, tx.Now); err != nil {
 			return nil, err
 		}
 		row.TagID = tagID
@@ -367,6 +374,8 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 			Description: s.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("import: upsert %s: %w", s.YearMonth.Format("2006-01"), err)
 		}
@@ -412,6 +421,8 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		if asOfMonthViolation(err) {
@@ -449,7 +460,7 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update receivable snapshot: begin tx: %w", err)
 	}
@@ -472,6 +483,8 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
+		NewID:       uuid.New(),
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -491,6 +504,7 @@ func (r *ReceivableRepo) DeleteReceivableSnapshot(ctx context.Context, snapshotI
 		ID:          snapshotID,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete receivable snapshot: %w", err)

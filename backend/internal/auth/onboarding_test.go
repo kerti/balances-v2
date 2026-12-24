@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // mustBeginHandshake records an onboarding handshake directly via the queries
@@ -38,6 +39,7 @@ func mustBeginHandshakeWithHint(t *testing.T, h *authHarness, sub, email, name s
 		SeedLocale:       "en-GB",
 		HintInvitationID: hint,
 		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:              testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateOnboardingHandshake: %v", err)
@@ -142,7 +144,7 @@ func TestOnboardingChoice_Found(t *testing.T) {
 		if sess == nil || sess.Value == "" {
 			t.Fatal("expected a session cookie")
 		}
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err == nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err == nil {
 			t.Error("expected handshake to be deleted after commit")
 		}
 		if c := findCookie(rec, onboardingCookieName); c == nil || c.MaxAge >= 0 {
@@ -187,7 +189,7 @@ func TestOnboardingChoice_Found(t *testing.T) {
 		if _, err := h.q.GetUserByGoogleSub(context.Background(), "sub-long"); err == nil {
 			t.Error("expected no user row on a rejected choice")
 		}
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err != nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err != nil {
 			t.Errorf("handshake should survive a rejected choice: %v", err)
 		}
 	})
@@ -210,7 +212,7 @@ func TestOnboardingChoice_Found(t *testing.T) {
 		token := mustBeginHandshake(t, h, "sub-badjson", "badjson@example.com", "Kim", time.Now().Add(onboardingHandshakeTTL))
 		rec := h.onboardingRequest(t, "POST", "/onboarding/choice", token, `{not json`)
 		requireStatus(t, rec, http.StatusBadRequest)
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err != nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err != nil {
 			t.Errorf("handshake should survive a malformed body: %v", err)
 		}
 	})
@@ -234,7 +236,7 @@ func TestOnboardingChoice_FoundingDisabled(t *testing.T) {
 		if _, err := h.q.GetUserByGoogleSub(context.Background(), "sub-blocked"); err == nil {
 			t.Error("expected no user row on a blocked found")
 		}
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err != nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err != nil {
 			t.Errorf("handshake should survive a blocked found: %v", err)
 		}
 		if len(h.mailer.sent()) != 0 {
@@ -296,13 +298,13 @@ func TestOnboardingHandshake_ExpirySweep(t *testing.T) {
 	live := mustBeginHandshake(t, h, "sub-live", "live@example.com", "Iris", time.Now().Add(onboardingHandshakeTTL))
 	dead := mustBeginHandshake(t, h, "sub-dead", "dead@example.com", "Jack", time.Now().Add(-time.Minute))
 
-	if err := h.q.DeleteExpiredOnboardingHandshakes(context.Background()); err != nil {
+	if err := h.q.DeleteExpiredOnboardingHandshakes(context.Background(), testutil.Now()); err != nil {
 		t.Fatalf("DeleteExpiredOnboardingHandshakes: %v", err)
 	}
-	if _, err := h.q.GetOnboardingHandshake(context.Background(), dead); err == nil {
+	if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: dead, Now: testutil.Now()}); err == nil {
 		t.Error("expected expired handshake to be swept")
 	}
-	if _, err := h.q.GetOnboardingHandshake(context.Background(), live); err != nil {
+	if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: live, Now: testutil.Now()}); err != nil {
 		t.Errorf("live handshake should survive the sweep: %v", err)
 	}
 }

@@ -10,29 +10,32 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createAsset = `-- name: CreateAsset :one
 INSERT INTO assets (
-    household_id, display_name, description, subtype,
+    id, household_id, display_name, description, subtype,
     ownership_type, sole_owner_user_id, native_currency,
-    created_by, updated_by, entry_type
+    created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $8, $9
+    $10, $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $11, $11
 )
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type CreateAssetParams struct {
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	DisplayName     string     `json:"display_name"`
-	Description     *string    `json:"description"`
-	Subtype         string     `json:"subtype"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	NativeCurrency  string     `json:"native_currency"`
-	CreatedBy       *uuid.UUID `json:"created_by"`
-	EntryType       string     `json:"entry_type"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	DisplayName     string             `json:"display_name"`
+	Description     *string            `json:"description"`
+	Subtype         string             `json:"subtype"`
+	OwnershipType   string             `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
+	NativeCurrency  string             `json:"native_currency"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	EntryType       string             `json:"entry_type"`
+	NewID           uuid.UUID          `json:"new_id"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error) {
@@ -46,6 +49,8 @@ func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset
 		arg.NativeCurrency,
 		arg.CreatedBy,
 		arg.EntryType,
+		arg.NewID,
+		arg.Now,
 	)
 	var i Asset
 	err := row.Scan(
@@ -114,7 +119,7 @@ FROM assets
 WHERE household_id = $1
   AND ($2::text IS NULL OR subtype = $2::text)
   AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 type ListAssetsByHouseholdParams struct {
@@ -165,15 +170,16 @@ const restoreAsset = `-- name: RestoreAsset :execrows
 UPDATE assets
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $5
 WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL
 `
 
 type RestoreAssetParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
-	Subtype     string     `json:"subtype"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Subtype     string             `json:"subtype"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreAsset undoes a position delete (ADR-0058 §2). The subtype is part of
@@ -186,6 +192,7 @@ func (q *Queries) RestoreAsset(ctx context.Context, arg RestoreAssetParams) (int
 		arg.HouseholdID,
 		arg.UpdatedBy,
 		arg.Subtype,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -195,20 +202,26 @@ func (q *Queries) RestoreAsset(ctx context.Context, arg RestoreAssetParams) (int
 
 const softDeleteAsset = `-- name: SoftDeleteAsset :execrows
 UPDATE assets
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteAssetParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteAsset(ctx context.Context, arg SoftDeleteAssetParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteAsset, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteAsset,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -230,20 +243,21 @@ SET display_name       = $3,
     -- undoing a newly_tracked declaration is the exact residual ADR-0053 warns
     -- restore and import against.
     entry_type         = COALESCE($8::text, entry_type),
-    updated_at         = now()
+    updated_at         = $9
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateAssetParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	DisplayName     string     `json:"display_name"`
-	Description     *string    `json:"description"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
-	EntryType       *string    `json:"entry_type"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	DisplayName     string             `json:"display_name"`
+	Description     *string            `json:"description"`
+	OwnershipType   string             `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	EntryType       *string            `json:"entry_type"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset, error) {
@@ -256,6 +270,7 @@ func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset
 		arg.SoleOwnerUserID,
 		arg.UpdatedBy,
 		arg.EntryType,
+		arg.Now,
 	)
 	var i Asset
 	err := row.Scan(
@@ -287,18 +302,19 @@ SET status           = $3,
     terminated_at    = $4,
     termination_note = $5,
     updated_by       = $6,
-    updated_at       = now()
+    updated_at       = $7
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateAssetLifecycleParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	Status          string     `json:"status"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TerminationNote *string    `json:"termination_note"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	Status          string             `json:"status"`
+	TerminatedAt    *time.Time         `json:"terminated_at"`
+	TerminationNote *string            `json:"termination_note"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateAssetLifecycle(ctx context.Context, arg UpdateAssetLifecycleParams) (Asset, error) {
@@ -309,6 +325,7 @@ func (q *Queries) UpdateAssetLifecycle(ctx context.Context, arg UpdateAssetLifec
 		arg.TerminatedAt,
 		arg.TerminationNote,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Asset
 	err := row.Scan(

@@ -30,6 +30,8 @@ func seedInvitationFor(t *testing.T, h *authHarness, inviter db.User, email stri
 		TokenHash:    tokenHash,
 		CreatedBy:    inviter.ID,
 		ExpiresAt:    pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		NewID:        uuid.New(),
+		Now:          testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateInvitation: %v", err)
@@ -234,6 +236,8 @@ func TestRevokeInvitation_AnyMemberMayRevoke(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &h.user.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed peer: %v", err)

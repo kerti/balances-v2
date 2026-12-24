@@ -3,9 +3,11 @@ package repo
 import (
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 func decPtr(s string) *decimal.Decimal { d := dec(s); return &d }
@@ -27,6 +29,8 @@ func TestInvestmentSnapshotUnchanged_RoundsToColumnScale(t *testing.T) {
 		Currency:     "IDR",
 		Quantity:     decPtr("1500.12345678"),
 		PricePerUnit: decPtr("10.5"),
+		NewID:        uuid.New(),
+		Now:          testutil.Now(),
 	}
 	if !investmentSnapshotUnchanged(stored, resend) {
 		t.Fatal("same quantity and price re-sent with an unrounded amount read as a change")

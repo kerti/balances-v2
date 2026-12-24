@@ -56,11 +56,11 @@ type replaceImportRow struct {
 	asOf  *time.Time
 }
 
-func replaceGroups(pool *pgxpool.Pool) []replaceGroup {
-	ar := repo.NewAssetRepo(pool)
-	lr := repo.NewLiabilityRepo(pool)
-	rr := repo.NewReceivableRepo(pool)
-	ir := repo.NewInvestmentRepo(pool)
+func replaceGroups(pool *pgxpool.Pool, opts ...repo.Option) []replaceGroup {
+	ar := repo.NewAssetRepo(pool, opts...)
+	lr := repo.NewLiabilityRepo(pool, opts...)
+	rr := repo.NewReceivableRepo(pool, opts...)
+	ir := repo.NewInvestmentRepo(pool, opts...)
 
 	flatRows := func(rows []replaceImportRow) []repo.ImportSnapshotRow {
 		out := make([]repo.ImportSnapshotRow, len(rows))

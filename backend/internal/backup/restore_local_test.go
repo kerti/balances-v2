@@ -25,6 +25,8 @@ func createLocalHouseholdWithUser(t *testing.T, q *db.Queries, displayName, emai
 	hh, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       displayName + "'s Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateHousehold(%s): %v", displayName, err)
@@ -35,6 +37,8 @@ func createLocalHouseholdWithUser(t *testing.T, q *db.Queries, displayName, emai
 		Email:       email,
 		Locale:      "id-ID",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateLocalUser(%s): %v", displayName, err)
@@ -42,6 +46,7 @@ func createLocalHouseholdWithUser(t *testing.T, q *db.Queries, displayName, emai
 	if _, err := q.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 		UserID:       u.ID,
 		PasswordHash: passwordHash,
+		Now:          testutil.Now(),
 	}); err != nil {
 		t.Fatalf("UpsertLocalCredential(%s): %v", displayName, err)
 	}

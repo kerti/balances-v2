@@ -9,10 +9,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // TagRepo wraps the generated queries for user-defined position Tags
@@ -21,12 +23,13 @@ import (
 // through the position's own create/update (tag_id, same transaction; issue
 // #839) or in bulk from the Tags page (AssignTagBatch).
 type TagRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewTagRepo(pool *pgxpool.Pool) *TagRepo {
-	return &TagRepo{pool: pool, q: db.New(pool)}
+func NewTagRepo(pool *pgxpool.Pool, opts ...Option) *TagRepo {
+	return &TagRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 // TagGroup is the position-group discriminator the assign endpoint switches on.
@@ -58,6 +61,8 @@ func (r *TagRepo) CreateTag(ctx context.Context, name, color string) (*db.Tag, e
 		Name:        name,
 		Color:       color,
 		CreatedBy:   &user,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -109,6 +114,7 @@ func (r *TagRepo) UpdateTag(ctx context.Context, id uuid.UUID, name, color strin
 		Name:        name,
 		Color:       color,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -131,14 +137,14 @@ func (r *TagRepo) DeleteTag(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
 
-	rows, err := qtx.SoftDeleteTag(ctx, db.SoftDeleteTagParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := qtx.SoftDeleteTag(ctx, db.SoftDeleteTagParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err != nil {
 		return fmt.Errorf("soft delete tag: %w", err)
 	}
@@ -199,7 +205,7 @@ func (t *TagChange) UnmarshalJSON(b []byte) error {
 // never a silent cross-tenant link and never an existence leak. The per-group
 // UPDATE filters the Position by household_id too (belt + suspenders); zero rows
 // affected means the Position isn't in this household -> ErrNotFound.
-func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, tagID *uuid.UUID) error {
+func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, tagID *uuid.UUID, now pgtype.Timestamptz) error {
 	if !group.valid() {
 		return ErrNotFound
 	}
@@ -218,13 +224,13 @@ func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group Ta
 	)
 	switch group {
 	case TagGroupAsset:
-		rows, err = q.AssignAssetTag(ctx, db.AssignAssetTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user})
+		rows, err = q.AssignAssetTag(ctx, db.AssignAssetTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user, Now: now})
 	case TagGroupLiability:
-		rows, err = q.AssignLiabilityTag(ctx, db.AssignLiabilityTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user})
+		rows, err = q.AssignLiabilityTag(ctx, db.AssignLiabilityTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user, Now: now})
 	case TagGroupReceivable:
-		rows, err = q.AssignReceivableTag(ctx, db.AssignReceivableTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user})
+		rows, err = q.AssignReceivableTag(ctx, db.AssignReceivableTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user, Now: now})
 	case TagGroupInvestment:
-		rows, err = q.AssignInvestmentTag(ctx, db.AssignInvestmentTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user})
+		rows, err = q.AssignInvestmentTag(ctx, db.AssignInvestmentTagParams{TagID: tagID, ID: positionID, HouseholdID: hid, UpdatedBy: &user, Now: now})
 	}
 	if err != nil {
 		return fmt.Errorf("assign %s tag: %w", group, err)
@@ -238,11 +244,11 @@ func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group Ta
 // applyTagChange runs an update's TagChange inside its transaction: unset does
 // nothing, otherwise it assigns or clears. It returns the tag_id the row now
 // carries so the caller can reflect it in the aggregate it returns.
-func applyTagChange(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, c TagChange, current *uuid.UUID) (*uuid.UUID, error) {
+func applyTagChange(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, c TagChange, current *uuid.UUID, now pgtype.Timestamptz) (*uuid.UUID, error) {
 	if !c.Set {
 		return current, nil
 	}
-	if err := assignTag(ctx, q, hid, user, group, positionID, c.ID); err != nil {
+	if err := assignTag(ctx, q, hid, user, group, positionID, c.ID, now); err != nil {
 		return nil, err
 	}
 	return c.ID, nil
@@ -257,7 +263,7 @@ func (r *TagRepo) AssignTag(ctx context.Context, group TagGroup, positionID uuid
 	if err != nil {
 		return err
 	}
-	return assignTag(ctx, r.q, hid, user, group, positionID, tagID)
+	return assignTag(ctx, r.q, hid, user, group, positionID, tagID, r.clock.Now())
 }
 
 // TagItemRef names one Position in a batch assignment.
@@ -296,7 +302,7 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 		byGroup[it.Group] = append(byGroup[it.Group], it.PositionID)
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -307,13 +313,13 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 		var rows int64
 		switch group {
 		case TagGroupAsset:
-			rows, err = qtx.AssignAssetsTag(ctx, db.AssignAssetsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user})
+			rows, err = qtx.AssignAssetsTag(ctx, db.AssignAssetsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupLiability:
-			rows, err = qtx.AssignLiabilitiesTag(ctx, db.AssignLiabilitiesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user})
+			rows, err = qtx.AssignLiabilitiesTag(ctx, db.AssignLiabilitiesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupReceivable:
-			rows, err = qtx.AssignReceivablesTag(ctx, db.AssignReceivablesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user})
+			rows, err = qtx.AssignReceivablesTag(ctx, db.AssignReceivablesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupInvestment:
-			rows, err = qtx.AssignInvestmentsTag(ctx, db.AssignInvestmentsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user})
+			rows, err = qtx.AssignInvestmentsTag(ctx, db.AssignInvestmentsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		}
 		if err != nil {
 			return fmt.Errorf("assign %s tags: %w", group, err)
@@ -346,11 +352,15 @@ type TaggableItem struct {
 // ListTaggableItems returns every household Position the breakdown could count,
 // tagged or not, name-ordered.
 func (r *TagRepo) ListTaggableItems(ctx context.Context) ([]TaggableItem, error) {
-	_, hid, err := currentUser(ctx)
+	uid, hid, err := currentUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListTaggableItemsByHousehold(ctx, hid)
+	month, err := currentMonthIn(ctx, r.q, r.clock, uid)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: hid, MonthStart: month})
 	if err != nil {
 		return nil, fmt.Errorf("list taggable items: %w", err)
 	}

@@ -14,21 +14,23 @@ import (
 
 const createLocalUser = `-- name: CreateLocalUser :one
 INSERT INTO users (
-    household_id, display_name, email, locale, time_zone, picture_url, created_by, updated_by
+    id, household_id, display_name, email, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $7
+    $8, $1, $2, $3, $4, $5, $6, $7, $7, $9, $9
 )
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type CreateLocalUserParams struct {
-	HouseholdID uuid.UUID  `json:"household_id"`
-	DisplayName string     `json:"display_name"`
-	Email       string     `json:"email"`
-	Locale      string     `json:"locale"`
-	TimeZone    string     `json:"time_zone"`
-	PictureUrl  *string    `json:"picture_url"`
-	CreatedBy   *uuid.UUID `json:"created_by"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	Locale      string             `json:"locale"`
+	TimeZone    string             `json:"time_zone"`
+	PictureUrl  *string            `json:"picture_url"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // The local-password create path (ADR-0039): no google_sub (left NULL — a
@@ -44,6 +46,8 @@ func (q *Queries) CreateLocalUser(ctx context.Context, arg CreateLocalUserParams
 		arg.TimeZone,
 		arg.PictureUrl,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 	)
 	var i User
 	err := row.Scan(
@@ -68,23 +72,25 @@ func (q *Queries) CreateLocalUser(ctx context.Context, arg CreateLocalUserParams
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (
-    household_id, display_name, email, google_sub, locale, time_zone, picture_url, created_by, updated_by
+    id, household_id, display_name, email, google_sub, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4::text,
-    $5, $6, $7, $8, $8
+    $1, $2, $3, $4, $5::text,
+    $6, $7, $8, $9, $9, $10, $10
 )
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type CreateUserParams struct {
-	HouseholdID uuid.UUID  `json:"household_id"`
-	DisplayName string     `json:"display_name"`
-	Email       string     `json:"email"`
-	GoogleSub   string     `json:"google_sub"`
-	Locale      string     `json:"locale"`
-	TimeZone    string     `json:"time_zone"`
-	PictureUrl  *string    `json:"picture_url"`
-	CreatedBy   *uuid.UUID `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	GoogleSub   string             `json:"google_sub"`
+	Locale      string             `json:"locale"`
+	TimeZone    string             `json:"time_zone"`
+	PictureUrl  *string            `json:"picture_url"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // The Google-identity create path: google_sub is the verified subject, always
@@ -93,6 +99,7 @@ type CreateUserParams struct {
 // local-only path uses CreateLocalUser, which leaves google_sub NULL.
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, createUser,
+		arg.NewID,
 		arg.HouseholdID,
 		arg.DisplayName,
 		arg.Email,
@@ -101,6 +108,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.TimeZone,
 		arg.PictureUrl,
 		arg.CreatedBy,
+		arg.Now,
 	)
 	var i User
 	err := row.Scan(
@@ -318,14 +326,15 @@ func (q *Queries) ListUsersByHousehold(ctx context.Context, householdID uuid.UUI
 const setUserPicture = `-- name: SetUserPicture :one
 UPDATE users
 SET picture_url = $2,
-    updated_at  = now()
+    updated_at  = $3
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type SetUserPictureParams struct {
-	ID         uuid.UUID `json:"id"`
-	PictureUrl *string   `json:"picture_url"`
+	ID         uuid.UUID          `json:"id"`
+	PictureUrl *string            `json:"picture_url"`
+	Now        pgtype.Timestamptz `json:"now"`
 }
 
 // Refresh the Google-sourced profile picture on login. This is a system sync
@@ -334,7 +343,7 @@ type SetUserPictureParams struct {
 // incoming picture differs from the stored one, to avoid touching the row on
 // every login. NULL clears it (Google omitted one).
 func (q *Queries) SetUserPicture(ctx context.Context, arg SetUserPictureParams) (User, error) {
-	row := q.db.QueryRow(ctx, setUserPicture, arg.ID, arg.PictureUrl)
+	row := q.db.QueryRow(ctx, setUserPicture, arg.ID, arg.PictureUrl, arg.Now)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -360,21 +369,22 @@ const updateUserLocale = `-- name: UpdateUserLocale :one
 UPDATE users
 SET locale     = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $3
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type UpdateUserLocaleParams struct {
-	UpdatedBy *uuid.UUID `json:"updated_by"`
-	Locale    string     `json:"locale"`
+	UpdatedBy *uuid.UUID         `json:"updated_by"`
+	Locale    string             `json:"locale"`
+	Now       pgtype.Timestamptz `json:"now"`
 }
 
 // Self-attributed UI-language change. The DB CHECK (migration 00020) enforces
 // the allowed BCP47 set; the handler additionally validates before issuing
 // this query so the client gets a 400 rather than a 500 on a bad value.
 func (q *Queries) UpdateUserLocale(ctx context.Context, arg UpdateUserLocaleParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUserLocale, arg.UpdatedBy, arg.Locale)
+	row := q.db.QueryRow(ctx, updateUserLocale, arg.UpdatedBy, arg.Locale, arg.Now)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -400,20 +410,21 @@ const updateUserNickname = `-- name: UpdateUserNickname :one
 UPDATE users
 SET nickname   = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $3
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type UpdateUserNicknameParams struct {
-	UpdatedBy *uuid.UUID `json:"updated_by"`
-	Nickname  *string    `json:"nickname"`
+	UpdatedBy *uuid.UUID         `json:"updated_by"`
+	Nickname  *string            `json:"nickname"`
+	Now       pgtype.Timestamptz `json:"now"`
 }
 
 // Self-attributed: a user updates only their own nickname (id = updated_by).
 // nickname NULL clears it; the length CHECK guards 1..32 chars when set.
 func (q *Queries) UpdateUserNickname(ctx context.Context, arg UpdateUserNicknameParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUserNickname, arg.UpdatedBy, arg.Nickname)
+	row := q.db.QueryRow(ctx, updateUserNickname, arg.UpdatedBy, arg.Nickname, arg.Now)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -439,21 +450,22 @@ const updateUserTheme = `-- name: UpdateUserTheme :one
 UPDATE users
 SET theme      = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $3
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
 type UpdateUserThemeParams struct {
-	UpdatedBy *uuid.UUID `json:"updated_by"`
-	Theme     string     `json:"theme"`
+	UpdatedBy *uuid.UUID         `json:"updated_by"`
+	Theme     string             `json:"theme"`
+	Now       pgtype.Timestamptz `json:"now"`
 }
 
 // Self-attributed UI-theme change (light/dark). The DB CHECK (migration 00024)
 // enforces the allowed set; the handler additionally validates before issuing
 // this query so the client gets a 400 rather than a 500 on a bad value.
 func (q *Queries) UpdateUserTheme(ctx context.Context, arg UpdateUserThemeParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUserTheme, arg.UpdatedBy, arg.Theme)
+	row := q.db.QueryRow(ctx, updateUserTheme, arg.UpdatedBy, arg.Theme, arg.Now)
 	var i User
 	err := row.Scan(
 		&i.ID,

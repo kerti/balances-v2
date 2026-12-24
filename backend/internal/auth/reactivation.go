@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -185,6 +186,7 @@ func (h *Handlers) handleReactivateMember(w http.ResponseWriter, r *http.Request
 		TokenHash: tokenHash,
 		UserID:    target.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {
 		slog.Error("reactivation: create token", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)

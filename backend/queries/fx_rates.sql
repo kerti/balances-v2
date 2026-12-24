@@ -5,9 +5,9 @@
 
 -- name: CreateFxRate :one
 INSERT INTO fx_rates (
-    household_id, year_month, currency, rate, created_by, updated_by
+    id, household_id, year_month, currency, rate, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $5
+    sqlc.arg(new_id), $1, $2, $3, $4, $5, $5, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -26,15 +26,15 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 UPDATE fx_rates
 SET rate       = $3,
     updated_by = $4,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SoftDeleteFxRate :execrows
 UPDATE fx_rates
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 
 -- RestoreFxRate undoes a delete (ADR-0058 §2). A unique_violation on the live
@@ -43,7 +43,7 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 UPDATE fx_rates
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL;
 
 -- ListUsedForeignCurrencies: every currency a live position's non-deleted

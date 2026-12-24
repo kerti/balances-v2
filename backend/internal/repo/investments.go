@@ -12,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -22,12 +23,13 @@ import (
 // since the snapshot CRUD is not subtype-specific apart from the
 // value-column XOR shape validated against the parent's subtype.
 type InvestmentRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewInvestmentRepo(pool *pgxpool.Pool) *InvestmentRepo {
-	return &InvestmentRepo{pool: pool, q: db.New(pool)}
+func NewInvestmentRepo(pool *pgxpool.Pool, opts ...Option) *InvestmentRepo {
+	return &InvestmentRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 // ----- investment snapshots (shared across all subtypes) -----------------
@@ -99,6 +101,8 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		Description:     p.Description,
 		CreatedBy:       &user,
 		HouseholdID:     hid,
+		NewID:           uuid.New(),
+		Now:             r.clock.Now(),
 	})
 	if err != nil {
 		if asOfMonthViolation(err) {
@@ -170,7 +174,7 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	}
 	p.Amount = storedSnapshotAmount(inv.Subtype, p.Amount, p.Quantity, p.PricePerUnit)
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update investment snapshot: begin tx: %w", err)
 	}
@@ -187,6 +191,8 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 		Description:     p.Description,
 		CreatedBy:       &user,
 		HouseholdID:     hid,
+		NewID:           uuid.New(),
+		Now:             tx.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -206,6 +212,7 @@ func (r *InvestmentRepo) DeleteInvestmentSnapshot(ctx context.Context, snapshotI
 		ID:          snapshotID,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete investment snapshot: %w", err)
@@ -230,7 +237,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -241,6 +248,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		InvestmentID: id,
 		HouseholdID:  hid,
 		UpdatedBy:    &user,
+		Now:          tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade soft delete investment snapshots: %w", err)
 	}
@@ -248,6 +256,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		InvestmentID: id,
 		HouseholdID:  hid,
 		UpdatedBy:    &user,
+		Now:          tx.Now,
 	}); err != nil {
 		return fmt.Errorf("cascade soft delete investment transactions: %w", err)
 	}
@@ -256,6 +265,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		ID:          id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         tx.Now,
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete investment: %w", err)

@@ -27,10 +27,10 @@ WHERE email = $1 AND deleted_at IS NULL;
 -- existing callers are unaffected by google_sub going nullable (ADR-0039); the
 -- local-only path uses CreateLocalUser, which leaves google_sub NULL.
 INSERT INTO users (
-    household_id, display_name, email, google_sub, locale, time_zone, picture_url, created_by, updated_by
+    id, household_id, display_name, email, google_sub, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    sqlc.arg(household_id), sqlc.arg(display_name), sqlc.arg(email), sqlc.arg(google_sub)::text,
-    sqlc.arg(locale), sqlc.arg(time_zone), sqlc.narg(picture_url), sqlc.narg(created_by), sqlc.narg(created_by)
+    sqlc.arg(new_id), sqlc.arg(household_id), sqlc.arg(display_name), sqlc.arg(email), sqlc.arg(google_sub)::text,
+    sqlc.arg(locale), sqlc.arg(time_zone), sqlc.narg(picture_url), sqlc.narg(created_by), sqlc.narg(created_by), sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -40,9 +40,9 @@ RETURNING *;
 -- row). Mirrors CreateUser otherwise. The credential row is written separately
 -- (UpsertLocalCredential) so the secret never rides the identity insert.
 INSERT INTO users (
-    household_id, display_name, email, locale, time_zone, picture_url, created_by, updated_by
+    id, household_id, display_name, email, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $7
+    sqlc.arg(new_id), $1, $2, $3, $4, $5, $6, $7, $7, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -61,7 +61,7 @@ ORDER BY display_name ASC;
 -- every login. NULL clears it (Google omitted one).
 UPDATE users
 SET picture_url = $2,
-    updated_at  = now()
+    updated_at  = sqlc.arg(now)
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 
@@ -71,7 +71,7 @@ RETURNING *;
 UPDATE users
 SET nickname   = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 
@@ -82,7 +82,7 @@ RETURNING *;
 UPDATE users
 SET locale     = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 
@@ -93,7 +93,7 @@ RETURNING *;
 UPDATE users
 SET theme      = $2,
     updated_by = $1,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 

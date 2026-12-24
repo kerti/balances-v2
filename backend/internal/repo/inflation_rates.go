@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // InflationRateRepo wraps the manual inflation-rate table (ADR-0048). Rates are
@@ -20,12 +21,13 @@ import (
 // dimension), so a duplicate create is a conflict (edit the existing rate
 // instead). The rate is an annualized percentage and may be negative (deflation).
 type InflationRateRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewInflationRateRepo(pool *pgxpool.Pool) *InflationRateRepo {
-	return &InflationRateRepo{pool: pool, q: db.New(pool)}
+func NewInflationRateRepo(pool *pgxpool.Pool, opts ...Option) *InflationRateRepo {
+	return &InflationRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 type CreateInflationRateParams struct {
@@ -43,6 +45,8 @@ func (r *InflationRateRepo) CreateInflationRate(ctx context.Context, p CreateInf
 		YearMonth:   p.YearMonth,
 		Rate:        p.Rate,
 		CreatedBy:   &user,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -76,6 +80,7 @@ func (r *InflationRateRepo) UpdateInflationRate(ctx context.Context, id uuid.UUI
 	}
 	row, err := r.q.UpdateInflationRate(ctx, db.UpdateInflationRateParams{
 		ID: id, HouseholdID: hid, Rate: rate, UpdatedBy: &user,
+		Now: r.clock.Now(),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -91,7 +96,7 @@ func (r *InflationRateRepo) DeleteInflationRate(ctx context.Context, id uuid.UUI
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.SoftDeleteInflationRate(ctx, db.SoftDeleteInflationRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.SoftDeleteInflationRate(ctx, db.SoftDeleteInflationRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	if err != nil {
 		return fmt.Errorf("soft delete inflation rate: %w", err)
 	}

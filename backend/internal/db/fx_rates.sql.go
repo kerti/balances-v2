@@ -10,25 +10,28 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
 const createFxRate = `-- name: CreateFxRate :one
 
 INSERT INTO fx_rates (
-    household_id, year_month, currency, rate, created_by, updated_by
+    id, household_id, year_month, currency, rate, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $5
+    $6, $1, $2, $3, $4, $5, $5, $7, $7
 )
 RETURNING id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateFxRateParams struct {
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Currency    string          `json:"currency"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Currency    string             `json:"currency"`
+	Rate        decimal.Decimal    `json:"rate"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // Manual monthly FX rates (ADR-0002). Household-scoped; `rate` is reporting-
@@ -42,6 +45,8 @@ func (q *Queries) CreateFxRate(ctx context.Context, arg CreateFxRateParams) (FxR
 		arg.Currency,
 		arg.Rate,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 	)
 	var i FxRate
 	err := row.Scan(
@@ -177,20 +182,26 @@ const restoreFxRate = `-- name: RestoreFxRate :execrows
 UPDATE fx_rates
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreFxRateParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreFxRate undoes a delete (ADR-0058 §2). A unique_violation on the live
 // (household, year_month, currency) index means the rate was re-entered meanwhile.
 func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreFxRate, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, restoreFxRate,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -199,20 +210,26 @@ func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (i
 
 const softDeleteFxRate = `-- name: SoftDeleteFxRate :execrows
 UPDATE fx_rates
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteFxRateParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteFxRate(ctx context.Context, arg SoftDeleteFxRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteFxRate, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteFxRate,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -223,16 +240,17 @@ const updateFxRate = `-- name: UpdateFxRate :one
 UPDATE fx_rates
 SET rate       = $3,
     updated_by = $4,
-    updated_at = now()
+    updated_at = $5
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateFxRateParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Rate        decimal.Decimal `json:"rate"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Rate        decimal.Decimal    `json:"rate"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateFxRate(ctx context.Context, arg UpdateFxRateParams) (FxRate, error) {
@@ -241,6 +259,7 @@ func (q *Queries) UpdateFxRate(ctx context.Context, arg UpdateFxRateParams) (FxR
 		arg.HouseholdID,
 		arg.Rate,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i FxRate
 	err := row.Scan(

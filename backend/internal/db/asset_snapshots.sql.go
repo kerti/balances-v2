@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -17,7 +18,7 @@ const cascadeRestoreAssetSnapshots = `-- name: CascadeRestoreAssetSnapshots :exe
 UPDATE asset_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM assets p
 WHERE s.asset_id = $1
   AND s.asset_id = p.id
@@ -27,19 +28,25 @@ WHERE s.asset_id = $1
 `
 
 type CascadeRestoreAssetSnapshotsParams struct {
-	AssetID     uuid.UUID  `json:"asset_id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	AssetID     uuid.UUID          `json:"asset_id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeRestoreAssetSnapshots is the child half of a position undo-delete. It
 // restores exactly the snapshots the position delete cascaded: those whose
-// `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+// `deleted_at` equals the parent's (both stamped from one clock reading). A
 // snapshot the user deleted or replaced earlier carries a different timestamp
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteAssetSnapshots.
 func (q *Queries) CascadeRestoreAssetSnapshots(ctx context.Context, arg CascadeRestoreAssetSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreAssetSnapshots, arg.AssetID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeRestoreAssetSnapshots,
+		arg.AssetID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -48,9 +55,9 @@ func (q *Queries) CascadeRestoreAssetSnapshots(ctx context.Context, arg CascadeR
 
 const cascadeSoftDeleteAssetSnapshots = `-- name: CascadeSoftDeleteAssetSnapshots :execrows
 UPDATE asset_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM assets a
 WHERE s.asset_id = $1
   AND s.asset_id = a.id
@@ -60,9 +67,10 @@ WHERE s.asset_id = $1
 `
 
 type CascadeSoftDeleteAssetSnapshotsParams struct {
-	AssetID     uuid.UUID  `json:"asset_id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	AssetID     uuid.UUID          `json:"asset_id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeSoftDeleteAssetSnapshots tombstones every live snapshot of one asset,
@@ -76,7 +84,12 @@ type CascadeSoftDeleteAssetSnapshotsParams struct {
 // `deleted_at` as the discriminator so it cannot resurrect children the user
 // deleted by hand (INV-SOFT-DELETE-12).
 func (q *Queries) CascadeSoftDeleteAssetSnapshots(ctx context.Context, arg CascadeSoftDeleteAssetSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteAssetSnapshots, arg.AssetID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeSoftDeleteAssetSnapshots,
+		arg.AssetID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -88,27 +101,29 @@ const createAssetSnapshot = `-- name: CreateAssetSnapshot :one
 WITH owned_asset AS (
     SELECT a.id AS aid
     FROM assets a
-    WHERE a.id = $1 AND a.household_id = $9::uuid AND a.deleted_at IS NULL
+    WHERE a.id = $1 AND a.household_id = $11::uuid AND a.deleted_at IS NULL
 )
 INSERT INTO asset_snapshots (
-    asset_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by, supersedes
+    id, asset_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_asset.aid, $2, $3, $4, $5, $6, $7, $7, $8
+SELECT $8, owned_asset.aid, $2, $3, $4, $5, $6, $7, $7, $9, $10, $10
 FROM owned_asset
 RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID          `json:"id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Supersedes  *uuid.UUID         `json:"supersedes"`
+	Now         pgtype.Timestamptz `json:"now"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 // All snapshot queries verify the parent asset belongs to the requesting
@@ -127,7 +142,9 @@ func (q *Queries) CreateAssetSnapshot(ctx context.Context, arg CreateAssetSnapsh
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
 		arg.Supersedes,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i AssetSnapshot
@@ -596,19 +613,20 @@ const restoreAssetSnapshot = `-- name: RestoreAssetSnapshot :execrows
 UPDATE asset_snapshots s
 SET deleted_at = NULL,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $2
 FROM assets a
-WHERE s.id = $2
+WHERE s.id = $3
   AND s.asset_id = a.id
-  AND a.household_id = $3::uuid
+  AND a.household_id = $4::uuid
   AND a.deleted_at IS NULL
   AND s.deleted_at IS NOT NULL
 `
 
 type RestoreAssetSnapshotParams struct {
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 // RestoreAssetSnapshot lifts the tombstone off an archived snapshot. Two callers
@@ -619,7 +637,12 @@ type RestoreAssetSnapshotParams struct {
 // the user deleted or replaced, where a violation is the "slot was re-filled"
 // answer and the repo maps it to ErrUndoSlotTaken.
 func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreAssetSnapshot, arg.UpdatedBy, arg.ID, arg.HouseholdID)
+	result, err := q.db.Exec(ctx, restoreAssetSnapshot,
+		arg.UpdatedBy,
+		arg.Now,
+		arg.ID,
+		arg.HouseholdID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -628,9 +651,9 @@ func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnap
 
 const softDeleteAssetSnapshot = `-- name: SoftDeleteAssetSnapshot :execrows
 UPDATE asset_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM assets a
 WHERE s.id = $1
   AND s.asset_id = a.id
@@ -640,13 +663,19 @@ WHERE s.id = $1
 `
 
 type SoftDeleteAssetSnapshotParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteAssetSnapshot(ctx context.Context, arg SoftDeleteAssetSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteAssetSnapshot, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteAssetSnapshot,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -660,7 +689,7 @@ SET amount      = $3,
     as_of_date  = $5,
     description = $6,
     updated_by  = $7,
-    updated_at  = now()
+    updated_at  = $8
 FROM assets a
 WHERE s.id = $1
   AND s.asset_id = a.id
@@ -671,13 +700,14 @@ RETURNING s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.
 `
 
 type UpdateAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateAssetSnapshot(ctx context.Context, arg UpdateAssetSnapshotParams) (AssetSnapshot, error) {
@@ -689,6 +719,7 @@ func (q *Queries) UpdateAssetSnapshot(ctx context.Context, arg UpdateAssetSnapsh
 		arg.AsOfDate,
 		arg.Description,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i AssetSnapshot
 	err := row.Scan(
@@ -713,13 +744,13 @@ const upsertAssetSnapshot = `-- name: UpsertAssetSnapshot :one
 WITH owned_asset AS (
     SELECT a.id AS aid
     FROM assets a
-    WHERE a.id = $1 AND a.household_id = $8::uuid AND a.deleted_at IS NULL
+    WHERE a.id = $1 AND a.household_id = $10::uuid AND a.deleted_at IS NULL
 )
 INSERT INTO asset_snapshots (
-    asset_id, year_month, amount, currency, as_of_date, description,
-    created_by, updated_by
+    id, asset_id, year_month, amount, currency, as_of_date, description,
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_asset.aid, $2, $3, $4, $5, $6, $7, $7
+SELECT $8, owned_asset.aid, $2, $3, $4, $5, $6, $7, $7, $9, $9
 FROM owned_asset
 ON CONFLICT (asset_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -728,19 +759,21 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = now()
+    updated_at  = $9
 RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID          `json:"id"`
+	YearMonth   time.Time          `json:"year_month"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	AsOfDate    *time.Time         `json:"as_of_date"`
+	Description *string            `json:"description"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 // UpsertAssetSnapshot inserts a snapshot or, when one already exists for the
@@ -757,6 +790,8 @@ func (q *Queries) UpsertAssetSnapshot(ctx context.Context, arg UpsertAssetSnapsh
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i AssetSnapshot

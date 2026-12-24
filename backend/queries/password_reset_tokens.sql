@@ -2,9 +2,9 @@
 -- token_hash is the SHA-256 of a ≥256-bit random token (#281/#282, ADR-0039);
 -- the plaintext lives only in the emailed link, never at rest.
 INSERT INTO password_reset_tokens (
-    token_hash, user_id, expires_at
+    token_hash, user_id, expires_at, created_at
 ) VALUES (
-    $1, $2, $3
+    $1, $2, $3, sqlc.arg(now)
 )
 RETURNING *;
 
@@ -22,10 +22,10 @@ WHERE token_hash = $1;
 -- token matches zero rows (pgx.ErrNoRows), so a reset link works exactly once —
 -- the guard is the WHERE, not a prior read. Mirrors ConsumeInvitationByTokenHash.
 UPDATE password_reset_tokens
-SET used_at = now()
+SET used_at = sqlc.arg(now)
 WHERE token_hash = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > sqlc.arg(now)
 RETURNING *;
 
 -- name: DeletePasswordResetTokensForUser :exec
@@ -37,4 +37,4 @@ DELETE FROM password_reset_tokens WHERE user_id = $1;
 -- name: DeleteExpiredPasswordResetTokens :exec
 -- Housekeeping sweep of spent windows, mirroring DeleteExpiredSessions /
 -- DeleteExpiredOnboardingHandshakes.
-DELETE FROM password_reset_tokens WHERE expires_at <= now();
+DELETE FROM password_reset_tokens WHERE expires_at <= sqlc.arg(now);

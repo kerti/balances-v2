@@ -13,18 +13,20 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // FxRateRepo wraps the manual FX-rate table (ADR-0002). Rates are household-
 // scoped; year_month + currency are the identity, so a duplicate create is a
 // conflict (edit the existing rate instead).
 type FxRateRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewFxRateRepo(pool *pgxpool.Pool) *FxRateRepo {
-	return &FxRateRepo{pool: pool, q: db.New(pool)}
+func NewFxRateRepo(pool *pgxpool.Pool, opts ...Option) *FxRateRepo {
+	return &FxRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 type CreateFxRateParams struct {
@@ -44,6 +46,8 @@ func (r *FxRateRepo) CreateFxRate(ctx context.Context, p CreateFxRateParams) (*d
 		Currency:    p.Currency,
 		Rate:        p.Rate,
 		CreatedBy:   &user,
+		NewID:       uuid.New(),
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -77,6 +81,7 @@ func (r *FxRateRepo) UpdateFxRate(ctx context.Context, id uuid.UUID, rate decima
 	}
 	row, err := r.q.UpdateFxRate(ctx, db.UpdateFxRateParams{
 		ID: id, HouseholdID: hid, Rate: rate, UpdatedBy: &user,
+		Now: r.clock.Now(),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -92,7 +97,7 @@ func (r *FxRateRepo) DeleteFxRate(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	rows, err := r.q.SoftDeleteFxRate(ctx, db.SoftDeleteFxRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+	rows, err := r.q.SoftDeleteFxRate(ctx, db.SoftDeleteFxRateParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: r.clock.Now()})
 	if err != nil {
 		return fmt.Errorf("soft delete fx rate: %w", err)
 	}

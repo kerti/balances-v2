@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // covers: INV-AUTH-09
@@ -97,7 +100,7 @@ func TestHandleCallback_FounderLocaleSeed(t *testing.T) {
 			if hsCookie == nil || hsCookie.Value == "" {
 				t.Fatal("expected onboarding handshake cookie")
 			}
-			hs, err := h.q.GetOnboardingHandshake(context.Background(), hsCookie.Value)
+			hs, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: hsCookie.Value, Now: testutil.Now()})
 			if err != nil {
 				t.Fatalf("GetOnboardingHandshake: %v", err)
 			}
