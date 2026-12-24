@@ -1,12 +1,10 @@
 # SQLite replaces PostgreSQL
 
-**Status:** Proposed (2026-12-23), revised 2026-12-24 for the maintainer's rulings and the grill's
-findings on #1063. The direction is the maintainer's, decided before `1.0`; this document records the
-rulings, the evidence and the order of work for the maintainer to accept, amend or send back. Every
-point the first draft left open (P1 to P9) is ruled and written into the Decision, and so are the
-four smaller questions this revision raised (Q1 to Q4) and the env-var prefix (R10), all ruled
-2026-12-24 (*Rulings of 2026-12-24*). Until the ADR is accepted and each slice
-lands, the ADRs in *What it supersedes* describe the code as it is. Counts are by grep of
+**Status:** Accepted (2026-12-24) by the maintainer. Proposed 2026-12-23 and revised 2026-12-24 for
+the maintainer's rulings and the grill's findings on #1063. Every point the first draft left open (P1
+to P9) is ruled and written into the Decision, and so are the four smaller questions the revision
+raised (Q1 to Q4) and the env-var prefix (R10) (*Rulings of 2026-12-24*). Until each slice lands, the
+ADRs in *What it supersedes* describe the code as it is. Counts are by grep of
 `backend/queries/`, `backend/internal/migrations/` and the Go tree on `main` at `c89338d`.
 
 Balances' store becomes one SQLite file the app owns, opened through the pure-Go `modernc.org/sqlite`
@@ -20,31 +18,31 @@ milestone and minor version, #1067).
 
 ## Context
 
-[[adr-0013]] chose PostgreSQL and rejected SQLite for three reasons, re-tested here against the code:
+[ADR-0013](0013-postgresql-with-docker-portability-hosting-deferred.md) chose PostgreSQL and rejected SQLite for three reasons, re-tested here against the code:
 
 | 0013's reason against SQLite | What the code shows |
 |---|---|
 | JSON support weaker than JSONB | 7 `jsonb` columns, all on `monthly_reports`, read and written as opaque `[]byte`; **no** JSON operator or function in any of the 264 queries. The one in-SQL JSON use is Restore's `json_populate_recordset` (R7) |
 | No real `DECIMAL` | **No SQL-side arithmetic exists**; sums and ratios are `shopspring/decimal` in Go. The columns hold exact scaled integers (R1) |
-| Single writer conflicts with [[adr-0005]]'s tenancy | Tenancy is a `household_id` filter in every query, not a connection or schema. A Household writes at the pace of a monthly ritual; serialising Households' writes is a stated cost, not a load problem |
+| Single writer conflicts with [ADR-0005](0005-single-db-row-level-multi-tenancy.md)'s tenancy | Tenancy is a `household_id` filter in every query, not a connection or schema. A Household writes at the pace of a monthly ritual; serialising Households' writes is a stated cost, not a load problem |
 
 SQLite has the **partial indexes** 0013 valued (30 of the chain's 36 indexes). The Row-Level Security
-0013 kept "available later" was deferred in [[adr-0005]] and never adopted; SQLite has none, so that
+0013 kept "available later" was deferred in [ADR-0005](0005-single-db-row-level-multi-tenancy.md) and never adopted; SQLite has none, so that
 optional layer goes away.
 
 The maintainer's reasons: **a self-hosted Household should run the app, not the app and a database
-server** (no `POSTGRES_*` credentials, `pg_isready` or `postgres_data` volume, [[adr-0037]]); **Neon
-leaves with `preview`** ([[adr-0049]]'s 2026-12-23 amendment left `demo` as its last user); **`make
+server** (no `POSTGRES_*` credentials, `pg_isready` or `postgres_data` volume, [ADR-0037](0037-self-hostable-docker-compose-stack.md)); **Neon
+leaves with `preview`** ([ADR-0049](0049-decouple-deployment-target-from-release-maturity.md)'s 2026-12-23 amendment left `demo` as its last user); **`make
 check` should not need Docker** (the Go suite's one Docker dependency is the `testcontainers-go`
-Postgres, [[adr-0021]]; port-grid role 9, `16719`, is freed); and **one stack across the siblings**,
+Postgres, [ADR-0021](0021-testing-strategy.md); port-grid role 9, `16719`, is freed); and **one stack across the siblings**,
 Afloat and Uruni, which already run `modernc.org/sqlite` (this ADR copies what applies and names each
 departure; the sources are Afloat's ADR-0006 and Uruni ADR-004, ADR-024 and ADR-045). Footprint is an
 expectation, not a measurement; the first SQLite release measures it.
 
-**Unchanged:** `household_id` tenancy in SQL; the error envelope ([[adr-0027]]); decimals as strings
-on the wire and in the Backup ([[adr-0011]]); soft-delete ([[adr-0007]]); the Backup's section order
-and shape ([[adr-0036]]; whether its `format_version` moves is #1065's, R7); the upgrade contract
-([[adr-0033]]). **`CONTEXT.md` gains one term**, *Database copy* (R9), with a line under *Flagged
+**Unchanged:** `household_id` tenancy in SQL; the error envelope ([ADR-0027](0027-backend-error-code-envelope.md)); decimals as strings
+on the wire and in the Backup ([ADR-0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md)); soft-delete ([ADR-0007](0007-soft-delete-for-domain-mutations.md)); the Backup's section order
+and shape ([ADR-0036](0036-comprehensive-household-backup-and-restore.md); whether its `format_version` moves is #1065's, R7); the upgrade contract
+([ADR-0033](0033-versioning-the-upgrade-contract-and-migration-immutability.md)). **`CONTEXT.md` gains one term**, *Database copy* (R9), with a line under *Flagged
 ambiguities*; its one citation of a migration file (`00004`) now names the constraint instead, since
 the squash (R8) replaces the chain. Nothing else in the glossary changes.
 
@@ -56,7 +54,7 @@ Each ruling below is the maintainer's of 2026-12-24 unless it says otherwise.
 
 Through `0.x` Balances is SQLite-only: no dialect abstraction, nothing written to be portable, no
 second engine in CI. Postgres returns only through a superseding ADR with real demand behind it; the
-sanctioned way off SQLite is the Backup ([[adr-0036]]). A portable schema was weighed and rejected:
+sanctioned way off SQLite is the Backup ([ADR-0036](0036-comprehensive-household-backup-and-restore.md)). A portable schema was weighed and rejected:
 sqlc generates per engine, goose migrations do not port, and nothing in `make check` would run the
 second engine, so the promise would never be verified. `DATABASE_URL` is not merely unused: a build
 that finds it set refuses to start (R4).
@@ -68,7 +66,7 @@ Balances has 67 numeric columns: 56 `numeric(20,4)` (money), 8 `numeric(20,8)` (
 `annual_depreciation_rate`), 1 `numeric(5,4)` (`gold_details.purity`) and 2 `numeric(9,4)`
 (`inflation_rates.rate`, `households.assumed_annual_inflation`); 42 are materialised figures on
 `monthly_reports`. SQLite has no exact decimal type, and `NUMERIC` affinity or `REAL` are floats
-([[adr-0011]], [[adr-0036]]'s "decimals are strings" rider). **Ruled:** every one of them is an
+([ADR-0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md), [ADR-0036](0036-comprehensive-household-backup-and-restore.md)'s "decimals are strings" rider). **Ruled:** every one of them is an
 `INTEGER` holding `value × 10^scale`, as in Afloat's ADR-0006, with `STRICT` refusing a fraction or
 text in the column (a float can never be stored).
 
@@ -146,14 +144,14 @@ silently. The mechanism is **one transaction helper** that takes the lock (`BEGI
 reads the clock once, and hands that value to every statement in the unit. After the lock, because a
 reading taken before a wait of up to `busy_timeout` would date a row earlier than one a competing
 transaction committed meanwhile, and instant order must agree with commit order. The test clock
-advances once per unit of work, not per call. The cascade-undo tests ([[adr-0058]]) are the oracle and
+advances once per unit of work, not per call. The cascade-undo tests ([ADR-0058](0058-feedback-undo-and-recoverable-replace.md)) are the oracle and
 run on Postgres first (slice 2).
 
 **Instants are milliseconds, so equal instants are ordinary** (R3). Two consequences are fixed here.
 Stable ordering comes from an `id` tie-break, never from precision: every `ORDER BY` on an instant
 that lacks one gets `, id` (slice 2; 22 `ORDER BY` lines in `backend/queries/` name an instant today,
 10 of them with no `id` after it). And the comparisons that read "newer than" are re-checked: the
-report staleness watermark ([[adr-0006]]) regenerates only when `generated_at` is
+report staleness watermark ([ADR-0006](0006-materialized-monthly-net-worth-reports.md)) regenerates only when `generated_at` is
 *strictly before* the input watermark (`needsRegen`, `monthly_reports.go:237`), so a regeneration and
 an input write in the same millisecond would read as fresh. Slice 2 makes equality count as stale (at
 worst one extra regeneration); session expiry compares instants as strings, which R3's fixed width
@@ -209,7 +207,7 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   including the snapshot and transaction tenancy guards and the cascades), `RETURNING s.*` (5) and a
   CTE-fed `INSERT ... SELECT` (9). Spellings that compile exist; slice 0 proves each against the
   matching tenancy suite before anything else is built on the claim.
-- **goose** stays ([[adr-0019]]), dialect `sqlite3`, same `balances migrate` surface. `pgx`,
+- **goose** stays ([ADR-0019](0019-goose-for-migrations-embedded-in-the-app-binary.md)), dialect `sqlite3`, same `balances migrate` surface. `pgx`,
   `pgconn`, `pgxpool` and `testcontainers-go` leave `go.mod`. **82 Go files import pgx** (45 non-test
   outside `internal/db`, 9 generated, 28 tests); the sweep is mechanical (slice 4): `pgxpool` (39
   files) and `pgx.Tx` to `*sql.DB`/`*sql.Tx`, `pgx.ErrNoRows` (107 non-test uses) to `sql.ErrNoRows`,
@@ -250,7 +248,7 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   `DATABASE_URL` for the app and passes `.env` through `env_file`) would come up as an empty instance
   with no warning. `migrate` refuses the same way.
 - **Tests:** each test gets its own migrated SQLite file (a migrated template copied per test if
-  goose each time is slow), replacing truncate-between ([[adr-0021]]); no Docker; `t.Parallel`
+  goose each time is slow), replacing truncate-between ([ADR-0021](0021-testing-strategy.md)); no Docker; `t.Parallel`
   becomes possible. **94 test files** use `testutil`, **31** carry raw SQL, 28 import pgx.
 
 ### R5. Postgres-only SQL, construct by construct
@@ -289,7 +287,7 @@ column says where each rewrite lands: anything with a form that runs on both eng
   fires minutes after the last open connection and every start is a fresh demo, so a visitor who
   paused to read lost what they had entered. The cost is a small standing one (Uruni ADR-045 states
   it). `[[restart]] policy = "on-failure"` is added.
-- **Under the existing `DEMO_MODE` setting** ([[adr-0041]]; `BALANCES_DEMO_MODE` after R10), `serve`
+- **Under the existing `DEMO_MODE` setting** ([ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md); `BALANCES_DEMO_MODE` after R10), `serve`
   gains four behaviours, and with the setting unset none of them exists:
   1. **It seeds an empty database at boot**: founds the demo Household and its credentialed User and
      writes the toy history before the server listens. Today the Household is founded by hand once and
@@ -304,19 +302,19 @@ column says where each rewrite lands: anything with a form that runs on both eng
      an hour.** Uruni ADR-045 records that Fly treats exit 0 as a stop and auto-starts cleanly with no
      restart loop, confirmed against its running demo; slice 9 confirms it for Balances.
   4. **It sends `X-Robots-Tag: noindex, nofollow` on every response**, as Uruni does (below).
-- **This replaces the nightly demo reset and supersedes [[adr-0041]] on it** (*What it supersedes*):
+- **This replaces the nightly demo reset and supersedes [ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md) on it** (*What it supersedes*):
   the `demo-reset` workflow, `POST /api/admin/demo-reset`, `DEMO_RESET_TOKEN` and its boot-time
-  requirement (`config.go:155`) go, and so does the repo secret. [[adr-0041]] rejected an in-process
+  requirement (`config.go:155`) go, and so does the repo secret. [ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md) rejected an in-process
   reset because it "couples reset timing to process uptime"; that coupling is now the point, as in
-  Uruni (no state may outlive an hour). What stands from [[adr-0041]]: one shared Household,
+  Uruni (no state may outlive an hour). What stands from [ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md): one shared Household,
   `FOUNDING_DISABLED`, Erasure blocked, the credentials pre-filled and the sign-in notice, `restore`
   left live. The notice's "nightly wipe" wording (en and id) becomes "at most hourly".
 - **Uruni's demo list against Balances today:**
   - the login screen offers the credentials: already so (`/api/auth/methods` carries `demo_mode`,
-    [[adr-0041]]); nothing to copy.
+    [ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md)); nothing to copy.
   - the demo login cannot be changed: nothing to lock, since no password- or email-change route exists
     (`PATCH /me` takes nickname, locale and theme, `auth/handlers.go:614`); the emailed reset is the
-    one other route to the login and is inert if the demo sends no mail ([[adr-0041]]), confirmed in
+    one other route to the login and is inert if the demo sends no mail ([ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md)), confirmed in
     slice 9.
   - **`X-Robots-Tag: noindex, nofollow` on every response: absent today, to copy**, set by `serve`
     under `DEMO_MODE` and not in `fly.toml` (Uruni's reason: `serve` is tested in Go, Fly's header
@@ -328,12 +326,12 @@ column says where each rewrite lands: anything with a form that runs on both eng
     already so (`deploy.yml`, `fly.toml`).
 - **`release_command = "migrate up"` is removed.** Nothing durable is left to migrate: `serve`
   applies migrations to the fresh file at every boot, and a failed one fails the boot and its health
-  check. [[adr-0030]] chose Fly specifically for `release_command` ("the deciding factor for a
+  check. [ADR-0030](0030-hosting-and-deployment-for-alpha.md) chose Fly specifically for `release_command` ("the deciding factor for a
   DB-backed app"); the demo is no longer DB-backed in that sense, so the factor falls away for it. A
   self-host keeps its `migrate` service. The demo therefore never exercises the upgrade contract
   (the nightly `scripts/upgrade-contract.sh` job stays, and does).
 - **Self-host.** `docker-compose.yml` loses `postgres`, `postgres_data` and `POSTGRES_*` and gains a
-  `balances_data` volume at `/data`; [[adr-0037]]'s one-shot `migrate` service stays (its reason, a
+  `balances_data` volume at `/data`; [ADR-0037](0037-self-hostable-docker-compose-stack.md)'s one-shot `migrate` service stays (its reason, a
   visible failure rather than a crash-loop on a shell-less image, is untouched). The image gains a
   `/data` owned by the nonroot user (a build stage creates it, `COPY --chown` carries it; a named
   volume is seeded from the image path, ownership included). The directory must be local: WAL needs
@@ -345,7 +343,7 @@ column says where each rewrite lands: anything with a form that runs on both eng
 
 ### R7. Data moves by the Backup; no SQL-level converter, no `import-postgres`
 
-An existing Household moves by the Backup and Restore it already has ([[adr-0036]]); no migration
+An existing Household moves by the Backup and Restore it already has ([ADR-0036](0036-comprehensive-household-backup-and-restore.md)); no migration
 script is committed and no Postgres-to-SQLite tool exists, **including no `import-postgres`
 command** (*Alternatives*). The path, which `SELF-HOSTING.md` states before anything else about
 upgrading:
@@ -358,7 +356,7 @@ upgrading:
 4. Restore; verify the per-month figures against the old instance.
 5. Remove the Postgres container and `postgres_data` volume.
 
-The consequences are all existing [[adr-0036]]/[[adr-0039]] behaviour: sessions, pending Invitations
+The consequences are all existing [ADR-0036](0036-comprehensive-household-backup-and-restore.md)/[ADR-0039](0039-optional-local-password-auth-for-self-hosting.md) behaviour: sessions, pending Invitations
 and reset tokens do not travel; every local-password member other than the restorer is **dormant**
 until the founder reactivates them; Google members re-link by `sub`; a Backup is per Household, so an
 instance holding several is moved one by one. The maintainer's own instance holds real data and moves
@@ -368,7 +366,7 @@ this way, with a Backup downloaded by hand before and after.
 not change, but two things a v6 file feels do: instants lose their microseconds (R3) and a value past
 a column's range is refused (R1). Whether the instants' new `Z`-millisecond form and the truncation
 bump `format_version` (a change that "can't represent something an older version could" always bumps,
-[[adr-0036]]'s format-versioning rule) or ride a pre-release squash of the format is **decided under
+[ADR-0036](0036-comprehensive-household-backup-and-restore.md)'s format-versioning rule) or ride a pre-release squash of the format is **decided under
 #1065, not here**. This ADR needs neither answer: a v6 file Restores either way.
 
 **Restore's load path is rewritten.** It round-trips 22 sections through
@@ -382,14 +380,14 @@ JSON text could not.
 - **Two passes, which work on both engines.** `defer_foreign_keys` is SQLite-only, so row order is
   not left to a deferral. Pass 1 inserts every row with its self-referential or cyclic foreign-key
   column `NULL`; pass 2 sets those columns with a statement that touches *only* that column (no
-  `updated_at` moves: it is the report watermark's only trigger, [[adr-0006]]). The grill counted six:
+  `updated_at` moves: it is the report watermark's only trigger, [ADR-0006](0006-materialized-monthly-net-worth-reports.md)). The grill counted six:
   the four `supersedes` columns (one per snapshot table), `investments.rolled_from_investment_id`, and
   the `households`/`users` audit cycle; reading the baseline, `users.created_by` and `updated_by` are
   self-references too, so a test enumerates `pragma_foreign_key_list` and fails on any self-referential
   or cyclic foreign key that is not on the two-pass list, instead of trusting a count.
 - **A reflection test that every column reaches its INSERT.** Losing `json_populate_recordset` loses
   the property that a new column cannot drift out of Restore; the test walks each row struct and the
-  statement that inserts it and fails on a field no placeholder binds. **This amends [[adr-0036]]**
+  statement that inserts it and fails on a field no placeholder binds. **This amends [ADR-0036](0036-comprehensive-household-backup-and-restore.md)**
   (a pointer is added in that slice); the Backup's shape does not move.
 - The guard against the round trip stays: Backup, Restore, Backup again must be exact (INV-BACKUP-10)
   and the golden fixtures hold (INV-BACKUP-11), now with the truncation of R3 declared. The wipe is
@@ -402,14 +400,14 @@ JSON text could not.
 
 The 18-file chain (`00001_baseline.sql`, `00002` to `00018`) is Postgres dialect and cannot run on
 SQLite. It is replaced by **one hand-written SQLite `00001_baseline.sql`**: a squash forced by
-dialect, not generated from a `pg_dump` as [[adr-0031]] did (its rule stands, its tool does not).
+dialect, not generated from a `pg_dump` as [ADR-0031](0031-baseline-migration-squash-at-alpha.md) did (its rule stands, its tool does not).
 **Every persistent database is dropped and recreated** (a developer's, the demo's, a self-hoster's)
-and `goose_db_version` starts at 1. [[adr-0033]] allows it: it permits squashing migrations that only
+and `goose_db_version` starts at 1. [ADR-0033](0033-versioning-the-upgrade-contract-and-migration-immutability.md) allows it: it permits squashing migrations that only
 ever ran in resettable environments, `0.x` promises nothing, and the Household data survives by R7.
 That reading holds because the data moves by Backup, including the maintainer's own instance, which
-holds real data and is **not "production" in [[adr-0033]]'s sense** (ruled): it is upgraded by a
+holds real data and is **not "production" in [ADR-0033](0033-versioning-the-upgrade-contract-and-migration-immutability.md)'s sense** (ruled): it is upgraded by a
 manual Backup before every breaking change, which the maintainer takes when prompted. It
-does **not** spend the last in-repo squash that [[adr-0033]] reserves for right before the first
+does **not** spend the last in-repo squash that [ADR-0033](0033-versioning-the-upgrade-contract-and-migration-immutability.md) reserves for right before the first
 production tag; that one stays available.
 
 - **Enum `CHECK`s are kept** (ruled; Uruni ADR-024's "`CHECK` on every enum"), and each constraint is
@@ -442,7 +440,7 @@ covers **adopting the shared sibling-project backup design** (Uruni ADR-057), th
 ADR (#1064), with wire instants in #1065 and alerts and backups by mail in #1066. This ADR does not
 redesign or restate it. It records only what the engine change needs from it:
 
-- **The design is engine-neutral.** Its backups are per-Household logical JSON built on [[adr-0036]]'s
+- **The design is engine-neutral.** Its backups are per-Household logical JSON built on [ADR-0036](0036-comprehensive-household-backup-and-restore.md)'s
   Backup, so the swap needs nothing from it.
 - **It does not gate the swap tag. It gates only the first production use.** The maintainer's
   self-hosted instance holds real data and is upgraded by a manual Backup download before and after
@@ -484,31 +482,31 @@ on; the names this ADR retires (`DATABASE_URL`, `DB_MAX_CONNS`, `DB_STATEMENT_TI
 A superseded ADR keeps its body. A pointer or amendment is added **in the slice PR that makes each
 statement false**, not now, so nothing is silently rewritten while this ADR is Proposed.
 
-- **[[adr-0013]]**, as to the engine, in full; Docker packaging stands.
-- **[[adr-0018]]**, in part: pgx and its native API, the `postgresql` engine, the JSONB and
+- **[ADR-0013](0013-postgresql-with-docker-portability-hosting-deferred.md)**, as to the engine, in full; Docker packaging stands.
+- **[ADR-0018](0018-pgx-and-sqlc-for-typed-postgres-access.md)**, in part: pgx and its native API, the `postgresql` engine, the JSONB and
   `pg_catalog.numeric` mapping. **Stands:** no ORM, sqlc and why, `backend/queries/`, committed
   generated code, repositories own tenancy.
-- **[[adr-0019]]**, in part: the `postgres` dialect and migrate-on-deploy via `release_command`.
+- **[ADR-0019](0019-goose-for-migrations-embedded-in-the-app-binary.md)**, in part: the `postgres` dialect and migrate-on-deploy via `release_command`.
   **Stands:** goose, embedded files, the `balances migrate` surface.
-- **[[adr-0021]]**, in part: `testcontainers-go`, the shared container, truncate-between, "needs
+- **[ADR-0021](0021-testing-strategy.md)**, in part: `testcontainers-go`, the shared container, truncate-between, "needs
   Docker", sequential tests. **Stands:** a real database never fakes, tenancy leak tests.
-- **[[adr-0030]]**, in part: PostgreSQL on Neon, and `release_command` as Fly's deciding reason.
-  **[[adr-0031]]:** the `pg_dump` procedure. **[[adr-0037]]**, in part: the `postgres` service, volume
-  and variables. **[[adr-0012]]:** `jsonb` becomes `TEXT` JSON; the layout stands.
-- **[[adr-0041]]**, in part: **the nightly demo reset** (the `demo-reset` workflow, the reset
+- **[ADR-0030](0030-hosting-and-deployment-for-alpha.md)**, in part: PostgreSQL on Neon, and `release_command` as Fly's deciding reason.
+  **[ADR-0031](0031-baseline-migration-squash-at-alpha.md):** the `pg_dump` procedure. **[ADR-0037](0037-self-hostable-docker-compose-stack.md)**, in part: the `postgres` service, volume
+  and variables. **[ADR-0012](0012-monthly-report-row-hybrid-column-layout.md):** `jsonb` becomes `TEXT` JSON; the layout stands.
+- **[ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md)**, in part: **the nightly demo reset** (the `demo-reset` workflow, the reset
   endpoint, `DEMO_RESET_TOKEN`) and its rejection of an in-process reset, replaced by the boot seed
   and one-hour exit of R6. **Stands:** the shared Household, `DEMO_MODE` as the umbrella setting,
   Erasure blocked, credentials pre-filled with the sign-in notice, `FOUNDING_DISABLED`, `restore`
   live.
-- **[[adr-0036]]**, in part: Restore's `json_populate_recordset` load path and the property that it
+- **[ADR-0036](0036-comprehensive-household-backup-and-restore.md)**, in part: Restore's `json_populate_recordset` load path and the property that it
   has no column list to drift (R7). **Stands:** the Backup's shape, section order, fidelity and
   membership rules. Its format-versioning question for this change is #1065's.
-- **[[adr-0011]]** is **amended**, not superseded: the column *types* (R1). The precision contract
+- **[ADR-0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md)** is **amended**, not superseded: the column *types* (R1). The precision contract
   (4 and 8 decimals, half-up at display, one explicit rounding of a derived product) stands, now
   enforced by the Go type and the column's range `CHECK`; the input range narrows to 12 and 10 integer
   digits.
-- **[[adr-0059]]**'s role 9 (`16719`, host Postgres) is freed when Postgres leaves the dev stack
-  (slice 7). [[adr-0059]] is itself superseded by Uruni ADR-052, whose 2026-12-16 amendment made role 9
+- **[ADR-0059](0059-port-allocation.md)**'s role 9 (`16719`, host Postgres) is freed when Postgres leaves the dev stack
+  (slice 7). [ADR-0059](0059-port-allocation.md) is itself superseded by Uruni ADR-052, whose 2026-12-16 amendment made role 9
   "the database's host port, for now"; that amendment is edited in Uruni's repository to say the role
   is spare again.
 
@@ -529,7 +527,7 @@ statement false**, not now, so nothing is silently rewritten while this ADR is P
 - **The database stores exact integers and checks their range; scale, rounding and arithmetic are the
   Go types'** (R1). Hand-written SQL in a `sqlite3` shell can store what the app would refuse inside
   the range; `STRICT` and the `CHECK`s are the net. No Row-Level Security layer is ever available
-  behind [[adr-0005]]. Name ordering and case folding are ASCII-only (R5, accepted); enum-widening
+  behind [ADR-0005](0005-single-db-row-level-multi-tenancy.md). Name ordering and case folding are ASCII-only (R5, accepted); enum-widening
   migrations after first production are table rebuilds with a recipe (R8).
 - **Instants are milliseconds.** Equal instants are ordinary; ordering uses an `id` tie-break and the
   staleness comparison counts equality as stale (R2); a v6 Backup's microseconds truncate (R3).
@@ -580,7 +578,7 @@ statement false**, not now, so nothing is silently rewritten while this ADR is P
 
 Tracer-bullet order, each slice its own PR and each leaving `main` releasable on Postgres until the
 swap. **Acceptance comes before code** (`docs/agents/sdlc.md`, phase 3; the maintainer's act,
-[[adr-0057]]): slice 0 is a spike that can falsify R5 and runs first; this ADR is accepted before
+[ADR-0057](0057-agent-operating-model.md)): slice 0 is a spike that can falsify R5 and runs first; this ADR is accepted before
 slice 1; each later slice amends or points from the ADRs it falsifies in its own PR. The swap pair
 (slices 6 and 7) does not merge until M10 has shipped `v0.10.0` on Postgres, so the last Postgres
 release is a clean Backup source; the work is **M11 — SQLite**, first tag `v0.11.0-alpha.1`. Slices
@@ -596,7 +594,7 @@ tags; only the swap pair waits. A proposal, not filed work.
 1. **Decimal storage on Postgres:** the two Go types and their range and scale refusals,
    `VALUE_OUT_OF_RANGE` raised from Go instead of `22003`, the narrowed input patterns and frontend
    check, Restore's range refusal before any wipe, the golden-fixture check that forms are unchanged,
-   the round-trip and range tests of R1, the [[adr-0011]] amendment.
+   the round-trip and range tests of R1, the [ADR-0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md) amendment.
 2. **Clock, ids and health on Postgres:** the clock and the User-zone month start as parameters,
    Go-supplied ids, the one transaction helper (one reading per unit of work), the `id` tie-break on
    instant `ORDER BY`s and `needsRegen` counting equality as stale, `/healthz` without SQL, the
@@ -607,7 +605,7 @@ tags; only the swap pair waits. A proposal, not filed work.
 4. **`database/sql` on Postgres:** sqlc `sql_package` to `database/sql` (pgx's stdlib driver), `Date`
    and `Instant`, `sql.ErrNoRows`, error classification and the two pre-checks; the 82-file sweep.
 5. **Restore and wipe without `json_populate_recordset`** (R7), on both engines: typed inserts, two
-   passes, the foreign-key enumeration and reflection tests, the [[adr-0036]] pointer.
+   passes, the foreign-key enumeration and reflection tests, the [ADR-0036](0036-comprehensive-household-backup-and-restore.md) pointer.
 6. **The swap:** the hand-written SQLite baseline and the widened parity test (R8), sqlc `sqlite`, the
    remaining R5 rewrites, `modernc`, pragmas, `BEGIN IMMEDIATE` and the guard on in production,
    the `BALANCES_` rename and its refusal list with `DATABASE_URL` and `POSTGRES_*` (R10), the test harness, `/healthz`'s file
@@ -623,10 +621,10 @@ tags; only the swap pair waits. A proposal, not filed work.
 9. **Demo on Fly:** `fly.toml` (one machine, `min_machines_running = 1`, `auto_start_machines`,
    `on-failure`, no `release_command`, no volume, the Fly secrets renamed), under `DEMO_MODE` the boot seed, the refusal on a
    foreign database, the one-hour exit and `noindex`, the sign-in notice's wording in en and id, and
-   the reset workflow, endpoint and `DEMO_RESET_TOKEN` removed with the [[adr-0041]] pointer.
+   the reset workflow, endpoint and `DEMO_RESET_TOKEN` removed with the [ADR-0041](0041-demo-environment-shared-account-and-nightly-reset.md) pointer.
 10. **Cutover (M11):** the toy-Household round trip, a `make preview` rehearsal of the release
     build, the first SQLite tag `v0.11.0-alpha.1` whose notes lead with Backup first (a tag deploys to
-    `demo`, [[adr-0049]]), `/healthz` version verified, the maintainer's own instance upgraded by the
+    `demo`, [ADR-0049](0049-decouple-deployment-target-from-release-maturity.md)), `/healthz` version verified, the maintainer's own instance upgraded by the
     R7 path with a Backup before and after (the maintainer is prompted for it before the tag), and, about a week after both are verified, Neon deleted by
     the maintainer. Supersession pointers were added slice by slice, not here.
 
@@ -642,7 +640,7 @@ The questions this revision raised, as the maintainer ruled them; each is writte
   pinned by a test.
 - **Q2. `noindex` on the demo (R6):** copied from Uruni, `X-Robots-Tag: noindex, nofollow` under
   `DEMO_MODE`.
-- **Q3. The maintainer's instance (R8, R9):** not "production" for [[adr-0033]]; upgraded by a manual
+- **Q3. The maintainer's instance (R8, R9):** not "production" for [ADR-0033](0033-versioning-the-upgrade-contract-and-migration-immutability.md); upgraded by a manual
   Backup before every breaking change.
 - **Q4. Slices 1 to 5 (Rollout):** merge as ready, possibly inside M10's alphas; only the swap pair
   waits for `v0.10.0`.
