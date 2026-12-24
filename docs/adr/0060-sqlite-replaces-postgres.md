@@ -179,8 +179,9 @@ stores and sqlc is told the Go type per column (`sqlc.yaml` overrides).
 **Instants are milliseconds** (ruled; Afloat's ADR-0006 P2 uses this exact text form; Uruni ADR-024
 stores unix seconds as `INTEGER`, so only Afloat matches), not Postgres' microseconds. `Instant`
 **truncates** to the millisecond on write, and a v6 Backup's microseconds truncate the same way on
-Restore. Equal instants stay equal under truncation, so a
-restored displaced-Snapshot pair still satisfies `archivedWith` (R2); the only case that collapses is
+Restore. **Truncation starts with the swap** (ruled): on Postgres, slice 4's `Instant` normalises the
+form but keeps the full precision, so the M10 alphas' Backups lose nothing. Equal instants stay equal
+under truncation, so a restored displaced-Snapshot pair still satisfies `archivedWith` (R2); the only case that collapses is
 two separate soft-deletes less than a millisecond apart, which no person produces. `Date` and
 `Instant` exist because `database/sql` cannot scan text into `time.Time` and `STRICT` forbids the
 declared types that make a driver do it. Their parsers accept any RFC 3339 offset and precision (an old
@@ -228,7 +229,9 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   `FileIdentity` check: `os.SameFile` on the path's `stat`, which catches a file deleted or swapped
   under a running server, where SQLite would keep writing to the orphaned inode) and `503` otherwise.
   The cost, accepted: it cannot see a corrupt or locked database. The deploy workflow's check that the
-  rolled-out `version` matches the tag is unchanged.
+  rolled-out `version` matches the tag is unchanged. **It lands with the swap (slice 6), not before**
+  (ruled): on Postgres the `SELECT now()` probe is the only thing that sees a database that is down,
+  and the alphas before the swap keep it.
 - **Pragmas on every connection, through the DSN:** `journal_mode(WAL)`, `busy_timeout(5000)`,
   `foreign_keys(ON)`, `synchronous(FULL)` (ruled: Afloat's ADR-0006 choice; Uruni ADR-004 chose `NORMAL`
   and is asked to follow). Under WAL `NORMAL` can lose the last commits to a power loss, and a
@@ -423,7 +426,7 @@ production tag; that one stays available.
   `CHECK` (as 00012 and 00016 did) is a table rebuild, not an `ALTER`.** The rebuild has a sharp edge:
   with `foreign_keys` on, `DROP TABLE x` performs an implicit `DELETE FROM x`, which fires `ON DELETE
   CASCADE` and **silently deletes the rows that cascade from it** (`local_credentials` hangs off
-  `users`). The safe recipe, recorded in `conventions.md` in slice 6:
+  `users`). The safe recipe, recorded in `conventions.md` in slice 7:
   1. the migration file is marked `-- +goose NO TRANSACTION`, because `PRAGMA foreign_keys` is a no-op
      inside a transaction;
   2. `PRAGMA foreign_keys = OFF`;
@@ -459,11 +462,19 @@ redesign or restate it. It records only what the engine change needs from it:
 The sibling projects ruled that every env var carries its app's prefix (kerti/uruni#1005, Uruni
 ADR-058): the shared backup and mail settings arrive as `BALANCES_SCHEDULE_MINUTE`,
 `BALANCES_SMTP_*` and the like, and a mix of prefixed and bare names in one `.env` is the confusion the
-rule exists to stop. **Ruled:** every variable `config.go` reads is renamed at once, with no
-exceptions: `PORT` becomes `BALANCES_PORT`, `SMTP_HOST` becomes `BALANCES_SMTP_HOST`,
-`EMAIL_ENABLED` becomes `BALANCES_EMAIL_ENABLED`, `DEMO_MODE` becomes `BALANCES_DEMO_MODE`, and so
-on; the names this ADR retires (`DATABASE_URL`, `DB_MAX_CONNS`, `DB_STATEMENT_TIMEOUT`,
-`DEMO_RESET_TOKEN`) are not renamed but go.
+rule exists to stop. **Ruled:** every environment variable Balances defines is renamed at once,
+wherever it is read: the runtime settings in `config.go`, the ones read outside it (`PORT` in the
+healthcheck and the Vite config, `DEPLOY_ENV`), and the dev and test tooling's (`MOCK_OIDC_*`,
+`E2E_*`, `MINT_GOLDEN`, `API_PROXY_TARGET`). `PORT` becomes `BALANCES_PORT`, `SMTP_HOST` becomes
+`BALANCES_SMTP_HOST`, `EMAIL_ENABLED` becomes `BALANCES_EMAIL_ENABLED`, `DEMO_MODE` becomes
+`BALANCES_DEMO_MODE`, `E2E_DATABASE_URL` becomes `BALANCES_E2E_DATABASE_PATH`, and so on; the names
+this ADR retires (`DATABASE_URL`, `DB_MAX_CONNS`, `DB_STATEMENT_TIMEOUT`, `DEMO_RESET_TOKEN`) are not
+renamed but go.
+
+- **What is not ours keeps its name:** variables a platform sets (`CI`, Vite's `DEV`) and `make`
+  variables that are never exported to a process (`E2E_ARGS`). Variables Vite exposes to the bundle
+  become `BALANCES_VITE_*` with `envPrefix: 'BALANCES_VITE_'`, **never `envPrefix: 'BALANCES_'`**,
+  which would put every server secret into the shipped JavaScript.
 
 - **It rides the swap.** One breaking upgrade, in `v0.11.0-alpha.1`: the operator already edits
   `.env` and the compose file for R6 and R7, so the rename costs no second break.
@@ -471,11 +482,14 @@ on; the names this ADR retires (`DATABASE_URL`, `DB_MAX_CONNS`, `DB_STATEMENT_TI
   that finds any pre-rename name set stops with an error naming it, its new name and the upgrade
   section of `SELF-HOSTING.md`. Accepting both for a while was rejected: a silent fallback would let an
   old `.env` keep half-working, and the refusal list is the one place the old names live. `migrate`
-  and the CLI commands refuse the same way.
+  and the CLI commands refuse the same way. The dev and test tooling has no refusal list: an old name
+  there fails the run loudly, and nobody's data is behind it.
 - **Where the names live** changes with them: `.env.example`, `docker-compose.yml`,
-  `docker-compose.dev.yml`, the `Makefile`, `ci.yml` and the end-to-end setup, `fly.toml` and the demo's
-  Fly secrets, `SELF-HOSTING.md`, `dev.md` and `release.md`. A test asserts that every `env:` tag in
-  `config.go` starts with `BALANCES_` and that every refused name maps to a current one.
+  `docker-compose.dev.yml`, the `Makefile`, `ci.yml` and the end-to-end setup, the Vite and Playwright
+  configs, `fly.toml` and the demo's Fly secrets, `SELF-HOSTING.md`, `dev.md` and `release.md`. A test
+  asserts that every `env:` tag in `config.go` starts with `BALANCES_`, except the names listed for
+  removal in a later slice of this ADR (`DEMO_RESET_TOKEN` until slice 9), and that every refused
+  name maps to a current one or is marked retired.
 
 ## What it supersedes
 
@@ -595,9 +609,9 @@ tags; only the swap pair waits. A proposal, not filed work.
    `VALUE_OUT_OF_RANGE` raised from Go instead of `22003`, the narrowed input patterns and frontend
    check, Restore's range refusal before any wipe, the golden-fixture check that forms are unchanged,
    the round-trip and range tests of R1, the [ADR-0011](0011-decimal-precision-for-amounts-quantities-and-fx-rates.md) amendment.
-2. **Clock, ids and health on Postgres:** the clock and the User-zone month start as parameters,
+2. **Clock and ids on Postgres:** the clock and the User-zone month start as parameters,
    Go-supplied ids, the one transaction helper (one reading per unit of work), the `id` tie-break on
-   instant `ORDER BY`s and `needsRegen` counting equality as stale, `/healthz` without SQL, the
+   instant `ORDER BY`s and `needsRegen` counting equality as stale, the
    cascade-undo and `archivedWith` oracle.
 3. **Portable SQL on Postgres:** the rewrites that run on both engines with Postgres as the oracle
    (`DISTINCT ON`, `LATERAL`, `GREATEST`), `household_id` added to the 20 `ANY` queries, the name
@@ -608,9 +622,10 @@ tags; only the swap pair waits. A proposal, not filed work.
    passes, the foreign-key enumeration and reflection tests, the [ADR-0036](0036-comprehensive-household-backup-and-restore.md) pointer.
 6. **The swap:** the hand-written SQLite baseline and the widened parity test (R8), sqlc `sqlite`, the
    remaining R5 rewrites, `modernc`, pragmas, `BEGIN IMMEDIATE` and the guard on in production,
-   the `BALANCES_` rename and its refusal list with `DATABASE_URL` and `POSTGRES_*` (R10), the test harness, `/healthz`'s file
-   identity, the CLI commands.
-7. **Dev loop and CI, merged with slice 6 as a pair** (neither goes green alone): `Makefile` and
+   the `BALANCES_` rename and its refusal list with `DATABASE_URL` and `POSTGRES_*` (R10), the test
+   harness, `/healthz` without SQL and its file identity (R4), the CLI commands.
+7. **Dev loop and CI, merged with slice 6 as a pair** (neither goes green alone; ruled: two issues,
+   **one PR**, no integration branch): `Makefile` and
    `dev.md` (`make up` keeps only Mailpit), the end-to-end seed's path guard in place of the
    `balances_e2e` name, the upgrade-contract guard, `ci.yml`, the Dependabot group, **port-grid role 9
    freed (`docker-compose.dev.yml`'s `POSTGRES_PORT`) and Uruni ADR-052's amendment edited**,
@@ -644,5 +659,8 @@ The questions this revision raised, as the maintainer ruled them; each is writte
   Backup before every breaking change.
 - **Q4. Slices 1 to 5 (Rollout):** merge as ready, possibly inside M10's alphas; only the swap pair
   waits for `v0.10.0`.
-- **Env-var prefix (R10):** every variable renamed to `BALANCES_` in the swap, `EMAIL_ENABLED`
-  included; old names refused at boot.
+- **Env-var prefix (R10):** every variable Balances defines renamed to `BALANCES_` in the swap,
+  `EMAIL_ENABLED` and the dev and test tooling's included; old runtime names refused at boot.
+- **`/healthz` timing (R4):** the no-SQL probe lands with the swap, not in slice 2.
+- **The swap pair (Rollout):** slices 6 and 7 are two issues and one PR.
+- **`Instant` precision (R3):** truncation to the millisecond starts with the swap, not in slice 4.
