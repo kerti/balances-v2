@@ -179,8 +179,9 @@ stores and sqlc is told the Go type per column (`sqlc.yaml` overrides).
 **Instants are milliseconds** (ruled; Afloat's ADR-0006 P2 uses this exact text form; Uruni ADR-024
 stores unix seconds as `INTEGER`, so only Afloat matches), not Postgres' microseconds. `Instant`
 **truncates** to the millisecond on write, and a v6 Backup's microseconds truncate the same way on
-Restore. Equal instants stay equal under truncation, so a
-restored displaced-Snapshot pair still satisfies `archivedWith` (R2); the only case that collapses is
+Restore. **Truncation starts with the swap** (ruled): on Postgres, slice 4's `Instant` normalises the
+form but keeps the full precision, so the M10 alphas' Backups lose nothing. Equal instants stay equal
+under truncation, so a restored displaced-Snapshot pair still satisfies `archivedWith` (R2); the only case that collapses is
 two separate soft-deletes less than a millisecond apart, which no person produces. `Date` and
 `Instant` exist because `database/sql` cannot scan text into `time.Time` and `STRICT` forbids the
 declared types that make a driver do it. Their parsers accept any RFC 3339 offset and precision (an old
@@ -662,3 +663,4 @@ The questions this revision raised, as the maintainer ruled them; each is writte
   `EMAIL_ENABLED` and the dev and test tooling's included; old runtime names refused at boot.
 - **`/healthz` timing (R4):** the no-SQL probe lands with the swap, not in slice 2.
 - **The swap pair (Rollout):** slices 6 and 7 are two issues and one PR.
+- **`Instant` precision (R3):** truncation to the millisecond starts with the swap, not in slice 4.
