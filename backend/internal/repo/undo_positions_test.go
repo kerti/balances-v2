@@ -271,6 +271,26 @@ func TestUndoDeletePosition_RestoresCascadedChildren(t *testing.T) {
 			}
 		})
 
+		// Another household's undo is refused and restores no child: the cascade
+		// query's own household guard plus the rollback on the parent miss.
+		t.Run(g.name+" foreign household", func(t *testing.T) {
+			id, del := g.build(p.alice, t, p.pool, "Foreign "+g.name)
+			if err := del(p.alice); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+			if err := undoFor[g.name](p.bob, id); !errors.Is(err, repo.ErrNotFound) {
+				t.Fatalf("bob undo: want ErrNotFound, got %v", err)
+			}
+			if !p.archived(t, g.parent, id) {
+				t.Error("a refused undo restored the parent")
+			}
+			for _, c := range g.children {
+				if got := countLiveChildren(t, p.pool, c.table, c.fkCol, id); got != 0 {
+					t.Errorf("%s: %d live rows after a refused undo, want 0", c.table, got)
+				}
+			}
+		})
+
 		for i, early := range g.children {
 			t.Run(g.name+" earlier-archived "+early.table, func(t *testing.T) {
 				id, del := g.build(p.alice, t, p.pool, "Early "+g.name+early.table)
