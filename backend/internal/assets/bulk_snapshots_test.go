@@ -11,6 +11,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -28,7 +29,7 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, assetID uuid.UUID) int {
 	t.Helper()
 	var n int
 	err := h.pool.QueryRowContext(context.Background(),
-		`SELECT count(*) FROM asset_snapshots WHERE asset_id = $1 AND deleted_at IS NULL`,
+		`SELECT count(*) FROM asset_snapshots WHERE asset_id = ?1 AND deleted_at IS NULL`,
 		assetID).Scan(&n)
 	if err != nil {
 		t.Fatalf("raw snapshot count: %v", err)
@@ -40,15 +41,15 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, assetID uuid.UUID) int {
 // asset in a given month (raw, bypassing the handler getters).
 func (h *handlerHarness) rawSnapshotAmount(t *testing.T, assetID uuid.UUID, yearMonth string) decimal.Decimal {
 	t.Helper()
-	var amt decimal.Decimal
+	var amt scaled.Num4
 	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount FROM asset_snapshots
-		 WHERE asset_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
+		 WHERE asset_id = ?1 AND year_month = ?2 AND deleted_at IS NULL`,
 		assetID, yearMonth+"-01").Scan(&amt)
 	if err != nil {
 		t.Fatalf("raw snapshot amount: %v", err)
 	}
-	return amt
+	return amt.Decimal
 }
 
 func (h *handlerHarness) bulkSave(t *testing.T, yearMonth string, rows []map[string]any) *httptest.ResponseRecorder {
@@ -110,7 +111,7 @@ func TestAssetSnapshotHandlers_Bulk(t *testing.T) {
 		}
 		var archived int
 		if err := h.pool.QueryRowContext(context.Background(),
-			`SELECT count(*) FROM asset_snapshots WHERE asset_id = $1 AND deleted_at IS NOT NULL`,
+			`SELECT count(*) FROM asset_snapshots WHERE asset_id = ?1 AND deleted_at IS NOT NULL`,
 			acct.Asset.ID).Scan(&archived); err != nil || archived != 1 {
 			t.Errorf("archived rows = %d (err %v), want 1", archived, err)
 		}

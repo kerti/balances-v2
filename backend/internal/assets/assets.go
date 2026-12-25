@@ -19,6 +19,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/httpmove"
 	"github.com/kerti/balances-v2/backend/internal/httpundo"
@@ -240,9 +241,9 @@ func assetSnapshotsToExport(snaps []db.AssetSnapshot) []snapshotimport.ExportSna
 	out := make([]snapshotimport.ExportSnapshot, len(snaps))
 	for i, s := range snaps {
 		out[i] = snapshotimport.ExportSnapshot{
-			YearMonth:   s.YearMonth,
-			AsOfDate:    s.AsOfDate,
-			Amount:      s.Amount,
+			YearMonth:   s.YearMonth.Time,
+			AsOfDate:    dbtime.TimePtr(s.AsOfDate),
+			Amount:      s.Amount.Decimal,
 			Currency:    s.Currency,
 			Description: s.Description,
 		}

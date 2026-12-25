@@ -4,13 +4,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-// API_PROXY_TARGET lets the E2E run point the dev server at a backend on a
+// BALANCES_API_PROXY_TARGET lets the E2E run point the dev server at a backend on a
 // non-default port (the balances_e2e instance) without disturbing the
-// developer's dev backend. Otherwise it follows PORT (exported from .env by the
+// developer's dev backend. Otherwise it follows BALANCES_PORT (exported from .env by the
 // Makefile), the dev backend's port, defaulting to 16711 (port grid: Uruni ADR-052).
 // See ADR-0024.
 const apiProxyTarget =
-  process.env.API_PROXY_TARGET ?? `http://localhost:${process.env.PORT ?? "16711"}`;
+  process.env.BALANCES_API_PROXY_TARGET ??
+  `http://localhost:${process.env.BALANCES_PORT ?? "16711"}`;
 
 // The installable PWA (ADR-0055). Two rules shape everything here: the service
 // worker precaches the built shell and nothing else — no runtimeCaching, so no
@@ -59,6 +60,10 @@ const pwa = VitePWA({
 
 // https://vite.dev/config/
 export default defineConfig({
+  // The only variables Vite copies into the shipped bundle. Never "BALANCES_":
+  // every server setting (SMTP password, OIDC secret) carries that prefix and would
+  // be readable by anyone who opens the JavaScript (ADR-0060 R10).
+  envPrefix: "BALANCES_VITE_",
   plugins: [react(), tailwindcss(), pwa],
   resolve: {
     alias: {
@@ -70,7 +75,7 @@ export default defineConfig({
     port: 16710,
     strictPort: true,
     host: true,
-    allowedHosts: process.env.VITE_DEV_ALLOWED_HOSTS?.split(",") ?? [],
+    allowedHosts: process.env.BALANCES_VITE_DEV_ALLOWED_HOSTS?.split(",") ?? [],
     proxy: {
       // Object form, not the string shorthand: the shorthand implies
       // changeOrigin: true, which rewrites Host and breaks the backend's

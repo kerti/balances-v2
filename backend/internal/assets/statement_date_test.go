@@ -7,21 +7,23 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // rawAsOfDate reads the stored statement date of the live snapshot for a month
 // straight from the table. A nil result is a SQL NULL, not a zero time.
 func (h *handlerHarness) rawAsOfDate(t *testing.T, assetID uuid.UUID, yearMonth string) *time.Time {
 	t.Helper()
-	var d *time.Time
+	var d *dbtime.Date
 	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT as_of_date FROM asset_snapshots
-		 WHERE asset_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
+		 WHERE asset_id = ?1 AND year_month = ?2 AND deleted_at IS NULL`,
 		assetID, yearMonth+"-01").Scan(&d)
 	if err != nil {
 		t.Fatalf("raw as_of_date: %v", err)
 	}
-	return d
+	return dbtime.TimePtr(d)
 }
 
 // covers: INV-SNAPSHOTS-13

@@ -26,3 +26,17 @@
 # Per-machine Claude Code settings (hooks/permissions); shared assets live in
 # .claude/skills/ and are committed normally
 .claude/settings.local.json
+
+# SQLite database files (ADR-0060): the dev database at the repo root, and the
+# e2e / preview / upgrade-contract ones under their own dot-directories
+/balances.db*
+# A database file anywhere else (e.g. backend/balances.db, the default path when the
+# backend runs from backend/) must never be committed: it holds a household's data.
+*.db
+*.db-wal
+*.db-shm
+/.e2e/
+/.preview/
+/.upgrade/
+*.db-wal
+*.db-shm

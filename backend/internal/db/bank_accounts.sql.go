@@ -7,16 +7,16 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const createBankAccountDetails = `-- name: CreateBankAccountDetails :one
 INSERT INTO bank_account_details (
     asset_id, bank_name, account_number, account_type
 ) VALUES (
-    $1, $2, $3, $4
+    ?1, ?2, ?3, ?4
 )
 RETURNING asset_id, bank_name, account_number, account_type
 `
@@ -48,7 +48,7 @@ func (q *Queries) CreateBankAccountDetails(ctx context.Context, arg CreateBankAc
 const getBankAccountDetailsByAssetID = `-- name: GetBankAccountDetailsByAssetID :one
 SELECT asset_id, bank_name, account_number, account_type
 FROM bank_account_details
-WHERE asset_id = $1
+WHERE asset_id = ?1
 `
 
 func (q *Queries) GetBankAccountDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (BankAccountDetail, error) {
@@ -67,8 +67,8 @@ const listBankAccountDetailsByAssetIDs = `-- name: ListBankAccountDetailsByAsset
 SELECT d.asset_id, d.bank_name, d.account_number, d.account_type
 FROM bank_account_details d
 JOIN assets p ON p.id = d.asset_id
-WHERE p.household_id = $1::uuid
-  AND d.asset_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.asset_id IN (/*SLICE:asset_ids*/?)
 `
 
 type ListBankAccountDetailsByAssetIDsParams struct {
@@ -76,10 +76,21 @@ type ListBankAccountDetailsByAssetIDsParams struct {
 	AssetIds    []uuid.UUID `json:"asset_ids"`
 }
 
-// Batch fetch — used to populate details for a list of assets in one query
+// Batch fetch - used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing bank accounts for a household).
 func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, arg ListBankAccountDetailsByAssetIDsParams) ([]BankAccountDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listBankAccountDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
+	query := listBankAccountDetailsByAssetIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,10 +119,10 @@ func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, arg List
 
 const updateBankAccountDetails = `-- name: UpdateBankAccountDetails :one
 UPDATE bank_account_details
-SET bank_name      = $2,
-    account_number = $3,
-    account_type   = $4
-WHERE asset_id = $1
+SET bank_name      = ?2,
+    account_number = ?3,
+    account_type   = ?4
+WHERE asset_id = ?1
 RETURNING asset_id, bank_name, account_number, account_type
 `
 

@@ -274,7 +274,7 @@ func resolveType(expr ast.Expr) (resolvedType, error) {
 			return resolvedType{}, fmt.Errorf("unmapped selector expression %v", t)
 		}
 		switch fmt.Sprintf("%s.%s", pkgIdent.Name, t.Sel.Name) {
-		case "uuid.UUID", "decimal.Decimal", "time.Time", "dbtime.Instant":
+		case "uuid.UUID", "decimal.Decimal", "time.Time", "dbtime.Instant", "dbtime.Date", "scaled.Num4", "scaled.Num8":
 			return resolvedType{base: "string"}, nil
 		default:
 			return resolvedType{}, fmt.Errorf("unmapped type %q — add it to resolveType or exclude the field", pkgIdent.Name+"."+t.Sel.Name)

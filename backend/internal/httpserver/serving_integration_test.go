@@ -52,7 +52,7 @@ func TestServing_SingleOriginPath(t *testing.T) {
 
 	tdb := testutil.NewTestDB(t)
 	s := httpserver.New(
-		tdb.Pool, &config.Config{WebDir: dir},
+		tdb.Pool, &config.Config{WebDir: dir, DatabasePath: tdb.Path},
 		httpserver.Handlers{Auth: localOnlyAuth(t, tdb.Pool)},
 	)
 	h := s.Handler()

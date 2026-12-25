@@ -2,20 +2,15 @@
 //
 // Callers ask what kind of constraint a statement broke (Classify) and never
 // match a SQLSTATE, a constraint's name or the error's text themselves
-// (ADR-0060 R5). On Postgres the kind comes from pgx's error; the SQLite swap
-// replaces that one function with the driver's extended result codes (2067,
-// 1555, 275, 787) and nothing above it changes. SQLite carries no constraint
-// name, so no caller may depend on one: a rule that needs to tell which unique
+// (ADR-0060 R5). The kind comes from the driver's extended result code (2067
+// unique, 1555 primary key, 275 check, 787 foreign key); SQLite makes the
+// unique/primary-key split itself, so no constraint name is read. SQLite carries
+// no constraint name, so no caller may depend on one: a rule that needs to tell which unique
 // index fired is checked in Go before the write, and a violation nobody
 // expected stays a server error (the constraint is the backstop, not the check).
 package dberr
 
-import (
-	"errors"
-	"strings"
-
-	"github.com/jackc/pgx/v5/pgconn"
-)
+import "errors"
 
 // Kind is the class of constraint a statement violated.
 type Kind int
@@ -51,26 +46,33 @@ func (k Kind) String() string {
 	}
 }
 
+// SQLite's extended result codes for the four constraint kinds.
+const (
+	codeCheck      = 275  // SQLITE_CONSTRAINT_CHECK
+	codeForeignKey = 787  // SQLITE_CONSTRAINT_FOREIGNKEY
+	codePrimaryKey = 1555 // SQLITE_CONSTRAINT_PRIMARYKEY
+	codeUnique     = 2067 // SQLITE_CONSTRAINT_UNIQUE
+)
+
+// coder is what the modernc.org/sqlite driver's *sqlite.Error offers: the
+// extended result code, without this package importing the driver.
+type coder interface{ Code() int }
+
 // Classify reports which constraint kind err violated, looking through any
 // wrapping. A nil or unrecognised error is KindOther.
 func Classify(err error) Kind {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
+	var c coder
+	if !errors.As(err, &c) {
 		return KindOther
 	}
-	switch pgErr.Code {
-	case "23505":
-		// Postgres raises one SQLSTATE for a unique index and a primary key; its
-		// own naming (`<table>_pkey`) is the only thing that tells them apart,
-		// and it is read here, inside the Postgres half of the classifier, so
-		// that SQLite's separate code (1555) makes the same split at the swap.
-		if strings.HasSuffix(pgErr.ConstraintName, "_pkey") {
-			return KindPrimaryKey
-		}
+	switch c.Code() {
+	case codeUnique:
 		return KindUnique
-	case "23514":
+	case codePrimaryKey:
+		return KindPrimaryKey
+	case codeCheck:
 		return KindCheck
-	case "23503":
+	case codeForeignKey:
 		return KindForeignKey
 	default:
 		return KindOther

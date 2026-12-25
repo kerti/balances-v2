@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -114,13 +115,13 @@ func (h *Handlers) handleEraseHousehold(w http.ResponseWriter, r *http.Request) 
 // transaction, reusing wipeHousehold — the same primitive Restore uses to
 // clear a Household before loading — with nothing loaded after it (ADR-0040).
 func EraseHousehold(ctx context.Context, pool *sql.DB, hid uuid.UUID) error {
-	tx, err := pool.BeginTx(ctx, nil)
+	ctx, tx, err := dbtx.Begin(ctx, pool, nil)
 	if err != nil {
 		return fmt.Errorf("erase: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := wipeHousehold(ctx, tx, hid); err != nil {
+	if err := wipeHousehold(ctx, tx.Tx, hid); err != nil {
 		return err
 	}
 	return tx.Commit()

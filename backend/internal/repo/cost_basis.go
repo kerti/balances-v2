@@ -5,6 +5,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // costBasisFromLedger replays an investment's transaction ledger to the
@@ -39,8 +40,8 @@ func applyLedgerTxn(cost, qty *decimal.Decimal, tx db.InvestmentTransaction) {
 	switch tx.TransactionType {
 	case "buy":
 		if tx.Amount != nil && tx.Quantity != nil {
-			*cost = cost.Add(*tx.Amount)
-			*qty = qty.Add(*tx.Quantity)
+			*cost = cost.Add(tx.Amount.Decimal)
+			*qty = qty.Add(tx.Quantity.Decimal)
 		}
 	case "sell":
 		if tx.Quantity == nil || !qty.IsPositive() {
@@ -48,14 +49,14 @@ func applyLedgerTxn(cost, qty *decimal.Decimal, tx db.InvestmentTransaction) {
 		}
 		sellQty := *tx.Quantity
 		if sellQty.GreaterThan(*qty) {
-			sellQty = *qty
+			sellQty = scaled.N8(*qty)
 		}
 		// reduce cost proportionally: cost*sellQty/qty
-		*cost = cost.Sub(cost.Mul(sellQty).Div(*qty))
-		*qty = qty.Sub(sellQty)
+		*cost = cost.Sub(cost.Mul(sellQty.Decimal).Div(*qty))
+		*qty = qty.Sub(sellQty.Decimal)
 	case "fee":
 		if tx.Amount != nil {
-			*cost = cost.Add(*tx.Amount)
+			*cost = cost.Add(tx.Amount.Decimal)
 		}
 	}
 }
@@ -80,9 +81,9 @@ func outstandingFaceFromLedger(txns []db.InvestmentTransaction) decimal.Decimal 
 		}
 		switch tx.TransactionType {
 		case "buy":
-			qty = qty.Add(*tx.Quantity)
+			qty = qty.Add(tx.Quantity.Decimal)
 		case "sell":
-			qty = qty.Sub(*tx.Quantity)
+			qty = qty.Sub(tx.Quantity.Decimal)
 		}
 	}
 	return qty.Mul(bondFaceUnit)

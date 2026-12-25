@@ -7,11 +7,10 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createInflationRate = `-- name: CreateInflationRate :one
@@ -19,23 +18,23 @@ const createInflationRate = `-- name: CreateInflationRate :one
 INSERT INTO inflation_rates (
     id, household_id, year_month, rate, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $5, $1, $2, $3, $4, $4, $6, $6
+    ?5, ?1, ?2, ?3, ?4, ?4, ?6, ?6
 )
 RETURNING id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateInflationRateParams struct {
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Rate        scaled.Num4    `json:"rate"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // Manual monthly inflation rates (ADR-0048). Household-scoped; `rate` is an
-// annualized (YoY) percentage for that month (may be negative — deflation).
-// year_month is the identity (one rate per month) — to change it, delete and
+// annualized (YoY) percentage for that month (may be negative - deflation).
+// year_month is the identity (one rate per month) - to change it, delete and
 // recreate; UpdateInflationRate edits only the rate. Feeds Fund Resilience.
 func (q *Queries) CreateInflationRate(ctx context.Context, arg CreateInflationRateParams) (InflationRate, error) {
 	row := q.db.QueryRowContext(ctx, createInflationRate,
@@ -64,7 +63,7 @@ func (q *Queries) CreateInflationRate(ctx context.Context, arg CreateInflationRa
 const getInflationRateByID = `-- name: GetInflationRateByID :one
 SELECT id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 FROM inflation_rates
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type GetInflationRateByIDParams struct {
@@ -92,7 +91,7 @@ func (q *Queries) GetInflationRateByID(ctx context.Context, arg GetInflationRate
 const listInflationRatesByHousehold = `-- name: ListInflationRatesByHousehold :many
 SELECT id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 FROM inflation_rates
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 ORDER BY year_month DESC
 `
 
@@ -131,8 +130,8 @@ func (q *Queries) ListInflationRatesByHousehold(ctx context.Context, householdID
 
 const listInflationRatesForExport = `-- name: ListInflationRatesForExport :many
 SELECT id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at FROM inflation_rates
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY year_month, id
 `
 
@@ -177,9 +176,9 @@ func (q *Queries) ListInflationRatesForExport(ctx context.Context, arg ListInfla
 const restoreInflationRate = `-- name: RestoreInflationRate :execrows
 UPDATE inflation_rates
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NOT NULL
 `
 
 type RestoreInflationRateParams struct {
@@ -189,7 +188,7 @@ type RestoreInflationRateParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// RestoreInflationRate undoes a delete (ADR-0058 §2). A unique_violation on the
+// RestoreInflationRate undoes a delete (ADR-0058 section 2). A unique_violation on the
 // live (household, year_month) index means the rate was re-entered meanwhile.
 func (q *Queries) RestoreInflationRate(ctx context.Context, arg RestoreInflationRateParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreInflationRate,
@@ -206,10 +205,10 @@ func (q *Queries) RestoreInflationRate(ctx context.Context, arg RestoreInflation
 
 const softDeleteInflationRate = `-- name: SoftDeleteInflationRate :execrows
 UPDATE inflation_rates
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type SoftDeleteInflationRateParams struct {
@@ -234,19 +233,19 @@ func (q *Queries) SoftDeleteInflationRate(ctx context.Context, arg SoftDeleteInf
 
 const updateInflationRate = `-- name: UpdateInflationRate :one
 UPDATE inflation_rates
-SET rate       = $3,
-    updated_by = $4,
-    updated_at = $5
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET rate       = ?3,
+    updated_by = ?4,
+    updated_at = ?5
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, year_month, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateInflationRateParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Rate        decimal.Decimal `json:"rate"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	Now         dbtime.Instant  `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Rate        scaled.Num4    `json:"rate"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateInflationRate(ctx context.Context, arg UpdateInflationRateParams) (InflationRate, error) {

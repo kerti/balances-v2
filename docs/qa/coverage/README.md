@@ -4,7 +4,7 @@
 <!-- Rows come from docs/qa/invariants/; counts are computed from
      `// covers:` annotations in the test suite. -->
 
-**284 / 284** invariants are verified in the per-PR gate (0 covered only nightly, 0 uncovered). The per-PR number is what `make qa-matrix -strict` enforces.
+**292 / 292** invariants are verified in the per-PR gate (0 covered only nightly, 0 uncovered). The per-PR number is what `make qa-matrix -strict` enforces.
 
 | Zone | Per-PR | Coverage |
 |----|----|----|
@@ -22,10 +22,10 @@
 | SOFT-DELETE | 14 / 14 | [SOFT-DELETE](12-soft-delete.md) |
 | STALENESS | 4 / 4 | [STALENESS](13-staleness.md) |
 | ATTRIBUTION | 4 / 4 | [ATTRIBUTION](14-attribution.md) |
-| INTEGRITY | 7 / 7 | [INTEGRITY](15-integrity.md) |
+| INTEGRITY | 13 / 13 | [INTEGRITY](15-integrity.md) |
 | PRESENTATION | 40 / 40 | [PRESENTATION](16-presentation.md) |
 | JOURNEYS | 6 / 6 | [JOURNEYS](17-journeys.md) |
 | NOTIFICATIONS | 13 / 13 | [NOTIFICATIONS](18-notifications.md) |
 | CONTRACT | 8 / 8 | [CONTRACT](19-contract.md) |
 | BACKUP | 20 / 20 | [BACKUP](20-backup.md) |
-| SERVING | 8 / 8 | [SERVING](21-serving.md) |
+| SERVING | 10 / 10 | [SERVING](21-serving.md) |

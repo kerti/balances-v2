@@ -7,25 +7,21 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const cascadeRestoreInvestmentSnapshots = `-- name: CascadeRestoreInvestmentSnapshots :execrows
-UPDATE investment_snapshots s
+UPDATE investment_snapshots
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-FROM investments p
-WHERE s.investment_id = $1
-  AND s.investment_id = p.id
-  AND p.household_id = $2
-  AND p.deleted_at IS NOT NULL
-  AND s.deleted_at = p.deleted_at
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_snapshots.investment_id = ?1
+  AND EXISTS (SELECT 1 FROM investments p
+              WHERE p.id = investment_snapshots.investment_id AND p.household_id = ?2 AND p.deleted_at IS NOT NULL AND p.deleted_at = investment_snapshots.deleted_at)
 `
 
 type CascadeRestoreInvestmentSnapshotsParams struct {
@@ -55,16 +51,15 @@ func (q *Queries) CascadeRestoreInvestmentSnapshots(ctx context.Context, arg Cas
 }
 
 const cascadeSoftDeleteInvestmentSnapshots = `-- name: CascadeSoftDeleteInvestmentSnapshots :execrows
-UPDATE investment_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE s.investment_id = $1
-  AND s.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE investment_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_snapshots.investment_id = ?1
+  AND investment_snapshots.deleted_at IS NULL
+  AND investment_snapshots.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
 `
 
 type CascadeSoftDeleteInvestmentSnapshotsParams struct {
@@ -75,7 +70,7 @@ type CascadeSoftDeleteInvestmentSnapshotsParams struct {
 }
 
 // CascadeSoftDeleteInvestmentSnapshots tombstones every live snapshot of one
-// investment — see CascadeSoftDeleteAssetSnapshots for the ordering contract
+// investment - see CascadeSoftDeleteAssetSnapshots for the ordering contract
 // and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 // Investment is the one group with a second child table; the cascade is only
 // complete alongside CascadeSoftDeleteInvestmentTransactions.
@@ -94,37 +89,36 @@ func (q *Queries) CascadeSoftDeleteInvestmentSnapshots(ctx context.Context, arg 
 
 const createInvestmentSnapshot = `-- name: CreateInvestmentSnapshot :one
 
-WITH owned_investment AS (
-    SELECT i.id AS iid
-    FROM investments i
-    WHERE i.id = $1 AND i.household_id = $14::uuid AND i.deleted_at IS NULL
-)
 INSERT INTO investment_snapshots (
     id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
     created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT $11, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $12, $13, $13
-FROM owned_investment
+SELECT ?11, owned_investment.iid, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?12, ?13, ?13
+FROM (
+    SELECT i.id AS iid
+    FROM investments i
+    WHERE i.id = ?1 AND i.household_id = ?14 AND i.deleted_at IS NULL
+) AS owned_investment
 RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	YearMonth       time.Time        `json:"year_month"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	CreatedBy       *uuid.UUID       `json:"created_by"`
-	NewID           uuid.UUID        `json:"new_id"`
-	Supersedes      *uuid.UUID       `json:"supersedes"`
-	Now             dbtime.Instant   `json:"now"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
+	ID              uuid.UUID      `json:"id"`
+	YearMonth       dbtime.Date    `json:"year_month"`
+	Amount          scaled.Num4    `json:"amount"`
+	Currency        string         `json:"currency"`
+	Quantity        *scaled.Num8   `json:"quantity"`
+	PricePerUnit    *scaled.Num4   `json:"price_per_unit"`
+	AccruedInterest *scaled.Num4   `json:"accrued_interest"`
+	AsOfDate        *dbtime.Date   `json:"as_of_date"`
+	Description     *string        `json:"description"`
+	CreatedBy       *uuid.UUID     `json:"created_by"`
+	NewID           uuid.UUID      `json:"new_id"`
+	Supersedes      *uuid.UUID     `json:"supersedes"`
+	Now             dbtime.Instant `json:"now"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
 }
 
 // All snapshot queries verify the parent investment belongs to the requesting
@@ -177,8 +171,8 @@ const getInvestmentSnapshotAnyState = `-- name: GetInvestmentSnapshotAnyState :o
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM investment_snapshots s
 JOIN investments p ON p.id = s.investment_id
-WHERE s.id = $1
-  AND p.household_id = $2
+WHERE s.id = ?1
+  AND p.household_id = ?2
 `
 
 type GetInvestmentSnapshotAnyStateParams struct {
@@ -218,20 +212,20 @@ const getInvestmentSnapshotAtMonth = `-- name: GetInvestmentSnapshotAtMonth :one
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE s.investment_id = $1
-  AND s.year_month = $2::date
-  AND i.household_id = $3::uuid
+WHERE s.investment_id = ?1
+  AND s.year_month = ?2
+  AND i.household_id = ?3
   AND i.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
 
 type GetInvestmentSnapshotAtMonthParams struct {
-	InvestmentID uuid.UUID `json:"investment_id"`
-	YearMonth    time.Time `json:"year_month"`
-	HouseholdID  uuid.UUID `json:"household_id"`
+	InvestmentID uuid.UUID   `json:"investment_id"`
+	YearMonth    dbtime.Date `json:"year_month"`
+	HouseholdID  uuid.UUID   `json:"household_id"`
 }
 
-// Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
+// Close-snapshot displacement (ADR-0052 section 2) - see asset_snapshots.sql for the
 // mechanism and the reasoning behind each guard. Investment is retrofitted onto
 // it: #25 wrote its close via UpsertInvestmentSnapshot, which overwrote the
 // user's termination-month row in place.
@@ -263,8 +257,8 @@ const getInvestmentSnapshotByID = `-- name: GetInvestmentSnapshotByID :one
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE s.id = $1
-  AND i.household_id = $2
+WHERE s.id = ?1
+  AND i.household_id = ?2
   AND i.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
@@ -304,47 +298,47 @@ SELECT i.id
 FROM investments i
 LEFT JOIN time_deposit_details td ON td.investment_id = i.id
 LEFT JOIN bond_details bd ON bd.investment_id = i.id
-WHERE i.household_id = $1::uuid
+WHERE i.household_id = ?1
   AND i.deleted_at IS NULL
   AND i.subtype IN ('bond', 'time_deposit')
-  AND (i.terminated_at IS NULL OR i.terminated_at >= $2::date)
+  AND (i.terminated_at IS NULL OR i.terminated_at >= ?2)
   AND (
     i.subtype <> 'time_deposit'
-    OR (date_trunc('month', td.placement_date)::date <= $2::date
-        AND date_trunc('month', td.maturity_date)::date >= $2::date)
+    OR (date(td.placement_date, 'start of month') <= ?2
+        AND date(td.maturity_date, 'start of month') >= ?2)
   )
   AND (
     i.subtype <> 'bond'
-    OR (date_trunc('month', bd.maturity_date)::date >= $2::date
+    OR (date(bd.maturity_date, 'start of month') >= ?2
         AND COALESCE(
-          (SELECT date_trunc('month', min(t.transaction_date))::date
+          (SELECT date(min(t.transaction_date), 'start of month')
              FROM investment_transactions t
             WHERE t.investment_id = i.id
               AND t.transaction_type = 'buy'
               AND t.deleted_at IS NULL),
-          $2::date) <= $2::date)
+          ?2) <= ?2)
   )
 `
 
 type ListEligibleAccruedInvestmentIDsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 // ----- bulk monthly-entry, accrued shape (ADR-0046, #424) --------------------
 //
 // Bond/TimeDeposit only: the two subtypes whose snapshots take the
 // accrued_interest branch of investment_snapshot_shape (accrued_interest set,
-// quantity/price null). Stock/MutualFund/Gold (the qty×price branch) are the
+// quantity/price null). Stock/MutualFund/Gold (the qtyxprice branch) are the
 // separate #423 slice above. A row carries the total value (amount) and the
-// accrued-interest component — the same two figures the per-position accrued
-// dialog takes — so, unlike qty×price, `amount` is entered directly (a bond's
+// accrued-interest component - the same two figures the per-position accrued
+// dialog takes - so, unlike qtyxprice, `amount` is entered directly (a bond's
 // total value already *is* its snapshot amount), not derived. Eligibility
-// mirrors the qty×price/asset rule (owned, not deleted, active or terminated in
+// mirrors the qtyxprice/asset rule (owned, not deleted, active or terminated in
 // the target month or later); created_at is deliberately not gated (a record
 // timestamp, not economic existence). A time deposit's snapshots are further
-// confined to its term window (placement month..maturity month, issue #62) — the
-// same repo-layer bound the per-position form applies — so an out-of-term month
+// confined to its term window (placement month..maturity month, issue #62) - the
+// same repo-layer bound the per-position form applies - so an out-of-term month
 // excludes it from the list and rejects a hand-crafted write row. A bond's are
 // confined to its window too (#574): the earliest live Buy's month..maturity
 // month, with no lower bound while it has no Buy. The
@@ -376,59 +370,62 @@ func (q *Queries) ListEligibleAccruedInvestmentIDsForMonth(ctx context.Context, 
 
 const listEligibleAccruedInvestmentsForMonth = `-- name: ListEligibleAccruedInvestmentsForMonth :many
 SELECT i.id, i.display_name, i.native_currency, i.subtype, i.ownership_type,
-       i.sole_owner_user_id, bd.coupon_disposition, td.principal
+       i.sole_owner_user_id, bd.coupon_disposition, NULLIF(td.principal, NULL) AS principal
 FROM investments i
 LEFT JOIN bond_details bd ON bd.investment_id = i.id
 LEFT JOIN time_deposit_details td ON td.investment_id = i.id
-WHERE i.household_id = $1::uuid
+WHERE i.household_id = ?1
   AND i.deleted_at IS NULL
   AND i.subtype IN ('bond', 'time_deposit')
-  AND (i.terminated_at IS NULL OR i.terminated_at >= $2::date)
+  AND (i.terminated_at IS NULL OR i.terminated_at >= ?2)
   AND (
     i.subtype <> 'time_deposit'
-    OR (date_trunc('month', td.placement_date)::date <= $2::date
-        AND date_trunc('month', td.maturity_date)::date >= $2::date)
+    OR (date(td.placement_date, 'start of month') <= ?2
+        AND date(td.maturity_date, 'start of month') >= ?2)
   )
   AND (
     i.subtype <> 'bond'
-    OR (date_trunc('month', bd.maturity_date)::date >= $2::date
+    OR (date(bd.maturity_date, 'start of month') >= ?2
         AND COALESCE(
-          (SELECT date_trunc('month', min(t.transaction_date))::date
+          (SELECT date(min(t.transaction_date), 'start of month')
              FROM investment_transactions t
             WHERE t.investment_id = i.id
               AND t.transaction_type = 'buy'
               AND t.deleted_at IS NULL),
-          $2::date) <= $2::date)
+          ?2) <= ?2)
   )
-ORDER BY i.subtype, lower(i.display_name) COLLATE "C", i.id
+ORDER BY i.subtype, i.display_name COLLATE NOCASE, i.id
 `
 
 type ListEligibleAccruedInvestmentsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 type ListEligibleAccruedInvestmentsForMonthRow struct {
-	ID                uuid.UUID        `json:"id"`
-	DisplayName       string           `json:"display_name"`
-	NativeCurrency    string           `json:"native_currency"`
-	Subtype           string           `json:"subtype"`
-	OwnershipType     string           `json:"ownership_type"`
-	SoleOwnerUserID   *uuid.UUID       `json:"sole_owner_user_id"`
-	CouponDisposition *string          `json:"coupon_disposition"`
-	Principal         *decimal.Decimal `json:"principal"`
+	ID                uuid.UUID   `json:"id"`
+	DisplayName       string      `json:"display_name"`
+	NativeCurrency    string      `json:"native_currency"`
+	Subtype           string      `json:"subtype"`
+	OwnershipType     string      `json:"ownership_type"`
+	SoleOwnerUserID   *uuid.UUID  `json:"sole_owner_user_id"`
+	CouponDisposition *string     `json:"coupon_disposition"`
+	Principal         interface{} `json:"principal"`
 }
 
 // ListEligibleAccruedInvestmentsForMonth is the ID query plus the display fields
 // the entry list needs (ADR-0046), and each bond's coupon_disposition (via a
 // LEFT JOIN on bond_details) so the entry view can seed the accrued default the
-// per-position form uses (accrues → forced entry, pays_out/time-deposit → 0).
-// A time deposit has no bond_details row, so coupon_disposition is NULL — the
+// per-position form uses (accrues -> forced entry, pays_out/time-deposit -> 0).
+// A time deposit has no bond_details row, so coupon_disposition is NULL - the
 // repo treats NULL as pays_out. A time deposit's principal rides along (NULL for
 // a bond) so the entry row can show "of which interest" live (#844). Time
 // deposits and bonds are also confined to their term
 // window (same predicates as the ID query). Ordered by subtype then name so rows
 // arrive pre-grouped.
+// principal is NULLIF(x, NULL), which is x: a column override in sqlc.yaml ignores a
+// LEFT JOIN's nullability, so the wrapper makes sqlc read it as interface{}
+// (scaled.OptDec4 turns it into a pointer).
 func (q *Queries) ListEligibleAccruedInvestmentsForMonth(ctx context.Context, arg ListEligibleAccruedInvestmentsForMonthParams) ([]ListEligibleAccruedInvestmentsForMonthRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEligibleAccruedInvestmentsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
@@ -465,25 +462,25 @@ const listEligibleQtyPriceInvestmentIDsForMonth = `-- name: ListEligibleQtyPrice
 
 SELECT id
 FROM investments
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
   AND subtype IN ('stock', 'mutual_fund', 'gold')
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
 `
 
 type ListEligibleQtyPriceInvestmentIDsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
-// ----- bulk monthly-entry, qty×price shape (ADR-0046, #423) ------------------
+// ----- bulk monthly-entry, qtyxprice shape (ADR-0046, #423) ------------------
 //
 // Stock/MutualFund/Gold only: the three subtypes whose snapshots take the
 // quantity+price_per_unit branch of investment_snapshot_shape. Bond/TimeDeposit
 // (the accrued branch) are a separate slice (#424) with their own queries.
 // Eligibility mirrors the asset rule: owned, not deleted, and either still
 // active or terminated in the target month or later. created_at is deliberately
-// not gated (a record timestamp, not economic existence — see the asset notes).
+// not gated (a record timestamp, not economic existence - see the asset notes).
 func (q *Queries) ListEligibleQtyPriceInvestmentIDsForMonth(ctx context.Context, arg ListEligibleQtyPriceInvestmentIDsForMonthParams) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, listEligibleQtyPriceInvestmentIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
@@ -510,16 +507,16 @@ func (q *Queries) ListEligibleQtyPriceInvestmentIDsForMonth(ctx context.Context,
 const listEligibleQtyPriceInvestmentsForMonth = `-- name: ListEligibleQtyPriceInvestmentsForMonth :many
 SELECT id, display_name, native_currency, subtype, ownership_type, sole_owner_user_id
 FROM investments
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
   AND subtype IN ('stock', 'mutual_fund', 'gold')
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, lower(display_name) COLLATE "C", id
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
+ORDER BY subtype, display_name COLLATE NOCASE, id
 `
 
 type ListEligibleQtyPriceInvestmentsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 type ListEligibleQtyPriceInvestmentsForMonthRow struct {
@@ -569,8 +566,8 @@ const listInvestmentSnapshotsByInvestmentIDs = `-- name: ListInvestmentSnapshots
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE i.household_id = $1::uuid
-  AND s.investment_id = ANY($2::uuid[])
+WHERE i.household_id = ?1
+  AND s.investment_id IN (/*SLICE:investment_ids*/?)
   AND s.deleted_at IS NULL
 ORDER BY s.investment_id, s.year_month
 `
@@ -585,7 +582,18 @@ type ListInvestmentSnapshotsByInvestmentIDsParams struct {
 // supplied by the caller (mirrors ListLatestInvestmentSnapshotsByInvestmentIDs).
 // Ascending by year_month so the repo can build each series in order.
 func (q *Queries) ListInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listInvestmentSnapshotsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -628,8 +636,8 @@ const listInvestmentSnapshotsForInvestment = `-- name: ListInvestmentSnapshotsFo
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE s.investment_id = $1
-  AND i.household_id = $2
+WHERE s.investment_id = ?1
+  AND i.household_id = ?2
   AND i.deleted_at IS NULL
   AND s.deleted_at IS NULL
 ORDER BY s.year_month DESC
@@ -687,10 +695,10 @@ FROM (
            ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM investment_snapshots s
     JOIN investments i ON i.id = s.investment_id
-    WHERE i.household_id = $1::uuid
+    WHERE i.household_id = ?1
       AND s.deleted_at IS NULL
-      AND s.year_month <= $2::date
-      AND s.investment_id = ANY($3::uuid[])
+      AND s.year_month <= ?2
+      AND s.investment_id IN (/*SLICE:investment_ids*/?)
 ) ranked
 WHERE rn = 1
 ORDER BY investment_id
@@ -698,24 +706,36 @@ ORDER BY investment_id
 
 type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams struct {
 	HouseholdID   uuid.UUID   `json:"household_id"`
-	YearMonth     time.Time   `json:"year_month"`
+	YearMonth     dbtime.Date `json:"year_month"`
 	InvestmentIds []uuid.UUID `json:"investment_ids"`
 }
 
 type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow struct {
-	InvestmentID    uuid.UUID        `json:"investment_id"`
-	Amount          decimal.Decimal  `json:"amount"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	YearMonth       time.Time        `json:"year_month"`
+	InvestmentID    uuid.UUID    `json:"investment_id"`
+	Amount          scaled.Num4  `json:"amount"`
+	AccruedInterest *scaled.Num4 `json:"accrued_interest"`
+	YearMonth       dbtime.Date  `json:"year_month"`
 }
 
 // ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth returns, per investment,
-// the most-recent snapshot at or before the target month — the carry-forward
+// the most-recent snapshot at or before the target month - the carry-forward
 // prefill for the accrued entry list. Carries amount (the total value tab-stop)
 // and accrued_interest (the second tab-stop), month-bounded so a value entered
 // ahead of the target does not leak backwards as the prefill.
 func (q *Queries) ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.InvestmentIds))
+	query := listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	queryParams = append(queryParams, arg.YearMonth)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -748,8 +768,8 @@ FROM (
     SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM investment_snapshots s
     JOIN investments i ON i.id = s.investment_id
-    WHERE i.household_id = $1::uuid
-      AND s.investment_id = ANY($2::uuid[])
+    WHERE i.household_id = ?1
+      AND s.investment_id IN (/*SLICE:investment_ids*/?)
       AND s.deleted_at IS NULL
 ) ranked
 WHERE rn = 1
@@ -765,7 +785,18 @@ type ListLatestInvestmentSnapshotsByInvestmentIDsParams struct {
 // household filter is in SQL even though callers pass ids from a
 // household-scoped list (ADR-0060 R5).
 func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListLatestInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listLatestInvestmentSnapshotsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -811,10 +842,10 @@ FROM (
            ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM investment_snapshots s
     JOIN investments i ON i.id = s.investment_id
-    WHERE i.household_id = $1::uuid
+    WHERE i.household_id = ?1
       AND s.deleted_at IS NULL
-      AND s.year_month <= $2::date
-      AND s.investment_id = ANY($3::uuid[])
+      AND s.year_month <= ?2
+      AND s.investment_id IN (/*SLICE:investment_ids*/?)
 ) ranked
 WHERE rn = 1
 ORDER BY investment_id
@@ -822,24 +853,36 @@ ORDER BY investment_id
 
 type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams struct {
 	HouseholdID   uuid.UUID   `json:"household_id"`
-	YearMonth     time.Time   `json:"year_month"`
+	YearMonth     dbtime.Date `json:"year_month"`
 	InvestmentIds []uuid.UUID `json:"investment_ids"`
 }
 
 type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow struct {
-	InvestmentID uuid.UUID        `json:"investment_id"`
-	Quantity     *decimal.Decimal `json:"quantity"`
-	PricePerUnit *decimal.Decimal `json:"price_per_unit"`
-	YearMonth    time.Time        `json:"year_month"`
+	InvestmentID uuid.UUID    `json:"investment_id"`
+	Quantity     *scaled.Num8 `json:"quantity"`
+	PricePerUnit *scaled.Num4 `json:"price_per_unit"`
+	YearMonth    dbtime.Date  `json:"year_month"`
 }
 
 // ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth returns, per investment,
-// the most-recent snapshot at or before the target month — the carry-forward
+// the most-recent snapshot at or before the target month - the carry-forward
 // prefill for the entry list. Carries quantity + price_per_unit (the two
 // tab-stops), month-bounded so a value entered ahead of the target does not leak
 // backwards as the prefill.
 func (q *Queries) ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.InvestmentIds))
+	query := listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	queryParams = append(queryParams, arg.YearMonth)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -870,8 +913,8 @@ const listTimeDepositPrincipalsByInvestmentIDs = `-- name: ListTimeDepositPrinci
 SELECT td.investment_id, td.principal
 FROM time_deposit_details td
 JOIN investments i ON i.id = td.investment_id
-WHERE i.household_id = $1::uuid
-  AND td.investment_id = ANY($2::uuid[])
+WHERE i.household_id = ?1
+  AND td.investment_id IN (/*SLICE:investment_ids*/?)
   AND i.deleted_at IS NULL
 `
 
@@ -881,8 +924,8 @@ type ListTimeDepositPrincipalsByInvestmentIDsParams struct {
 }
 
 type ListTimeDepositPrincipalsByInvestmentIDsRow struct {
-	InvestmentID uuid.UUID       `json:"investment_id"`
-	Principal    decimal.Decimal `json:"principal"`
+	InvestmentID uuid.UUID   `json:"investment_id"`
+	Principal    scaled.Num4 `json:"principal"`
 }
 
 // ListTimeDepositPrincipalsByInvestmentIDs returns the principal in force for
@@ -891,7 +934,18 @@ type ListTimeDepositPrincipalsByInvestmentIDsRow struct {
 // through the parent so a foreign id yields nothing; a bond has no
 // time_deposit_details row and is simply absent from the result.
 func (q *Queries) ListTimeDepositPrincipalsByInvestmentIDs(ctx context.Context, arg ListTimeDepositPrincipalsByInvestmentIDsParams) ([]ListTimeDepositPrincipalsByInvestmentIDsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTimeDepositPrincipalsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listTimeDepositPrincipalsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -914,16 +968,15 @@ func (q *Queries) ListTimeDepositPrincipalsByInvestmentIDs(ctx context.Context, 
 }
 
 const restoreInvestmentSnapshot = `-- name: RestoreInvestmentSnapshot :execrows
-UPDATE investment_snapshots s
+UPDATE investment_snapshots
 SET deleted_at = NULL,
-    updated_by = $1,
-    updated_at = $2
-FROM investments i
-WHERE s.id = $3
-  AND s.investment_id = i.id
-  AND i.household_id = $4::uuid
-  AND i.deleted_at IS NULL
-  AND s.deleted_at IS NOT NULL
+    updated_by = ?1,
+    updated_at = ?2
+WHERE investment_snapshots.id = ?3
+  AND investment_snapshots.deleted_at IS NOT NULL
+  AND investment_snapshots.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?4 AND i.deleted_at IS NULL)
 `
 
 type RestoreInvestmentSnapshotParams struct {
@@ -947,16 +1000,15 @@ func (q *Queries) RestoreInvestmentSnapshot(ctx context.Context, arg RestoreInve
 }
 
 const softDeleteInvestmentSnapshot = `-- name: SoftDeleteInvestmentSnapshot :execrows
-UPDATE investment_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE s.id = $1
-  AND s.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE investment_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_snapshots.id = ?1
+  AND investment_snapshots.deleted_at IS NULL
+  AND investment_snapshots.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
 `
 
 type SoftDeleteInvestmentSnapshotParams struct {
@@ -980,37 +1032,36 @@ func (q *Queries) SoftDeleteInvestmentSnapshot(ctx context.Context, arg SoftDele
 }
 
 const updateInvestmentSnapshot = `-- name: UpdateInvestmentSnapshot :one
-UPDATE investment_snapshots s
-SET amount           = $3,
-    currency         = $4,
-    quantity         = $5,
-    price_per_unit   = $6,
-    accrued_interest = $7,
-    as_of_date       = $8,
-    description      = $9,
-    updated_by       = $10,
-    updated_at       = $11
-FROM investments i
-WHERE s.id = $1
-  AND s.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND s.deleted_at IS NULL
-RETURNING s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+UPDATE investment_snapshots
+SET amount           = ?3,
+    currency         = ?4,
+    quantity         = ?5,
+    price_per_unit   = ?6,
+    accrued_interest = ?7,
+    as_of_date       = ?8,
+    description      = ?9,
+    updated_by       = ?10,
+    updated_at       = ?11
+WHERE investment_snapshots.id = ?1
+  AND investment_snapshots.deleted_at IS NULL
+  AND investment_snapshots.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
+RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpdateInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	UpdatedBy       *uuid.UUID       `json:"updated_by"`
-	Now             dbtime.Instant   `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Amount          scaled.Num4    `json:"amount"`
+	Currency        string         `json:"currency"`
+	Quantity        *scaled.Num8   `json:"quantity"`
+	PricePerUnit    *scaled.Num4   `json:"price_per_unit"`
+	AccruedInterest *scaled.Num4   `json:"accrued_interest"`
+	AsOfDate        *dbtime.Date   `json:"as_of_date"`
+	Description     *string        `json:"description"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentSnapshot(ctx context.Context, arg UpdateInvestmentSnapshotParams) (InvestmentSnapshot, error) {
@@ -1050,19 +1101,19 @@ func (q *Queries) UpdateInvestmentSnapshot(ctx context.Context, arg UpdateInvest
 }
 
 const upsertInvestmentSnapshot = `-- name: UpsertInvestmentSnapshot :one
-WITH owned_investment AS (
-    SELECT i.id AS iid
-    FROM investments i
-    WHERE i.id = $1 AND i.household_id = $13::uuid AND i.deleted_at IS NULL
-)
 INSERT INTO investment_snapshots (
     id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
     created_by, updated_by, created_at, updated_at
 )
-SELECT $11, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $12, $12
-FROM owned_investment
+SELECT ?11, owned_investment.iid, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?12, ?12
+FROM (
+    SELECT i.id AS iid
+    FROM investments i
+    WHERE i.id = ?1 AND i.household_id = ?13 AND i.deleted_at IS NULL
+) AS owned_investment
+WHERE true
 ON CONFLICT (investment_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
     amount           = EXCLUDED.amount,
@@ -1073,28 +1124,28 @@ DO UPDATE SET
     as_of_date       = EXCLUDED.as_of_date,
     description      = EXCLUDED.description,
     updated_by       = EXCLUDED.updated_by,
-    updated_at       = $12
+    updated_at       = EXCLUDED.updated_at
 RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	YearMonth       time.Time        `json:"year_month"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	CreatedBy       *uuid.UUID       `json:"created_by"`
-	NewID           uuid.UUID        `json:"new_id"`
-	Now             dbtime.Instant   `json:"now"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
+	ID              uuid.UUID      `json:"id"`
+	YearMonth       dbtime.Date    `json:"year_month"`
+	Amount          scaled.Num4    `json:"amount"`
+	Currency        string         `json:"currency"`
+	Quantity        *scaled.Num8   `json:"quantity"`
+	PricePerUnit    *scaled.Num4   `json:"price_per_unit"`
+	AccruedInterest *scaled.Num4   `json:"accrued_interest"`
+	AsOfDate        *dbtime.Date   `json:"as_of_date"`
+	Description     *string        `json:"description"`
+	CreatedBy       *uuid.UUID     `json:"created_by"`
+	NewID           uuid.UUID      `json:"new_id"`
+	Now             dbtime.Instant `json:"now"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
 }
 
 // UpsertInvestmentSnapshot inserts a snapshot or, when one already exists for
-// the (investment_id, year_month) pair, overwrites it (last-write-wins) — the
+// the (investment_id, year_month) pair, overwrites it (last-write-wins) - the
 // importer needs idempotent re-runs of a multi-year backfill. ON CONFLICT
 // targets the partial unique index, so its predicate (deleted_at IS NULL) is
 // repeated. The repo validates the value-column shape against the parent's

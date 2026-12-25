@@ -49,19 +49,19 @@ completeness:
   ADR-0021 targets). A `sonner` toast surface + per-control `onError` exist
   (`SettingsScreen.tsx`, `DetailTagControl.tsx`, the `use*` hooks) → annotatable
   via component tests or an `@smoke` spec. Medium.
-- **PRECISION** (ADR-0011) — `DECIMAL(20,4)` money / `(20,8)` qty+fx, storage
+- **PRECISION** (ADR-0011) — money at 4 decimals / qty+fx at 8, stored as scaled integers (ADR-0060 R1), storage
   **never rounds** (half-up only at the display boundary). Distinct slice = the
-  Go↔`pgtype.Numeric` round-trip doesn't drift/truncate on write. Real but
+  Go↔scaled-integer round-trip doesn't drift/truncate on write. Real but
   **thin** and overlaps FINANCE/FX/PRESENTATION — carve as a small zone with
   cross-refs, never clones. Medium.
 
 **Confirmed non-zones** (checked — do not carve): CONFIG/BOOT (only
-`DATABASE_URL` is `required`, already tested; sessions are opaque server-side
+the boot-time refusals (a pre-rename variable, an unwritable database directory) are INV-SERVING-09 and INV-INTEGRITY-08; sessions are opaque server-side
 rows so there's no signing secret to fail-fast on); CONCURRENCY (no
 optimistic-locking/version column exists — deliberate for a low-concurrency
 household app, so nothing to catalogue); MIGRATIONS (ADR-0033 immutability is a
 release/process guarantee via goose checksums, not a runtime invariant a repo
-test asserts); pure infra (chi/pgx/sqlc/vite/PWA/hosting — ADR-0013/14/15/16/18/30);
+test asserts); pure infra (chi/sqlite/sqlc/vite/PWA/hosting — ADR-0013/14/15/16/18/30);
 meta/process (ADR-0021/29/31/34); i18n *completeness* (a missing catalog key is
 cosmetic, below the bar; error-code copy is the exception, INV-CONTRACT-05; the
 privacy-safe rendering half is already PRESENTATION).

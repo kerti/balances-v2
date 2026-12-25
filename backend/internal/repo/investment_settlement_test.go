@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -266,8 +267,8 @@ func TestUpdateInvestmentLifecycle_AllowsEditingAnAlreadyUnsettleableStatus(t *t
 
 	// Simulate what a restore writes: straight to the row, bypassing the repo.
 	if _, err := tdb.Pool.ExecContext(context.Background(),
-		"UPDATE investments SET status = 'matured', terminated_at = $2 WHERE id = $1",
-		id, day(2026, time.March, 15)); err != nil {
+		"UPDATE investments SET status = 'matured', terminated_at = ?2 WHERE id = ?1",
+		id, dbtime.NewDate(day(2026, time.March, 15))); err != nil {
 		t.Fatalf("seed unsettleable status: %v", err)
 	}
 
@@ -312,7 +313,7 @@ func TestUpdateInvestmentLifecycle_SettlementIsAtomicWithTheFlip(t *testing.T) {
 		Exchange:       "IDX",
 	}, nil, []repo.ImportInvestmentSnapshotRow{
 		// A snapshot AT the termination month, so the close-snapshot pass has a
-		// row to archive — that UPDATE is what the blocker below stalls.
+		// row to archive — that UPDATE is what the trigger below fails.
 		{YearMonth: ym(2026, time.March), Amount: amount, Currency: "IDR", Quantity: &qty, PricePerUnit: &price},
 	}, nil)
 	if err != nil {
@@ -320,30 +321,27 @@ func TestUpdateInvestmentLifecycle_SettlementIsAtomicWithTheFlip(t *testing.T) {
 	}
 	id := stock.Investment.ID
 
-	release := lockRow(t, tdb.Pool, "investment_snapshots",
+	release := failOnUpdate(t, tdb.Pool, "investment_snapshots",
 		anyRowID(t, tdb.Pool, "investment_snapshots", "investment_id", id))
 	defer release()
 
-	deadlined, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-
 	termDate := day(2026, time.March, 15)
-	if _, err := r.UpdateInvestmentLifecycle(deadlined, id, repo.LifecycleParams{
+	if _, err := r.UpdateInvestmentLifecycle(ctx, id, repo.LifecycleParams{
 		Status:       "sold",
 		TerminatedAt: &termDate,
 	}, &repo.InvestmentSettlement{
 		Quantity:     ptrDec("100"),
 		PricePerUnit: ptrDec("11000"),
 	}); err == nil {
-		t.Fatal("terminate under a held lock returned nil error; the blocking branch was never reached")
+		t.Fatal("terminate with the snapshot row set to fail returned nil error; the failing branch was never reached")
 	}
 
-	// The blocker still holds only the snapshot row, so these reads are free.
+	// The trigger only refuses an update of the snapshot row, so these reads are free.
 	// Both halves rolled back. Read raw: a repo getter would re-derive
 	// visibility and could agree by accident.
 	var status string
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT status FROM investments WHERE id = $1", id).Scan(&status); err != nil {
+		"SELECT status FROM investments WHERE id = ?1", id).Scan(&status); err != nil {
 		t.Fatalf("read status: %v", err)
 	}
 	if status != "active" {
@@ -352,7 +350,7 @@ func TestUpdateInvestmentLifecycle_SettlementIsAtomicWithTheFlip(t *testing.T) {
 
 	var sells int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM investment_transactions WHERE investment_id = $1 AND transaction_type = 'sell'",
+		"SELECT count(*) FROM investment_transactions WHERE investment_id = ?1 AND transaction_type = 'sell'",
 		id).Scan(&sells); err != nil {
 		t.Fatalf("count sells: %v", err)
 	}

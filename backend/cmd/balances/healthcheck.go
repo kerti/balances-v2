@@ -8,15 +8,18 @@ import (
 )
 
 // defaultPort mirrors config.Config.Port's envDefault. The healthcheck can't
-// call config.Load: that requires DATABASE_URL, and a probe must not fail on
-// config it doesn't use. TestHealthcheckDefaultPortMatchesConfig pins the two.
+// call config.Load: a probe must not fail on config it doesn't use (a pre-rename
+// name in the environment is the server's refusal to report, not the probe's).
+// TestHealthcheckDefaultPortMatchesConfig pins the two.
 const defaultPort = "16710"
 
 // healthcheckCmd is the image's HEALTHCHECK (#1013). The runtime image is
 // distroless (no shell, no curl), so the binary probes itself. /healthz runs
-// a real query, so a lost database turns the container unhealthy.
+// no SQL (ADR-0060 R4): it checks that the path still names the file the
+// process opened, so a deleted or replaced database turns the container
+// unhealthy.
 func healthcheckCmd() error {
-	port := os.Getenv("PORT")
+	port := os.Getenv("BALANCES_PORT")
 	if port == "" {
 		port = defaultPort
 	}

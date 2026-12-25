@@ -12,7 +12,7 @@ export type AuthMethods = {
   // when local auth and outbound email are both on. The sign-in form hides its
   // "Forgot password?" link when false.
   password_reset: boolean;
-  // Whether the operator allows founding a new household (!FOUNDING_DISABLED,
+  // Whether the operator allows founding a new household (!BALANCES_FOUNDING_DISABLED,
   // #842). The sign-in form hides its Create account tab when false.
   founding_open: boolean;
   // The public demo posture (ADR-0041, #217). When true, demo_email/demo_password

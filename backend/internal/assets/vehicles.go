@@ -207,7 +207,7 @@ func vehicleDetailFields(data *repo.VehicleExport) []snapshotimport.DetailField 
 		{Key: "model", Value: derefStr(details.Model)},
 		{Key: "year", Value: int32Str(details.Year), Note: "4-digit model year"},
 		{Key: "plate_number", Value: derefStr(details.PlateNumber)},
-		{Key: "annual_depreciation_rate", Value: decStr(details.AnnualDepreciationRate), Note: "percent per year (e.g. 10)"},
+		{Key: "annual_depreciation_rate", Value: decStr(details.AnnualDepreciationRate.Dec()), Note: "percent per year (e.g. 10)"},
 	}
 }
 

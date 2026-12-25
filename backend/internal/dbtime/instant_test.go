@@ -99,23 +99,32 @@ func TestInstant_ScanNullAndRefusals(t *testing.T) {
 	}
 }
 
-// Value hands the driver the instant in UTC at full precision, and nil for NULL.
+// Value hands the driver the instant as UTC text, fixed-width, truncated to the
+// millisecond (never rounded up), and nil for NULL (#1076).
+//
+// covers: INV-INTEGRITY-05
 func TestInstant_Value(t *testing.T) {
-	at := time.Date(2026, time.March, 31, 17, 30, 15, 123_456_789, time.UTC).In(jakarta(t))
-
-	v, err := NewInstant(at).Value()
-	if err != nil {
-		t.Fatalf("Value: %v", err)
+	cases := []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{"microseconds are cut, not rounded", time.Date(2026, time.March, 31, 17, 30, 15, 123_999_999, time.UTC), "2026-03-31T17:30:15.123Z"},
+		{"the offset is normalised to UTC", time.Date(2026, time.April, 1, 0, 30, 15, 0, jakarta(t)), "2026-03-31T17:30:15.000Z"},
+		{"a whole second still carries .000", time.Date(2026, time.March, 31, 17, 30, 15, 0, time.UTC), "2026-03-31T17:30:15.000Z"},
+		{"the last millisecond of a month", time.Date(2026, time.April, 30, 23, 59, 59, 999_999_999, time.UTC), "2026-04-30T23:59:59.999Z"},
+		{"a leap day", time.Date(2028, time.February, 29, 0, 0, 0, 0, time.UTC), "2028-02-29T00:00:00.000Z"},
 	}
-	got, ok := v.(time.Time)
-	if !ok {
-		t.Fatalf("Value type = %T, want time.Time", v)
-	}
-	if !got.Equal(at) || got.Nanosecond() != 123_456_789 {
-		t.Errorf("Value = %s, want %s at full precision", got, at)
-	}
-	if got.Location() != time.UTC {
-		t.Errorf("Value location = %s, want UTC", got.Location())
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := NewInstant(tc.at).Value()
+			if err != nil {
+				t.Fatalf("Value: %v", err)
+			}
+			if v != tc.want {
+				t.Errorf("Value = %#v, want %q", v, tc.want)
+			}
+		})
 	}
 
 	if v, err := (Instant{}).Value(); err != nil || v != nil {
@@ -192,7 +201,8 @@ func TestInstant_JSONRoundTrip(t *testing.T) {
 	}
 }
 
-// Value and Scan round trip an instant exactly, at any offset it arrived in.
+// Value and Scan round trip an instant at the millisecond, at any offset it
+// arrived in: what comes back is exactly the truncated instant.
 func TestInstant_ValueScanRoundTrip(t *testing.T) {
 	in := NewInstant(time.Date(2026, 12, 31, 23, 59, 59, 999_999_000, jakarta(t)))
 	v, err := in.Value()
@@ -203,13 +213,16 @@ func TestInstant_ValueScanRoundTrip(t *testing.T) {
 	if err := out.Scan(v); err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
-	if out != in {
-		t.Errorf("round trip = %+v, want %+v", out, in)
+	if out != in.Truncated() {
+		t.Errorf("round trip = %+v, want %+v", out, in.Truncated())
+	}
+	if again, _ := out.Value(); again != v {
+		t.Errorf("a second write is %v, want the same text %v (equal instants stay equal)", again, v)
 	}
 }
 
-// Truncation is the swap's rule (#1076) and is not applied on write yet; the
-// helper is tested now so the swap only has to call it.
+// Truncation is the write rule (#1076): Value applies it, and this is the helper
+// it calls.
 //
 // covers: INV-INTEGRITY-05
 func TestInstant_Truncated(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -138,22 +139,44 @@ func (e moveEnv) exec(t *testing.T, sql string, args ...any) {
 // be compared as "the same values".
 func (e moveEnv) valueColumns(t *testing.T, id uuid.UUID) map[string]any {
 	t.Helper()
-	var out map[string]any
-	err := e.pool.QueryRowContext(context.Background(),
-		"SELECT to_jsonb(t) - 'id' - '"+e.g.fkCol+"' - 'year_month' - 'as_of_date' - 'created_at' - 'updated_at' - 'deleted_at' - 'created_by' - 'updated_by' - 'supersedes' FROM "+e.g.table+" t WHERE id = $1", id).Scan(&out)
+	rows, err := e.pool.QueryContext(context.Background(), "SELECT * FROM "+e.g.table+" WHERE id = ?1", id)
 	if err != nil {
 		t.Fatalf("read value columns of %s: %v", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rows.Next() {
+		t.Fatalf("read value columns of %s: no row", id)
+	}
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		t.Fatalf("read value columns of %s: %v", id, err)
+	}
+	skip := map[string]bool{"id": true, e.g.fkCol: true, "year_month": true, "as_of_date": true, "created_at": true,
+		"updated_at": true, "deleted_at": true, "created_by": true, "updated_by": true, "supersedes": true}
+	out := map[string]any{}
+	for i, c := range cols {
+		if !skip[c] {
+			out[c] = vals[i]
+		}
 	}
 	return out
 }
 
 func (e moveEnv) asOf(t *testing.T, id uuid.UUID) *time.Time {
 	t.Helper()
-	var d *time.Time
-	if err := e.pool.QueryRowContext(context.Background(), "SELECT as_of_date FROM "+e.g.table+" WHERE id = $1", id).Scan(&d); err != nil {
+	var d *dbtime.Date
+	if err := e.pool.QueryRowContext(context.Background(), "SELECT as_of_date FROM "+e.g.table+" WHERE id = ?1", id).Scan(&d); err != nil {
 		t.Fatalf("read as_of_date: %v", err)
 	}
-	return d
+	return dbtime.TimePtr(d)
 }
 
 // covers: INV-SNAPSHOTS-15, INV-SNAPSHOTS-13, INV-SOFT-DELETE-08
@@ -193,7 +216,7 @@ func TestSnapshotMove_AllGroups(t *testing.T) {
 				if err != nil {
 					t.Fatalf("edit to %s %s: %v", c.amt, c.cur, err)
 				}
-				e.exec(t, "UPDATE "+g.table+" SET description = 'rent' WHERE id = $1", orig)
+				e.exec(t, "UPDATE "+g.table+" SET description = 'rent' WHERE id = ?1", orig)
 
 				live, _, err := e.ops.move(e.alice, orig, replSep)
 				if err != nil {
@@ -289,12 +312,10 @@ func TestSnapshotMove_AllGroups(t *testing.T) {
 			orig := g.create(t, e.alice, p, replOct, rd("100"))
 			// The insert is the last write of the move, after both archives. A
 			// trigger that rejects a row carrying this description fails it there.
-			e.exec(t, `CREATE OR REPLACE FUNCTION move_boom() RETURNS trigger AS $$
-				BEGIN RAISE EXCEPTION 'forced failure'; END $$ LANGUAGE plpgsql`)
 			e.exec(t, "CREATE TRIGGER move_boom BEFORE INSERT ON "+g.table+
-				" FOR EACH ROW WHEN (NEW.description = 'boom') EXECUTE FUNCTION move_boom()")
-			t.Cleanup(func() { e.exec(t, "DROP TRIGGER IF EXISTS move_boom ON "+g.table) })
-			e.exec(t, "UPDATE "+g.table+" SET description = 'boom' WHERE id = $1", orig)
+				" FOR EACH ROW WHEN NEW.description = 'boom' BEGIN SELECT RAISE(ABORT, 'forced failure'); END")
+			t.Cleanup(func() { e.exec(t, "DROP TRIGGER IF EXISTS move_boom") })
+			e.exec(t, "UPDATE "+g.table+" SET description = 'boom' WHERE id = ?1", orig)
 
 			if _, _, err := e.ops.move(e.alice, orig, replSep); err == nil {
 				t.Fatalf("move succeeded despite the forced failure")
@@ -320,7 +341,7 @@ func TestSnapshotMove_AllGroups(t *testing.T) {
 		t.Run("a soft-deleted snapshot cannot be moved", func(t *testing.T) {
 			p := g.newPosition(t, e.alice)
 			orig := g.create(t, e.alice, p, replOct, rd("100"))
-			e.exec(t, "UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", orig)
+			e.exec(t, "UPDATE "+g.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", orig)
 			if _, _, err := e.ops.move(e.alice, orig, replSep); !errors.Is(err, repo.ErrNotFound) {
 				t.Fatalf("err = %v, want ErrNotFound", err)
 			}
@@ -371,7 +392,7 @@ func TestSnapshotMove_AllGroups(t *testing.T) {
 			p := g.newPosition(t, e.alice)
 			older := g.create(t, e.alice, p, replSep, rd("25"))
 			orig := g.create(t, e.alice, p, replOct, rd("50"))
-			e.exec(t, "UPDATE "+g.table+" SET supersedes = $2 WHERE id = $1", orig, older)
+			e.exec(t, "UPDATE "+g.table+" SET supersedes = ?2 WHERE id = ?1", orig, older)
 			if _, _, err := e.ops.move(e.alice, orig, replNov); !errors.Is(err, repo.ErrSnapshotCloseNotMovable) {
 				t.Fatalf("err = %v, want ErrSnapshotCloseNotMovable", err)
 			}
@@ -438,7 +459,7 @@ func TestSnapshotMove_TimeDepositTerm(t *testing.T) {
 	}
 	var live int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM investment_snapshots WHERE id = $1 AND deleted_at IS NULL", snap.ID).Scan(&live); err != nil || live != 1 {
+		"SELECT count(*) FROM investment_snapshots WHERE id = ?1 AND deleted_at IS NULL", snap.ID).Scan(&live); err != nil || live != 1 {
 		t.Fatalf("original live count = %d (%v), want 1: a refused move changes nothing", live, err)
 	}
 	// The placement month itself is inside the term.
@@ -546,7 +567,7 @@ func TestUndoMove_AllGroups(t *testing.T) {
 				t.Fatalf("move: live=%s displaced=%v err=%v", live, displaced, err)
 			}
 			nov := g.create(t, e.alice, p, replNov, rd("7"))
-			e.exec(t, "UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", nov)
+			e.exec(t, "UPDATE "+g.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", nov)
 
 			for name, c := range map[string]struct {
 				restore, moved uuid.UUID

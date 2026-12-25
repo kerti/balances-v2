@@ -295,7 +295,7 @@ func TestUndoDeletePosition_RestoresCascadedChildren(t *testing.T) {
 			t.Run(g.name+" earlier-archived "+early.table, func(t *testing.T) {
 				id, del := g.build(p.alice, t, p.pool, "Early "+g.name+early.table)
 				if _, err := p.pool.ExecContext(context.Background(),
-					"UPDATE "+early.table+" SET deleted_at = now() - interval '1 day' WHERE "+early.fkCol+" = $1", id); err != nil {
+					"UPDATE "+early.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day') WHERE "+early.fkCol+" = ?1", id); err != nil {
 					t.Fatalf("pre-archive %s: %v", early.table, err)
 				}
 				if err := del(p.alice); err != nil {

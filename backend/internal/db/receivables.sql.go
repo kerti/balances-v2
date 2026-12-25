@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
@@ -20,7 +19,7 @@ INSERT INTO receivables (
     counterparty_name, due_date,
     created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $11, $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $12, $12
+    ?11, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?12, ?12
 )
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
@@ -33,7 +32,7 @@ type CreateReceivableParams struct {
 	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
 	NativeCurrency   string         `json:"native_currency"`
 	CounterpartyName string         `json:"counterparty_name"`
-	DueDate          *time.Time     `json:"due_date"`
+	DueDate          *dbtime.Date   `json:"due_date"`
 	CreatedBy        *uuid.UUID     `json:"created_by"`
 	EntryType        string         `json:"entry_type"`
 	NewID            uuid.UUID      `json:"new_id"`
@@ -83,7 +82,7 @@ func (q *Queries) CreateReceivable(ctx context.Context, arg CreateReceivablePara
 const getReceivableByID = `-- name: GetReceivableByID :one
 SELECT id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 FROM receivables
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type GetReceivableByIDParams struct {
@@ -121,7 +120,7 @@ func (q *Queries) GetReceivableByID(ctx context.Context, arg GetReceivableByIDPa
 const listReceivablesByHousehold = `-- name: ListReceivablesByHousehold :many
 SELECT id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 FROM receivables
-WHERE household_id = $1
+WHERE household_id = ?1
   AND deleted_at IS NULL
 ORDER BY created_at DESC, id
 `
@@ -172,9 +171,9 @@ func (q *Queries) ListReceivablesByHousehold(ctx context.Context, householdID uu
 const restoreReceivable = `-- name: RestoreReceivable :execrows
 UPDATE receivables
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NOT NULL
 `
 
 type RestoreReceivableParams struct {
@@ -184,7 +183,7 @@ type RestoreReceivableParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// RestoreReceivable undoes a position delete (ADR-0058 §2); its cascaded
+// RestoreReceivable undoes a position delete (ADR-0058 section 2); its cascaded
 // snapshots are restored first, in the same transaction.
 func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivableParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreReceivable,
@@ -201,10 +200,10 @@ func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivablePa
 
 const softDeleteReceivable = `-- name: SoftDeleteReceivable :execrows
 UPDATE receivables
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type SoftDeleteReceivableParams struct {
@@ -229,18 +228,18 @@ func (q *Queries) SoftDeleteReceivable(ctx context.Context, arg SoftDeleteReceiv
 
 const updateReceivable = `-- name: UpdateReceivable :one
 UPDATE receivables
-SET display_name       = $3,
-    description        = $4,
-    ownership_type     = $5,
-    sole_owner_user_id = $6,
-    counterparty_name  = $7,
-    due_date           = $8,
-    updated_by         = $9,
-    -- Editable after the fact — the only remedy for a mis-declared birth
-    -- (ADR-0053 §3); see the note on UpdateAsset for why COALESCE.
-    entry_type         = COALESCE($10::text, entry_type),
-    updated_at         = $11
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET display_name       = ?3,
+    description        = ?4,
+    ownership_type     = ?5,
+    sole_owner_user_id = ?6,
+    counterparty_name  = ?7,
+    due_date           = ?8,
+    updated_by         = ?9,
+    -- Editable after the fact - the only remedy for a mis-declared birth
+    -- (ADR-0053 section 3); see the note on UpdateAsset for why COALESCE.
+    entry_type         = COALESCE(?10, entry_type),
+    updated_at         = ?11
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
@@ -252,7 +251,7 @@ type UpdateReceivableParams struct {
 	OwnershipType    string         `json:"ownership_type"`
 	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
 	CounterpartyName string         `json:"counterparty_name"`
-	DueDate          *time.Time     `json:"due_date"`
+	DueDate          *dbtime.Date   `json:"due_date"`
 	UpdatedBy        *uuid.UUID     `json:"updated_by"`
 	EntryType        *string        `json:"entry_type"`
 	Now              dbtime.Instant `json:"now"`
@@ -299,12 +298,12 @@ func (q *Queries) UpdateReceivable(ctx context.Context, arg UpdateReceivablePara
 
 const updateReceivableLifecycle = `-- name: UpdateReceivableLifecycle :one
 UPDATE receivables
-SET status           = $3,
-    terminated_at    = $4,
-    termination_note = $5,
-    updated_by       = $6,
-    updated_at       = $7
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET status           = ?3,
+    terminated_at    = ?4,
+    termination_note = ?5,
+    updated_by       = ?6,
+    updated_at       = ?7
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
@@ -312,7 +311,7 @@ type UpdateReceivableLifecycleParams struct {
 	ID              uuid.UUID      `json:"id"`
 	HouseholdID     uuid.UUID      `json:"household_id"`
 	Status          string         `json:"status"`
-	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminatedAt    *dbtime.Date   `json:"terminated_at"`
 	TerminationNote *string        `json:"termination_note"`
 	UpdatedBy       *uuid.UUID     `json:"updated_by"`
 	Now             dbtime.Instant `json:"now"`

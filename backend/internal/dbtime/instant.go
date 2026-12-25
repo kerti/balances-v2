@@ -6,10 +6,11 @@
 // it, and write one form. Their parsers accept any RFC 3339 offset and precision
 // (an old Backup's `+07:00` and microseconds); what they write is one form.
 //
-// On Postgres, Instant normalises the form (UTC) but keeps full precision.
-// Truncation to the millisecond starts with the swap (#1076, ruled 2026-12-24),
-// so the M10 alphas' Backups lose nothing; Truncated is the helper the swap
-// calls.
+// An Instant is written as UTC text, fixed width, truncated (never rounded) to
+// the millisecond: YYYY-MM-DDTHH:MM:SS.sssZ (#1076, ruled 2026-12-24). Fixed
+// width is what makes text order equal time order, which every ORDER BY and
+// MAX() over an instant column relies on. Truncation loses at most the
+// microseconds an M10 alpha's Backup carried; equal instants stay equal.
 package dbtime
 
 import (
@@ -34,7 +35,7 @@ func NewInstant(t time.Time) Instant {
 
 // instantLayouts are the forms Scan and UnmarshalJSON accept: RFC 3339 at any
 // offset and fractional precision (Go's parser reads a fraction even where the
-// layout names none), and Postgres' own text form for a timestamptz read as text.
+// layout names none), and the space-separated form a timestamp reads as text in.
 var instantLayouts = []string{
 	time.RFC3339Nano,
 	"2006-01-02 15:04:05.999999999Z07:00",
@@ -55,8 +56,8 @@ func parseInstant(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("dbtime: %q is not an RFC 3339 instant: %w", s, firstErr)
 }
 
-// Scan implements sql.Scanner. It takes the time.Time pgx's stdlib driver
-// returns for a timestamptz and, after the swap, the text SQLite stores.
+// Scan implements sql.Scanner: the text SQLite stores (or a time.Time, for a
+// caller scanning a driver-typed value).
 func (i *Instant) Scan(src any) error {
 	switch v := src.(type) {
 	case nil:
@@ -83,17 +84,23 @@ func (i *Instant) scanText(s string) error {
 	return nil
 }
 
-// Value implements driver.Valuer: the instant in UTC at the precision it holds,
-// or nil for NULL. On Postgres the driver encodes the time.Time itself.
+// InstantLayout is the one form an Instant is stored in: UTC, fixed-width
+// milliseconds. The column CHECK in the baseline is strftime('%Y-%m-%dT%H:%M:%fZ')
+// round-tripping to the same text.
+const InstantLayout = "2006-01-02T15:04:05.000Z"
+
+// Value implements driver.Valuer: the instant truncated to the millisecond and
+// spelled in InstantLayout, or nil for NULL.
 func (i Instant) Value() (driver.Value, error) {
 	if !i.Valid {
 		return nil, nil
 	}
-	return i.Time.UTC(), nil
+	return i.Time.UTC().Truncate(time.Millisecond).Format(InstantLayout), nil
 }
 
 // Truncated is the instant cut down to the millisecond, never rounded up. It is
-// what an instant becomes on write from the swap on (R3). Equal instants stay
+// what an instant becomes on write (R3), and what a test compares a written
+// instant against. Equal instants stay
 // equal under it; the only instants it merges are two inside one millisecond.
 func (i Instant) Truncated() Instant {
 	if !i.Valid {

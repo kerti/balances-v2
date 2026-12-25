@@ -9,8 +9,8 @@
 // written overflow-checked. The package is a leaf (it imports nothing of the
 // application) so the HTTP layer, the repo and Restore can all hold it.
 //
-// On Postgres these types guard the edge (input validation, Restore, derived
-// values) while the columns are still NUMERIC; the SQLite swap stores them.
+// These types guard the edge (input validation, Restore, derived values), and
+// Num4 / Num8 (dec.go) carry them into the scaled INTEGER columns.
 package scaled
 
 import (

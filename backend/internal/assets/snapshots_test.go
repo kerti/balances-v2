@@ -35,7 +35,7 @@ func TestAssetSnapshotHandlers_Create(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusCreated)
 		body := decodeBody[db.AssetSnapshot](t, rec)
-		if !decimal.NewFromInt(5000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(5000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 5000000, got %s", body.Amount.String())
 		}
 	})
@@ -154,7 +154,7 @@ func TestAssetSnapshotHandlers_Update(t *testing.T) {
 			})
 		requireStatus(t, rec, http.StatusOK)
 		body := decodeBody[db.AssetSnapshot](t, rec)
-		if !decimal.NewFromInt(7777777).Equal(body.Amount) {
+		if !decimal.NewFromInt(7777777).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 7777777, got %s", body.Amount.String())
 		}
 	})

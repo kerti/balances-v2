@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/snapshotimport"
@@ -61,7 +62,7 @@ func receivableDetailFields(data *repo.ReceivableExport) []snapshotimport.Detail
 		{Key: "native_currency", Value: rv.NativeCurrency, Note: "3-letter ISO code (e.g. IDR)"},
 		{Key: "tag", Value: data.TagName, Note: "tag name; blank when untagged"},
 		{Key: "counterparty_name", Value: rv.CounterpartyName},
-		{Key: "due_date", Value: dateStr(rv.DueDate), Note: "YYYY-MM-DD"},
+		{Key: "due_date", Value: dateStr(dbtime.TimePtr(rv.DueDate)), Note: "YYYY-MM-DD"},
 	}
 }
 
@@ -71,9 +72,9 @@ func receivableSnapshotsToExport(snaps []db.ReceivableSnapshot) []snapshotimport
 	out := make([]snapshotimport.ExportSnapshot, len(snaps))
 	for i, s := range snaps {
 		out[i] = snapshotimport.ExportSnapshot{
-			YearMonth:   s.YearMonth,
-			AsOfDate:    s.AsOfDate,
-			Amount:      s.Amount,
+			YearMonth:   s.YearMonth.Time,
+			AsOfDate:    dbtime.TimePtr(s.AsOfDate),
+			Amount:      s.Amount.Decimal,
 			Currency:    s.Currency,
 			Description: s.Description,
 		}

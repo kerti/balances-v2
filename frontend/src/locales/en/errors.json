@@ -136,7 +136,7 @@
       "vehicle_type": "Vehicle type",
       "year_month": "Month"
     },
-    "RESTORE_STRANDS_LOCAL_MEMBERS": "This backup has members who sign in with a password, but password sign-in is turned off here. Enable AUTH_LOCAL_ENABLED before restoring, or those members won't be able to sign in.",
+    "RESTORE_STRANDS_LOCAL_MEMBERS": "This backup has members who sign in with a password, but password sign-in is turned off here. Enable BALANCES_AUTH_LOCAL_ENABLED before restoring, or those members won't be able to sign in.",
     "VALIDATION": "{{field}} {{rule}}.",
     "VALIDATION_RULE": {
       "required": "is required",

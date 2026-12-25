@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 // founder invites a household member who has no Google account; the invitee
 // follows the link, sets a password, and lands in the app — the account is
 // created bound to the invited email with no second onboarding gate. The e2e
-// backend runs with AUTH_LOCAL_ENABLED=true, so the invite link is the SPA
+// backend runs with BALANCES_AUTH_LOCAL_ENABLED=true, so the invite link is the SPA
 // /accept route rather than a Google /start URL.
 //
 // Start unauthenticated by overriding the project's injected storageState.
@@ -41,7 +41,7 @@ test(
       accept_url: string;
     };
     expect(acceptURL).toContain("/accept?token=");
-    // Navigate relative so the test is independent of the configured FRONTEND_URL.
+    // Navigate relative so the test is independent of the configured BALANCES_FRONTEND_URL.
     const acceptPath = acceptURL.slice(acceptURL.indexOf("/accept"));
 
     // 3. The invitee opens the link in a FRESH context — no founder session, so

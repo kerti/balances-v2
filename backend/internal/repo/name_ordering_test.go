@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -56,7 +58,7 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListEligibleAssetsForMonth(context.Background(), db.ListEligibleAssetsForMonthParams{HouseholdID: hid, YearMonth: month})
+				rows, err := q.ListEligibleAssetsForMonth(context.Background(), db.ListEligibleAssetsForMonthParams{HouseholdID: hid, YearMonth: dbtime.NewDatePtr(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListEligibleAssetsForMonthRow) string { return r.DisplayName })
 			},
@@ -73,7 +75,7 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListTaggableItemsByHousehold(context.Background(), db.ListTaggableItemsByHouseholdParams{HouseholdID: hid, MonthStart: month})
+				rows, err := q.ListTaggableItemsByHousehold(context.Background(), db.ListTaggableItemsByHouseholdParams{HouseholdID: hid, MonthStart: dbtime.NewDate(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListTaggableItemsByHouseholdRow) string { return r.DisplayName })
 			},
@@ -90,7 +92,7 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListEligibleLiabilitiesForMonth(context.Background(), db.ListEligibleLiabilitiesForMonthParams{HouseholdID: hid, YearMonth: month})
+				rows, err := q.ListEligibleLiabilitiesForMonth(context.Background(), db.ListEligibleLiabilitiesForMonthParams{HouseholdID: hid, YearMonth: dbtime.NewDatePtr(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListEligibleLiabilitiesForMonthRow) string { return r.DisplayName })
 			},
@@ -107,7 +109,7 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListEligibleReceivablesForMonth(context.Background(), db.ListEligibleReceivablesForMonthParams{HouseholdID: hid, YearMonth: month})
+				rows, err := q.ListEligibleReceivablesForMonth(context.Background(), db.ListEligibleReceivablesForMonthParams{HouseholdID: hid, YearMonth: dbtime.NewDatePtr(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListEligibleReceivablesForMonthRow) string { return r.DisplayName })
 			},
@@ -124,7 +126,7 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListEligibleQtyPriceInvestmentsForMonth(context.Background(), db.ListEligibleQtyPriceInvestmentsForMonthParams{HouseholdID: hid, YearMonth: month})
+				rows, err := q.ListEligibleQtyPriceInvestmentsForMonth(context.Background(), db.ListEligibleQtyPriceInvestmentsForMonthParams{HouseholdID: hid, YearMonth: dbtime.NewDatePtr(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListEligibleQtyPriceInvestmentsForMonthRow) string { return r.DisplayName })
 			},
@@ -142,15 +144,15 @@ func TestNameLists_OrderCaseInsensitivelyThenByID(t *testing.T) {
 				})
 				mustNoErr(t, func() error {
 					_, err := q.CreateTimeDepositDetails(ctx, db.CreateTimeDepositDetailsParams{
-						InvestmentID: id(i), BankName: "b", Principal: decimal.NewFromInt(1000), InterestRate: decimal.NewFromInt(5),
-						TermMonths: 12, PlacementDate: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-						MaturityDate: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), RolloverPolicy: "no_rollover",
+						InvestmentID: id(i), BankName: "b", Principal: scaled.N4(decimal.NewFromInt(1000)), InterestRate: scaled.N8(decimal.NewFromInt(5)),
+						TermMonths: 12, PlacementDate: dbtime.NewDate(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)),
+						MaturityDate: dbtime.NewDate(time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)), RolloverPolicy: "no_rollover",
 					})
 					return err
 				})
 			},
 			list: func(t *testing.T, q *db.Queries, hid uuid.UUID) []string {
-				rows, err := q.ListEligibleAccruedInvestmentsForMonth(context.Background(), db.ListEligibleAccruedInvestmentsForMonthParams{HouseholdID: hid, YearMonth: month})
+				rows, err := q.ListEligibleAccruedInvestmentsForMonth(context.Background(), db.ListEligibleAccruedInvestmentsForMonthParams{HouseholdID: hid, YearMonth: dbtime.NewDatePtr(month)})
 				mustNoErr(t, func() error { return err })
 				return mapNames(rows, func(r db.ListEligibleAccruedInvestmentsForMonthRow) string { return r.DisplayName })
 			},

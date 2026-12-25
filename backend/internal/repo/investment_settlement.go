@@ -10,6 +10,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -76,12 +77,12 @@ func settlementTypeFor(subtype, status string) (string, error) {
 // as cash_in (ADR-0008), and letting it disagree with the quantity leg would put
 // the cash flow and the cost basis on different numbers. The product is rounded
 // once, explicitly, by the shared helper (ADR-0011 amendment) rather than left
-// to Postgres to round on insert.
+// to the database to round on insert.
 func settlementParams(inv db.Investment, txnType string, s InvestmentSettlement, terminatedAt time.Time) (db.CreateInvestmentTransactionParams, error) {
 	p := db.CreateInvestmentTransactionParams{
 		ID:              inv.ID,
 		TransactionType: txnType,
-		TransactionDate: terminatedAt,
+		TransactionDate: dbtime.NewDate(terminatedAt),
 		Currency:        inv.NativeCurrency,
 		NewID:           uuid.New(),
 	}
@@ -97,9 +98,9 @@ func settlementParams(inv db.Investment, txnType string, s InvestmentSettlement,
 		if err != nil {
 			return p, err
 		}
-		p.Amount = &amount
-		p.Quantity = s.Quantity
-		p.PricePerUnit = s.PricePerUnit
+		p.Amount = scaled.N4Ptr(&amount)
+		p.Quantity = scaled.N8Ptr(s.Quantity)
+		p.PricePerUnit = scaled.N4Ptr(s.PricePerUnit)
 	case TxnTypeMaturity:
 		if s.PrincipalAmount == nil || s.InterestAmount == nil {
 			return p, fmt.Errorf("%w: settling a maturity requires principal_amount and interest_amount", ErrInvalidTransactionShape)
@@ -111,8 +112,8 @@ func settlementParams(inv db.Investment, txnType string, s InvestmentSettlement,
 		// disposition this path cannot produce — a rollover links a successor
 		// Investment, which only the Maturity dialog can create (issue #27).
 		cashOut := DispositionCashOut
-		p.PrincipalAmount = s.PrincipalAmount
-		p.InterestAmount = s.InterestAmount
+		p.PrincipalAmount = scaled.N4Ptr(s.PrincipalAmount)
+		p.InterestAmount = scaled.N4Ptr(s.InterestAmount)
 		p.PrincipalDisposition = &cashOut
 		p.InterestDisposition = &cashOut
 	}

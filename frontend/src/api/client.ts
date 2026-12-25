@@ -41,7 +41,7 @@ export class ApiError extends Error {
 // DEFAULT_TIMEOUT_MS bounds every request against a hung connection or a
 // backend that never responds (#360) — nothing else on the client side was
 // giving up on a stalled fetch. Comfortably under the server's own
-// HTTP_READ_TIMEOUT/HTTP_WRITE_TIMEOUT defaults (30s/60s) so the client times
+// BALANCES_HTTP_READ_TIMEOUT/BALANCES_HTTP_WRITE_TIMEOUT defaults (30s/60s) so the client times
 // out and surfaces an error before the server would have anyway.
 const DEFAULT_TIMEOUT_MS = 20_000;
 

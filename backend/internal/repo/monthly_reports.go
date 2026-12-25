@@ -63,7 +63,7 @@ type MonthlyReportRepo struct {
 }
 
 func NewMonthlyReportRepo(pool *sql.DB, opts ...Option) *MonthlyReportRepo {
-	return &MonthlyReportRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &MonthlyReportRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 // ListReports refreshes the household's reports if stale, then returns them
@@ -112,7 +112,7 @@ func (r *MonthlyReportRepo) GetReport(ctx context.Context, yearMonth time.Time) 
 	}
 	row, err := r.q.GetMonthlyReport(ctx, db.GetMonthlyReportParams{
 		HouseholdID: hid,
-		YearMonth:   monthFromIndex(monthIndex(yearMonth)),
+		YearMonth:   dbtime.NewDate(monthFromIndex(monthIndex(yearMonth))),
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -140,7 +140,7 @@ func (r *MonthlyReportRepo) ReportInflation(ctx context.Context) ([]db.Inflation
 	if err != nil {
 		return nil, decimal.Zero, fmt.Errorf("get household: %w", err)
 	}
-	return rates, hh.AssumedAnnualInflation, nil
+	return rates, hh.AssumedAnnualInflation.Decimal, nil
 }
 
 // Members returns the household's users, for resolving position-owner and
@@ -169,7 +169,7 @@ func (r *MonthlyReportRepo) GetPositionDetail(ctx context.Context, yearMonth tim
 		return nil, err
 	}
 	target := monthFromIndex(monthIndex(yearMonth))
-	if _, err := r.q.GetMonthlyReport(ctx, db.GetMonthlyReportParams{HouseholdID: hid, YearMonth: target}); err != nil {
+	if _, err := r.q.GetMonthlyReport(ctx, db.GetMonthlyReportParams{HouseholdID: hid, YearMonth: dbtime.NewDate(target)}); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -210,12 +210,15 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 
 	inputs, err := r.q.MaxReportInputUpdatedAt(ctx, db.MaxReportInputUpdatedAtParams{
 		HouseholdID: hid,
-		YearMonth:   last,
+		YearMonth:   dbtime.NewDate(last),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("report staleness watermark: %w", err)
 	}
-	watermark := reportInputWatermark(inputs)
+	watermark, err := reportInputWatermark(inputs)
+	if err != nil {
+		return nil, fmt.Errorf("report input watermark: %w", err)
+	}
 	existing, err := r.q.ListMonthlyReports(ctx, hid)
 	if err != nil {
 		return nil, fmt.Errorf("list monthly reports: %w", err)
@@ -228,22 +231,30 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 
 // reportInputWatermark is the newest updated_at across the twelve inputs the
 // query returns one column each for. An input with no rows is NULL and is
-// skipped (Postgres' GREATEST did the same; SQLite's multi-argument max() would
+// skipped (SQLite's multi-argument max() would
 // turn the whole answer NULL, which is why the maximum is taken here, ADR-0060
 // R5). A household with no inputs at all reads as the epoch, so no stored
 // report is stale on that account.
-func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) dbtime.Instant {
+func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) (dbtime.Instant, error) {
 	newest := dbtime.Instant{Time: time.Unix(0, 0).UTC(), Valid: true}
-	for _, at := range []dbtime.Instant{
+	for _, text := range []string{
 		in.AssetSnapshotsAt, in.LiabilitySnapshotsAt, in.ReceivableSnapshotsAt, in.InvestmentSnapshotsAt,
 		in.IncomeAt, in.InvestmentTransactionsAt, in.FxRatesAt,
 		in.AssetsAt, in.LiabilitiesAt, in.ReceivablesAt, in.InvestmentsAt, in.HouseholdsAt,
 	} {
-		if at.Valid && at.Time.After(newest.Time) {
+		// The query returns each maximum as text, '' for an input with no rows.
+		if text == "" {
+			continue
+		}
+		var at dbtime.Instant
+		if err := at.Scan(text); err != nil {
+			return dbtime.Instant{}, err
+		}
+		if at.Time.After(newest.Time) {
 			newest = at
 		}
 	}
-	return newest
+	return newest, nil
 }
 
 // needsRegen is the coarse-but-correct slice-1 staleness check: regenerate the
@@ -263,7 +274,7 @@ func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, waterm
 		if e.EngineVersion == nil || *e.EngineVersion != reportEngineVersion {
 			return true
 		}
-		have[monthIndex(e.YearMonth)] = e.GeneratedAt
+		have[monthIndex(e.YearMonth.Time)] = e.GeneratedAt
 	}
 	for _, rep := range reports {
 		gen, ok := have[monthIndex(rep.yearMonth)]
@@ -280,7 +291,7 @@ func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, waterm
 // writeReports prunes out-of-range cache rows and upserts every generated month
 // in one transaction.
 func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, first, last time.Time, reports []monthlyReportData) error {
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin report write: %w", err)
 	}
@@ -289,8 +300,8 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 
 	if err := qtx.DeleteMonthlyReportsOutsideRange(ctx, db.DeleteMonthlyReportsOutsideRangeParams{
 		HouseholdID: hid,
-		YearMonth:   first,
-		YearMonth_2: last,
+		YearMonth:   dbtime.NewDate(first),
+		YearMonth_2: dbtime.NewDate(last),
 	}); err != nil {
 		return fmt.Errorf("prune monthly reports: %w", err)
 	}
@@ -357,31 +368,31 @@ func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now dbtime.Instant)
 	}
 	params := db.UpsertMonthlyReportParams{
 		HouseholdID:           hid,
-		YearMonth:             rep.yearMonth,
-		NwTotal:               rep.nwTotal,
-		NwAssets:              rep.nwAssets,
-		NwLiabilities:         rep.nwLiabilities,
-		NwReceivables:         rep.nwReceivables,
-		NwInvestments:         rep.nwInvestments,
-		EarnedIncomeTotal:     ptr(rep.earnedIncome.total),
-		EarnedIncomeSalary:    ptr(rep.earnedIncome.salary),
-		EarnedIncomeBusiness:  ptr(rep.earnedIncome.business),
-		EarnedIncomeRental:    ptr(rep.earnedIncome.rental),
-		EarnedIncomePension:   ptr(rep.earnedIncome.pension),
-		EarnedIncomeInterest:  ptr(rep.earnedIncome.interest),
-		EarnedIncomeGift:      ptr(rep.earnedIncome.gift),
-		EarnedIncomeTaxRefund: ptr(rep.earnedIncome.taxRefund),
-		EarnedIncomeInsurance: ptr(rep.earnedIncome.insurance),
-		EarnedIncomeOther:     ptr(rep.earnedIncome.other),
+		YearMonth:             dbtime.NewDate(rep.yearMonth),
+		NwTotal:               scaled.N4(rep.nwTotal),
+		NwAssets:              scaled.N4(rep.nwAssets),
+		NwLiabilities:         scaled.N4(rep.nwLiabilities),
+		NwReceivables:         scaled.N4(rep.nwReceivables),
+		NwInvestments:         scaled.N4(rep.nwInvestments),
+		EarnedIncomeTotal:     scaled.N4Ptr(ptr(rep.earnedIncome.total)),
+		EarnedIncomeSalary:    scaled.N4Ptr(ptr(rep.earnedIncome.salary)),
+		EarnedIncomeBusiness:  scaled.N4Ptr(ptr(rep.earnedIncome.business)),
+		EarnedIncomeRental:    scaled.N4Ptr(ptr(rep.earnedIncome.rental)),
+		EarnedIncomePension:   scaled.N4Ptr(ptr(rep.earnedIncome.pension)),
+		EarnedIncomeInterest:  scaled.N4Ptr(ptr(rep.earnedIncome.interest)),
+		EarnedIncomeGift:      scaled.N4Ptr(ptr(rep.earnedIncome.gift)),
+		EarnedIncomeTaxRefund: scaled.N4Ptr(ptr(rep.earnedIncome.taxRefund)),
+		EarnedIncomeInsurance: scaled.N4Ptr(ptr(rep.earnedIncome.insurance)),
+		EarnedIncomeOther:     scaled.N4Ptr(ptr(rep.earnedIncome.other)),
 
-		EarnedIncomeTotalRoutine:    ptr(rep.earnedIncome.totalRoutine),
-		EarnedIncomeRentalRoutine:   ptr(rep.earnedIncome.rentalRoutine),
-		EarnedIncomePensionRoutine:  ptr(rep.earnedIncome.pensionRoutine),
-		EarnedIncomeInterestRoutine: ptr(rep.earnedIncome.interestRoutine),
-		AssetValueChange:            rep.assetValueChange, // nil on baseline
-		WriteOffs:                   rep.writeOffs,        // nil on baseline
-		TrackingChanges:             rep.trackingChanges,  // nil on baseline
-		DerivedLivingExpenses:       rep.livingExpenses,   // nil on baseline
+		EarnedIncomeTotalRoutine:    scaled.N4Ptr(ptr(rep.earnedIncome.totalRoutine)),
+		EarnedIncomeRentalRoutine:   scaled.N4Ptr(ptr(rep.earnedIncome.rentalRoutine)),
+		EarnedIncomePensionRoutine:  scaled.N4Ptr(ptr(rep.earnedIncome.pensionRoutine)),
+		EarnedIncomeInterestRoutine: scaled.N4Ptr(ptr(rep.earnedIncome.interestRoutine)),
+		AssetValueChange:            scaled.N4Ptr(rep.assetValueChange), // nil on baseline
+		WriteOffs:                   scaled.N4Ptr(rep.writeOffs),        // nil on baseline
+		TrackingChanges:             scaled.N4Ptr(rep.trackingChanges),  // nil on baseline
+		DerivedLivingExpenses:       scaled.N4Ptr(rep.livingExpenses),   // nil on baseline
 		UserBreakdowns:              ub,
 		StalePositions:              stale,
 		// All three lists are NOT NULL DEFAULT '[]' columns: written on every
@@ -396,34 +407,34 @@ func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now dbtime.Instant)
 		// Closing invested value per bucket — set on every month (a stock; seeds
 		// next month's opening rate base). Total is NwInvestments (ADR-0048
 		// amendment / INV-FINANCE-29).
-		InvestmentValueStock:       ptr(rep.investmentValue.stock),
-		InvestmentValueMutualFund:  ptr(rep.investmentValue.mutualFund),
-		InvestmentValueBond:        ptr(rep.investmentValue.bond),
-		InvestmentValueGold:        ptr(rep.investmentValue.gold),
-		InvestmentValueTimeDeposit: ptr(rep.investmentValue.timeDeposit),
-		InvestmentValueLow:         ptr(rep.investmentValue.low),
-		InvestmentValueMedium:      ptr(rep.investmentValue.medium),
-		InvestmentValueHigh:        ptr(rep.investmentValue.high),
+		InvestmentValueStock:       scaled.N4Ptr(ptr(rep.investmentValue.stock)),
+		InvestmentValueMutualFund:  scaled.N4Ptr(ptr(rep.investmentValue.mutualFund)),
+		InvestmentValueBond:        scaled.N4Ptr(ptr(rep.investmentValue.bond)),
+		InvestmentValueGold:        scaled.N4Ptr(ptr(rep.investmentValue.gold)),
+		InvestmentValueTimeDeposit: scaled.N4Ptr(ptr(rep.investmentValue.timeDeposit)),
+		InvestmentValueLow:         scaled.N4Ptr(ptr(rep.investmentValue.low)),
+		InvestmentValueMedium:      scaled.N4Ptr(ptr(rep.investmentValue.medium)),
+		InvestmentValueHigh:        scaled.N4Ptr(ptr(rep.investmentValue.high)),
 		NewID:                      uuid.New(),
 		Now:                        now,
 	}
 	ev := reportEngineVersion
 	params.EngineVersion = &ev
 	if rep.investmentReturn != nil { // suppressed on the baseline month
-		params.InvestmentReturnTotal = ptr(rep.investmentReturn.total)
-		params.InvestmentReturnStock = ptr(rep.investmentReturn.stock)
-		params.InvestmentReturnMutualFund = ptr(rep.investmentReturn.mutualFund)
-		params.InvestmentReturnBond = ptr(rep.investmentReturn.bond)
-		params.InvestmentReturnGold = ptr(rep.investmentReturn.gold)
-		params.InvestmentReturnTimeDeposit = ptr(rep.investmentReturn.timeDeposit)
+		params.InvestmentReturnTotal = scaled.N4Ptr(ptr(rep.investmentReturn.total))
+		params.InvestmentReturnStock = scaled.N4Ptr(ptr(rep.investmentReturn.stock))
+		params.InvestmentReturnMutualFund = scaled.N4Ptr(ptr(rep.investmentReturn.mutualFund))
+		params.InvestmentReturnBond = scaled.N4Ptr(ptr(rep.investmentReturn.bond))
+		params.InvestmentReturnGold = scaled.N4Ptr(ptr(rep.investmentReturn.gold))
+		params.InvestmentReturnTimeDeposit = scaled.N4Ptr(ptr(rep.investmentReturn.timeDeposit))
 		// Per-risk return mirrors per-subtype: nil on baseline, set on flow months
 		// (INV-FINANCE-29's risk partition).
-		params.InvestmentReturnLow = ptr(rep.investmentReturn.low)
-		params.InvestmentReturnMedium = ptr(rep.investmentReturn.medium)
-		params.InvestmentReturnHigh = ptr(rep.investmentReturn.high)
+		params.InvestmentReturnLow = scaled.N4Ptr(ptr(rep.investmentReturn.low))
+		params.InvestmentReturnMedium = scaled.N4Ptr(ptr(rep.investmentReturn.medium))
+		params.InvestmentReturnHigh = scaled.N4Ptr(ptr(rep.investmentReturn.high))
 	}
-	params.PassiveCouponCash = rep.passiveCouponCash     // nil on baseline
-	params.InvestmentPlacement = rep.investmentPlacement // nil on baseline
+	params.PassiveCouponCash = scaled.N4Ptr(rep.passiveCouponCash)     // nil on baseline
+	params.InvestmentPlacement = scaled.N4Ptr(rep.investmentPlacement) // nil on baseline
 	if err := checkReportFigures(params); err != nil {
 		return db.UpsertMonthlyReportParams{}, err
 	}
@@ -444,10 +455,11 @@ func checkReportFigures(p db.UpsertMonthlyReportParams) error {
 			}
 			f = f.Elem()
 		}
-		d, ok := f.Interface().(decimal.Decimal)
+		n, ok := f.Interface().(scaled.Num4)
 		if !ok {
 			continue
 		}
+		d := n.Decimal
 		// scaled's refusal is errs.ErrValueOutOfRange, a client 422, so it is left
 		// out of the chain: only ErrReportFigureOverflow wraps.
 		if scaled.Report.Check(d) != nil {
@@ -557,7 +569,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 			id: a.ID, name: a.DisplayName, group: groupAsset, subtype: a.Subtype, status: a.Status,
 			entryType:     a.EntryType,
 			ownershipType: a.OwnershipType,
-			soleOwnerID:   a.SoleOwnerUserID, terminatedAt: a.TerminatedAt, tagID: a.TagID,
+			soleOwnerID:   a.SoleOwnerUserID, terminatedAt: dbtime.TimePtr(a.TerminatedAt), tagID: a.TagID,
 		})
 	}
 	liabilities, err := r.q.ListLiabilitiesForReport(ctx, hid)
@@ -569,7 +581,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 			id: l.ID, name: l.DisplayName, group: groupLiability, subtype: l.Subtype, status: l.Status,
 			entryType:     l.EntryType,
 			ownershipType: l.OwnershipType,
-			soleOwnerID:   l.SoleOwnerUserID, terminatedAt: l.TerminatedAt, tagID: l.TagID,
+			soleOwnerID:   l.SoleOwnerUserID, terminatedAt: dbtime.TimePtr(l.TerminatedAt), tagID: l.TagID,
 		})
 	}
 	receivables, err := r.q.ListReceivablesForReport(ctx, hid)
@@ -581,7 +593,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 			id: rc.ID, name: rc.DisplayName, group: groupReceivable, status: rc.Status,
 			entryType:     rc.EntryType,
 			ownershipType: rc.OwnershipType,
-			soleOwnerID:   rc.SoleOwnerUserID, terminatedAt: rc.TerminatedAt, tagID: rc.TagID,
+			soleOwnerID:   rc.SoleOwnerUserID, terminatedAt: dbtime.TimePtr(rc.TerminatedAt), tagID: rc.TagID,
 		})
 	}
 	investments, err := r.q.ListInvestmentsForReport(ctx, hid)
@@ -597,7 +609,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 			status:      i.Status,
 			entryType:   i.EntryType,
 			riskProfile: i.RiskProfile,
-			soleOwnerID: i.SoleOwnerUserID, terminatedAt: i.TerminatedAt, tagID: i.TagID,
+			soleOwnerID: i.SoleOwnerUserID, terminatedAt: dbtime.TimePtr(i.TerminatedAt), tagID: i.TagID,
 			rolledFrom:        i.RolledFromInvestmentID,
 			couponDisposition: i.CouponDisposition,
 		}
@@ -608,10 +620,18 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 		// engine routes that terminal value here as cash_in, so it takes no
 		// synthetic TdPrincipal placement (which would understate the rolled-in
 		// interest and double-count against the rollover cash_in).
+		tdPrincipal, err := scaled.OptDec4(i.TdPrincipal)
+		if err != nil {
+			return reportEngineInput{}, fmt.Errorf("read time deposit principal: %w", err)
+		}
+		tdPlacement, err := dbtime.OptDate(i.TdPlacementDate)
+		if err != nil {
+			return reportEngineInput{}, fmt.Errorf("read time deposit placement date: %w", err)
+		}
 		if i.Subtype == "time_deposit" && i.RolledFromInvestmentID == nil &&
-			i.TdPrincipal != nil && i.TdPlacementDate != nil {
-			p.placementAmount = i.TdPrincipal
-			p.placementMonth = i.TdPlacementDate
+			tdPrincipal != nil && tdPlacement != nil {
+			p.placementAmount = tdPrincipal
+			p.placementMonth = tdPlacement
 			p.currency = i.NativeCurrency
 		}
 		in.positions = append(in.positions, p)
@@ -622,28 +642,28 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 		return in, fmt.Errorf("list asset snapshots for report: %w", err)
 	}
 	for _, s := range asnaps {
-		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth, amount: s.Amount, currency: s.Currency})
+		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth.Time, amount: s.Amount.Decimal, currency: s.Currency})
 	}
 	lsnaps, err := r.q.ListLiabilitySnapshotsForReport(ctx, hid)
 	if err != nil {
 		return in, fmt.Errorf("list liability snapshots for report: %w", err)
 	}
 	for _, s := range lsnaps {
-		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth, amount: s.Amount, currency: s.Currency})
+		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth.Time, amount: s.Amount.Decimal, currency: s.Currency})
 	}
 	rsnaps, err := r.q.ListReceivableSnapshotsForReport(ctx, hid)
 	if err != nil {
 		return in, fmt.Errorf("list receivable snapshots for report: %w", err)
 	}
 	for _, s := range rsnaps {
-		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth, amount: s.Amount, currency: s.Currency})
+		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth.Time, amount: s.Amount.Decimal, currency: s.Currency})
 	}
 	isnaps, err := r.q.ListInvestmentSnapshotsForReport(ctx, hid)
 	if err != nil {
 		return in, fmt.Errorf("list investment snapshots for report: %w", err)
 	}
 	for _, s := range isnaps {
-		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth, amount: s.Amount, currency: s.Currency})
+		in.snapshots = append(in.snapshots, reportSnapshot{positionID: s.PositionID, yearMonth: s.YearMonth.Time, amount: s.Amount.Decimal, currency: s.Currency})
 	}
 
 	incomes, err := r.q.ListIncomeForReport(ctx, hid)
@@ -652,7 +672,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 	}
 	for _, inc := range incomes {
 		in.income = append(in.income, reportIncome{
-			yearMonth: inc.Date, amount: inc.Amount, currency: inc.Currency, category: inc.Category,
+			yearMonth: inc.Date.Time, amount: inc.Amount.Decimal, currency: inc.Currency, category: inc.Category,
 			regularity:    inc.Regularity,
 			ownershipType: inc.OwnershipType, soleOwnerID: inc.SoleOwnerUserID,
 		})
@@ -664,9 +684,9 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 	}
 	for _, t := range txns {
 		in.transactions = append(in.transactions, reportTransaction{
-			investmentID: t.InvestmentID, yearMonth: t.TransactionDate, currency: t.Currency, txnType: t.TransactionType,
-			amount: t.Amount, quantity: t.Quantity,
-			principalAmount: t.PrincipalAmount, interestAmount: t.InterestAmount,
+			investmentID: t.InvestmentID, yearMonth: t.TransactionDate.Time, currency: t.Currency, txnType: t.TransactionType,
+			amount: t.Amount.Dec(), quantity: t.Quantity.Dec(),
+			principalAmount: t.PrincipalAmount.Dec(), interestAmount: t.InterestAmount.Dec(),
 			principalDisposition: t.PrincipalDisposition, interestDisposition: t.InterestDisposition,
 		})
 	}
@@ -691,7 +711,7 @@ func (r *MonthlyReportRepo) loadEngineInput(ctx context.Context, hid uuid.UUID, 
 		return in, fmt.Errorf("list fx rates for report: %w", err)
 	}
 	for _, fr := range rates {
-		in.fxRates = append(in.fxRates, reportFxRate{currency: fr.Currency, yearMonth: fr.YearMonth, rate: fr.Rate})
+		in.fxRates = append(in.fxRates, reportFxRate{currency: fr.Currency, yearMonth: fr.YearMonth.Time, rate: fr.Rate.Decimal})
 	}
 	return in, nil
 }

@@ -14,7 +14,7 @@ import (
 //
 // Decoding the envelope into the generated row structs cannot see an omission:
 // a missing key and a present zero both leave the Go zero value, so a snapshot
-// with no "amount" would restore as 0. Postgres' json_populate_recordset used to
+// with no "amount" would restore as 0. the old json_populate_recordset load used to
 // insert NULL for a missing key and let the NOT NULL column refuse it; the typed
 // load needs that refusal back, and SQLite's STRICT tables would not give it
 // (a zero is a valid INTEGER). So the keys each row actually carries are read

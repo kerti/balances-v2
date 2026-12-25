@@ -11,8 +11,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -142,7 +144,7 @@ func TestMonthlyReportRepo(t *testing.T) {
 
 		if _, err := q.UpdateAssetSnapshot(context.Background(), db.UpdateAssetSnapshotParams{
 			ID: janSnap, HouseholdID: alice.HouseholdID,
-			Amount: decimal.NewFromInt(150), Currency: "IDR", UpdatedBy: &alice.ID,
+			Amount: scaled.N4(decimal.NewFromInt(150)), Currency: "IDR", UpdatedBy: &alice.ID,
 			Now: testutil.Now(),
 		}); err != nil {
 			t.Fatalf("UpdateAssetSnapshot: %v", err)
@@ -242,8 +244,8 @@ func createAsset(t *testing.T, q *db.Queries, hid uuid.UUID, createdBy, soleOwne
 func createAssetSnapshot(t *testing.T, q *db.Queries, hid, assetID uuid.UUID, month time.Time, amount string) uuid.UUID {
 	t.Helper()
 	s, err := q.CreateAssetSnapshot(context.Background(), db.CreateAssetSnapshotParams{
-		ID: assetID, HouseholdID: hid, YearMonth: month,
-		Amount: decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: nil,
+		ID: assetID, HouseholdID: hid, YearMonth: dbtime.NewDate(month),
+		Amount: scaled.N4(decimal.RequireFromString(amount)), Currency: "IDR", CreatedBy: nil,
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	})

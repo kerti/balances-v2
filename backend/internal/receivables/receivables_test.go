@@ -314,7 +314,7 @@ func TestReceivableHandlers_CreateSnapshot(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusCreated)
 		body := decodeBody[db.ReceivableSnapshot](t, rec)
-		if !decimal.NewFromInt(5000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(5000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 5000000, got %s", body.Amount.String())
 		}
 	})
@@ -396,7 +396,7 @@ func TestReceivableHandlers_UpdateSnapshot(t *testing.T) {
 			})
 		requireStatus(t, rec, http.StatusOK)
 		body := decodeBody[db.ReceivableSnapshot](t, rec)
-		if !decimal.NewFromInt(2500000).Equal(body.Amount) {
+		if !decimal.NewFromInt(2500000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 2500000, got %s", body.Amount.String())
 		}
 	})

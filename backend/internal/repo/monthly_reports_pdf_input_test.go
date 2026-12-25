@@ -11,6 +11,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -39,7 +40,7 @@ func TestMonthlyReportRepo_PDFInputReads(t *testing.T) {
 		// exercised against a stored value, and add one monthly figure.
 		if _, err := q.UpdateHouseholdSettings(context.Background(), db.UpdateHouseholdSettingsParams{
 			ID: alice.HouseholdID, DisplayName: "AlicePDF's Household", ReportingCurrency: "IDR",
-			MultiCurrencyEnabled: false, AssumedAnnualInflation: decimal.RequireFromString("5.25"),
+			MultiCurrencyEnabled: false, AssumedAnnualInflation: scaled.N4(decimal.RequireFromString("5.25")),
 			UpdatedBy: &alice.ID,
 			Now:       testutil.Now(),
 		}); err != nil {

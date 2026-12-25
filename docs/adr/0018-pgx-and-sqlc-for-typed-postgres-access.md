@@ -115,3 +115,25 @@ SQLite changes a driver and a schema rather than every file. This amends the "Wh
 
 The engine and mapping parts of this ADR (Postgres, `DECIMAL`, `JSONB`) are superseded by ADR-0060 at the
 swap (slice 6).
+
+## Amendment (2026-12-26): sqlc targets SQLite; pgx is gone (ADR-0060 R3 to R5, slice 6, #1076)
+
+The slice-4 amendment above said the engine and mapping parts follow at the swap; this is the swap.
+
+- **Engine:** `sqlc.yaml` is `engine: sqlite` over `database/sql`; the driver is `modernc.org/sqlite`
+  (pure Go, `CGO_ENABLED=0`). `pgx`, `pgconn`, `pgxpool`, `lib/pq` and `testcontainers-go` are out of
+  `go.mod`; the `= ANY(...)` queries are `sqlc.slice`.
+- **Mapping:** a STRICT table has only `INTEGER` and `TEXT`, so one `sqlc.yaml` override per typed column
+  (about 250) says what Go type each is: `uuid.UUID`, `dbtime.Instant`, `dbtime.Date`, `scaled.Num4` /
+  `Num8` (a decimal behind a scaled integer; the wrapper's `Value` refuses what the column cannot hold,
+  so the error surfaces at the write), `bool`, and `dbjson.Text` for the seven JSON columns
+  (`[]byte` binds as a BLOB, which a STRICT TEXT column refuses). `TestSqlcOverridesCoverEveryTypedColumn`
+  holds the list to the schema column by column, so a new column without its override fails the build
+  instead of compiling to a bare string.
+- **Settled shapes** (slice 0 findings): `UPDATE ... FROM` is an `IN`-subselect or a correlated `EXISTS`;
+  `$N` is `?N`; every scalar parameter precedes a `sqlc.slice` (`sqlc.arg` after one silently
+  mis-binds, and `TestQueries_NoScalarParameterFollowsASlice` guards it); an upsert's `DO UPDATE SET`
+  uses `EXCLUDED.col`, never `sqlc.arg` (sqlc leaves it unexpanded); aggregates are cast; the query files
+  are pure ASCII (a non-ASCII byte garbles the statements after it). `TestEveryGeneratedQueryPreparesAgainstTheBaseline` prepares
+  every generated query against the migrated baseline.
+- **Unchanged:** SQL-first, sqlc's role, committed generated code, repositories owning tenancy.

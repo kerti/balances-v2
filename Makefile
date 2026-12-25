@@ -1,25 +1,26 @@
-.PHONY: help brand up down logs ps backend-run backend-build backend-test backend-migrate-up backend-migrate-down backend-migrate-status backend-tidy backend-sqlc backend-sqlc-check backend-gen-ts-types backend-gen-ts-types-check licenses licenses-check frontend-install frontend-dev frontend-build backend-stop backend-restart frontend-stop frontend-restart restart servers-status e2e-db-create e2e-build e2e-seed e2e-backend e2e-mock-oidc e2e upgrade-contract preview preview-stop preview-reset start-task check qa-matrix qa-strict qa-gaps session-token hooks-install setup
+.PHONY: help brand up down logs ps backend-run backend-build backend-test backend-migrate-up backend-migrate-down backend-migrate-status backend-tidy backend-sqlc backend-sqlc-check backend-gen-ts-types backend-gen-ts-types-check licenses licenses-check frontend-install frontend-dev frontend-build backend-stop backend-restart frontend-stop frontend-restart restart servers-status e2e-build e2e-seed e2e-backend e2e-mock-oidc e2e e2e-ci upgrade-contract preview preview-stop preview-reset start-task check qa-matrix qa-strict qa-gaps session-token hooks-install setup
 
 # `make` with no target prints help.
 .DEFAULT_GOAL := help
 
 -include .env
+# Every setting the app reads carries the BALANCES_ prefix (ADR-0060 R10); .env is
+# exported to every recipe below.
 # Dev backend port (port grid: Uruni ADR-052): Vite holds 16710 in dev and proxies /api here.
-PORT ?= 16711
+BALANCES_PORT ?= 16711
+# The dev database is one SQLite file at the repo root (gitignored), opened by every
+# recipe that runs the backend; a developer's .env can point it elsewhere. The e2e,
+# preview and upgrade databases are their own files, never this one.
+BALANCES_DATABASE_PATH ?= $(CURDIR)/balances.db
 export
 
-# Dev scaffolding (postgres + mailpit) lives in docker-compose.dev.yml; the
-# repo-root docker-compose.yml is the operator self-host stack (ADR-0037).
+# Dev scaffolding (mailpit only: the database is a file) lives in
+# docker-compose.dev.yml; the repo-root docker-compose.yml is the operator
+# self-host stack (ADR-0037).
 DEV_COMPOSE := docker-compose.dev.yml
 
-# Pin the compose project name so container names (and thus PG_CONTAINER below)
-# are deterministic regardless of the clone directory name — without this,
-# Compose derives the project name from the containing folder, so cloning
-# under anything other than `balances-v2` silently breaks `docker exec
-# $(PG_CONTAINER)` (e2e-db-create, session-token) with a confusing "no such
-# container" error (issue #369). e2e-db-create is the only remaining direct
-# `docker exec $(PG_CONTAINER)` user — session-token (#361) mints via the Go
-# CLI (DATABASE_URL from .env) instead.
+# Pin the compose project name so mailpit's container name is deterministic
+# regardless of the clone directory name (issue #369).
 COMPOSE_PROJECT_NAME := balances-v2
 
 # Background dev-server logs. tail -f to follow.
@@ -27,34 +28,31 @@ BACKEND_LOG  := /tmp/balances-backend.log
 FRONTEND_LOG := /tmp/balances-frontend.log
 
 # Port the backend serves on (matches config default); used by the readiness
-# poll in `backend-restart`. Override by setting PORT in .env.
-BACKEND_PORT := $(PORT)
+# poll in `backend-restart`. Override by setting BALANCES_PORT in .env.
+BACKEND_PORT := $(BALANCES_PORT)
 
-# E2E (ADR-0024): a dedicated database in the same Postgres container, plus the
-# backend pointed at it. PG_CONTAINER / PG_USER match docker-compose defaults
-# (name fixed by COMPOSE_PROJECT_NAME above, not the clone directory).
-# E2E_DATABASE_URL is DATABASE_URL with the db name swapped to balances_e2e, so
-# it inherits host/port/credentials from .env without duplicating them.
-PG_CONTAINER := balances-v2-postgres-1
-PG_USER      := balances
-PG_DB        := balances
-E2E_DB       := balances_e2e
+# E2E (ADR-0024): a dedicated SQLite file, plus the backend pointed at it. The file
+# must be named balances_e2e.db: seed-e2e empties every table and refuses any other
+# name, so it cannot be aimed at the dev database. Each clone gets its own file.
+E2E_DIR      := $(CURDIR)/.e2e
+E2E_DB       := balances_e2e.db
 E2E_BIN      := /tmp/balances-e2e
-E2E_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(E2E_DB)?|')
+E2E_DATABASE_PATH := $(E2E_DIR)/$(E2E_DB)
 
-# Upgrade contract (#368/#229): a throwaway DB, recreated empty each run, that
-# the previous release tag's binary migrates first and HEAD's binary migrates on
-# top of — never the dev DB. UPGRADE_PORT keeps the boot check off the dev ports.
-UPGRADE_DB   := balances_upgrade
-UPGRADE_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(UPGRADE_DB)?|')
+# Upgrade contract (#368/#229): a throwaway database file, recreated empty each
+# run, that the previous release tag's binary migrates first and HEAD's binary
+# migrates on top of — never the dev DB. UPGRADE_PORT keeps the boot check off
+# the dev ports. The script skips itself until a release tag is a SQLite build.
+UPGRADE_DIR  := $(CURDIR)/.upgrade
+UPGRADE_DATABASE_PATH := $(UPGRADE_DIR)/balances_upgrade.db
 UPGRADE_PORT := 16715
 
-# Preview (#1032): the release build, locally, on grid role 4. Its own DB
-# (kept between runs; `preview-reset` wipes it), never dev or e2e.
+# Preview (#1032): the release build, locally, on grid role 4. Its own database
+# file (kept between runs; `preview-reset` deletes it), never dev or e2e.
 PREVIEW_PORT := 16714
 PREVIEW_URL  ?= http://localhost:$(PREVIEW_PORT)
-PREVIEW_DB   := balances_preview
-PREVIEW_DATABASE_URL := $(shell echo "$(DATABASE_URL)" | sed 's|/balances?|/$(PREVIEW_DB)?|')
+PREVIEW_DIR  := $(CURDIR)/.preview
+PREVIEW_DATABASE_PATH := $(PREVIEW_DIR)/balances_preview.db
 PREVIEW_BIN  := /tmp/balances-preview
 PREVIEW_PID  := /tmp/balances-preview.pid
 PREVIEW_LOG  := /tmp/balances-preview.log
@@ -64,7 +62,7 @@ help:
 	@echo "balances-v2 — make targets (run 'make <target>')"
 	@echo ""
 	@echo "Docker (compose stack):"
-	@echo "  up                      start the stack (postgres etc.) in the background"
+	@echo "  up                      start the dev stack (mailpit) in the background"
 	@echo "  down                    stop the stack"
 	@echo "  logs                    follow compose logs"
 	@echo "  ps                      show compose service status"
@@ -101,18 +99,18 @@ help:
 	@echo "  servers-status          show which dev servers are running"
 	@echo ""
 	@echo "E2E (Playwright; ADR-0024):"
-	@echo "  e2e                     full run — create+seed db, start mock OIDC, run suite"
-	@echo "  e2e-db-create           create the balances_e2e database if missing"
+	@echo "  e2e                     full run — seed the e2e database file, start mock OIDC, run suite"
+	@echo "  e2e-ci                  the same run, as CI invokes it"
 	@echo "  e2e-build               build the shared e2e backend binary ($(E2E_BIN))"
-	@echo "  e2e-seed                migrate + reset balances_e2e to the fixture"
-	@echo "  e2e-backend             run the backend against balances_e2e (foreground)"
-	@echo "  upgrade-contract        migrate prev release tag -> HEAD on a throwaway DB + boot check (#368)"
+	@echo "  e2e-seed                migrate + reset the e2e database file to the fixture"
+	@echo "  e2e-backend             run the backend against the e2e database file (foreground)"
+	@echo "  upgrade-contract        migrate prev release tag -> HEAD on a throwaway DB + boot check (#368; skips until a tag is a SQLite build)"
 	@echo "  e2e-mock-oidc           run the fake OIDC provider (foreground, :16718)"
 	@echo ""
 	@echo "Release build, locally (#1032):"
 	@echo "  preview                 build the release binary + SPA, serve on :$(PREVIEW_PORT) in the background (log: $(PREVIEW_LOG))"
 	@echo "  preview-stop            stop the preview"
-	@echo "  preview-reset           stop the preview and wipe its database ($(PREVIEW_DB))"
+	@echo "  preview-reset           stop the preview and delete its database file"
 	@echo ""
 	@echo "Workflow helpers (terse output; see docs/agents/dev.md):"
 	@echo "  start-task              pre-flight: clean tree? GitHub access? then sync main"
@@ -345,8 +343,9 @@ restart: backend-restart frontend-restart
 e2e-build:
 	@( cd backend && go build -o $(E2E_BIN) ./cmd/balances )
 
-e2e: e2e-db-create e2e-build
-	@DATABASE_URL="$(E2E_DATABASE_URL)" $(E2E_BIN) seed-e2e
+e2e: e2e-build
+	@mkdir -p $(E2E_DIR)
+	@BALANCES_DATABASE_PATH="$(E2E_DATABASE_PATH)" $(E2E_BIN) seed-e2e
 	@$(E2E_BIN) mock-oidc & \
 	  MOCK_PID=$$!; \
 	  trap "kill $$MOCK_PID 2>/dev/null" EXIT; \
@@ -354,58 +353,44 @@ e2e: e2e-db-create e2e-build
 	    curl -sf http://localhost:16718/.well-known/openid-configuration >/dev/null && break; \
 	    sleep 0.2; \
 	  done; \
-	  ( cd frontend && E2E_DATABASE_URL="$(E2E_DATABASE_URL)" E2E_BACKEND_BIN="$(E2E_BIN)" npm run test:e2e -- $(E2E_ARGS) )
+	  ( cd frontend && BALANCES_E2E_DATABASE_PATH="$(E2E_DATABASE_PATH)" BALANCES_E2E_BACKEND_BIN="$(E2E_BIN)" npm run test:e2e -- $(E2E_ARGS) )
 
-# CI variant of `e2e` (issue #70). Differs only in the DB-create step: CI runs a
-# GitHub `services: postgres` reachable on localhost — there is no docker
-# container to `docker exec` into — and the balances_e2e DB is created by the
-# service's POSTGRES_DB, so e2e-db-create is skipped. E2E_ARGS forwards Playwright
-# flags, e.g. `make e2e-ci E2E_ARGS='--grep @smoke'` for the per-PR smoke gate.
-e2e-ci: e2e-build
-	@DATABASE_URL="$(E2E_DATABASE_URL)" $(E2E_BIN) seed-e2e
-	@$(E2E_BIN) mock-oidc & \
-	  MOCK_PID=$$!; \
-	  trap "kill $$MOCK_PID 2>/dev/null" EXIT; \
-	  for i in $$(seq 1 50); do \
-	    curl -sf http://localhost:16718/.well-known/openid-configuration >/dev/null && break; \
-	    sleep 0.2; \
-	  done; \
-	  ( cd frontend && E2E_DATABASE_URL="$(E2E_DATABASE_URL)" E2E_BACKEND_BIN="$(E2E_BIN)" npm run test:e2e -- $(E2E_ARGS) )
+# The CI entry point (issue #70). It used to differ from `e2e` only in skipping the
+# docker-exec database create; the database is a file now, so there is nothing to
+# skip and the two are one recipe. E2E_ARGS forwards Playwright flags, e.g.
+# `make e2e-ci E2E_ARGS='--grep @smoke'` for the per-PR smoke gate.
+e2e-ci: e2e
 
 e2e-mock-oidc:
 	@( cd backend && go run ./cmd/balances mock-oidc )
 
-e2e-db-create:
-	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
-	  "SELECT 1 FROM pg_database WHERE datname='$(E2E_DB)'" | grep -q 1 \
-	  || docker exec $(PG_CONTAINER) createdb -U $(PG_USER) $(E2E_DB)
-	@echo "e2e db: $(E2E_DB) ready"
+e2e-seed:
+	@mkdir -p $(E2E_DIR)
+	@( cd backend && BALANCES_DATABASE_PATH="$(E2E_DATABASE_PATH)" go run ./cmd/balances seed-e2e )
 
-e2e-seed: e2e-db-create
-	@( cd backend && DATABASE_URL="$(E2E_DATABASE_URL)" go run ./cmd/balances seed-e2e )
-
-e2e-backend: e2e-db-create
-	@( cd backend && DATABASE_URL="$(E2E_DATABASE_URL)" go run ./cmd/balances serve )
+e2e-backend: e2e-seed
+	@( cd backend && BALANCES_DATABASE_PATH="$(E2E_DATABASE_PATH)" go run ./cmd/balances serve )
 
 # upgrade-contract: prove HEAD's migrations apply cleanly on top of the previous
 # release tag's schema and the app boots on the result (#368, automates #229).
-# Recreates a throwaway DB in the running container each run (FORCE-drops any
-# stale connections); leaves the dev DB untouched. PREV_REF overrides the
-# baseline (defaults to the most recent tag reachable from HEAD).
+# Starts from an empty throwaway database file each run; leaves the dev DB
+# untouched. PREV_REF overrides the baseline (defaults to the most recent tag
+# reachable from HEAD). Until a release tag is itself a SQLite build (the first is
+# v0.11.0-alpha.1) there is no SQLite schema to upgrade from, so the script says
+# so and exits 0; it un-guards by itself the moment the baseline tag carries
+# backend/internal/dbconn.
 upgrade-contract:
-	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
-	  "DROP DATABASE IF EXISTS $(UPGRADE_DB) WITH (FORCE)" >/dev/null
-	@docker exec $(PG_CONTAINER) createdb -U $(PG_USER) $(UPGRADE_DB)
-	@DATABASE_URL="$(UPGRADE_DATABASE_URL)" HEALTHZ_PORT=$(UPGRADE_PORT) bash scripts/upgrade-contract.sh; \
+	@mkdir -p $(UPGRADE_DIR)
+	@rm -f $(UPGRADE_DATABASE_PATH) $(UPGRADE_DATABASE_PATH)-wal $(UPGRADE_DATABASE_PATH)-shm
+	@BALANCES_DATABASE_PATH="$(UPGRADE_DATABASE_PATH)" HEALTHZ_PORT=$(UPGRADE_PORT) bash scripts/upgrade-contract.sh; \
 	  status=$$?; \
-	  docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
-	    "DROP DATABASE IF EXISTS $(UPGRADE_DB) WITH (FORCE)" >/dev/null || true; \
+	  rm -f $(UPGRADE_DATABASE_PATH) $(UPGRADE_DATABASE_PATH)-wal $(UPGRADE_DATABASE_PATH)-shm; \
 	  exit $$status
 
 # ----- preview: the release build, locally (#1032) -------------------------
-# Builds the way the Dockerfile does (VITE_APP_VERSION + -ldflags version, SPA
-# served from WEB_DIR) and runs it in the background on 16714 against its own
-# database. Local sign-in only (Google off), so it works from a phone too.
+# Builds the way the Dockerfile does (BALANCES_VITE_APP_VERSION + -ldflags version, SPA
+# served from BALANCES_WEB_DIR) and runs it in the background on 16714 against its own
+# database file. Local sign-in only (Google off), so it works from a phone too.
 # .env is exported to every recipe, so the URL/demo overrides are unset here:
 # the preview must look like a release, not the dev backend.
 preview: preview-stop
@@ -413,19 +398,17 @@ preview: preview-stop
 	  echo "✗ :$(PREVIEW_PORT) is held by a process make preview did not start:" >&2; \
 	  lsof -nP -iTCP:$(PREVIEW_PORT) -sTCP:LISTEN >&2; exit 1; \
 	fi
-	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
-	  "SELECT 1 FROM pg_database WHERE datname='$(PREVIEW_DB)'" | grep -q 1 \
-	  || docker exec $(PG_CONTAINER) createdb -U $(PG_USER) $(PREVIEW_DB)
+	@mkdir -p $(PREVIEW_DIR)
 	@echo "preview: building $(PREVIEW_VERSION)"
-	@( cd frontend && VITE_APP_VERSION=$(PREVIEW_VERSION) npm run build ) > $(PREVIEW_LOG) 2>&1 \
+	@( cd frontend && BALANCES_VITE_APP_VERSION=$(PREVIEW_VERSION) npm run build ) > $(PREVIEW_LOG) 2>&1 \
 	  || { echo "✗ frontend build failed — tail of $(PREVIEW_LOG):" >&2; tail -n 20 $(PREVIEW_LOG) >&2; exit 1; }
 	@( cd backend && CGO_ENABLED=0 go build -trimpath -tags timetzdata \
 	  -ldflags="-s -w -X github.com/kerti/balances-v2/backend/internal/version.Version=$(PREVIEW_VERSION)" \
 	  -o $(PREVIEW_BIN) ./cmd/balances ) >> $(PREVIEW_LOG) 2>&1 \
 	  || { echo "✗ backend build failed — tail of $(PREVIEW_LOG):" >&2; tail -n 20 $(PREVIEW_LOG) >&2; exit 1; }
-	@env -u FRONTEND_URL -u BACKEND_URL -u OAUTH_REDIRECT_URL -u DEMO_MODE \
-	  DATABASE_URL="$(PREVIEW_DATABASE_URL)" PORT=$(PREVIEW_PORT) APP_URL="$(PREVIEW_URL)" \
-	  WEB_DIR="$(CURDIR)/frontend/dist" AUTH_GOOGLE_ENABLED=false AUTH_LOCAL_ENABLED=true \
+	@env -u BALANCES_FRONTEND_URL -u BALANCES_BACKEND_URL -u BALANCES_OAUTH_REDIRECT_URL -u BALANCES_DEMO_MODE \
+	  BALANCES_DATABASE_PATH="$(PREVIEW_DATABASE_PATH)" BALANCES_PORT=$(PREVIEW_PORT) BALANCES_APP_URL="$(PREVIEW_URL)" \
+	  BALANCES_WEB_DIR="$(CURDIR)/frontend/dist" BALANCES_AUTH_GOOGLE_ENABLED=false BALANCES_AUTH_LOCAL_ENABLED=true \
 	  nohup $(PREVIEW_BIN) serve >> $(PREVIEW_LOG) 2>&1 < /dev/null & echo $$! > $(PREVIEW_PID)
 	@for i in $$(seq 1 100); do \
 	  curl -fsS http://localhost:$(PREVIEW_PORT)/healthz >/dev/null 2>&1 && { echo "preview: $(PREVIEW_URL) (pid $$(cat $(PREVIEW_PID)), log: $(PREVIEW_LOG))"; exit 0; }; \
@@ -448,9 +431,8 @@ preview-stop:
 	fi
 
 preview-reset: preview-stop
-	@docker exec $(PG_CONTAINER) psql -U $(PG_USER) -d postgres -tAc \
-	  "DROP DATABASE IF EXISTS $(PREVIEW_DB) WITH (FORCE)" >/dev/null
-	@echo "preview db: $(PREVIEW_DB) wiped (recreated on the next make preview)"
+	@rm -f $(PREVIEW_DATABASE_PATH) $(PREVIEW_DATABASE_PATH)-wal $(PREVIEW_DATABASE_PATH)-shm
+	@echo "preview db: $(PREVIEW_DATABASE_PATH) deleted (recreated on the next make preview)"
 
 servers-status:
 	@if pgrep -f 'cmd/balances serve' >/dev/null; then \

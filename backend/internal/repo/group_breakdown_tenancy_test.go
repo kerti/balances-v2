@@ -10,8 +10,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -32,8 +34,8 @@ func createUSDAsset(t *testing.T, q *db.Queries, hid uuid.UUID, subtype string) 
 func createSnapshotIn(t *testing.T, q *db.Queries, hid, assetID uuid.UUID, month time.Time, amount, currency string) {
 	t.Helper()
 	if _, err := q.CreateAssetSnapshot(context.Background(), db.CreateAssetSnapshotParams{
-		ID: assetID, HouseholdID: hid, YearMonth: month,
-		Amount: decimal.RequireFromString(amount), Currency: currency,
+		ID: assetID, HouseholdID: hid, YearMonth: dbtime.NewDate(month),
+		Amount: scaled.N4(decimal.RequireFromString(amount)), Currency: currency,
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -58,7 +60,7 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
-		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		MultiCurrencyEnabled: true, AssumedAnnualInflation: scaled.N4(decimal.Zero), UpdatedBy: &alice.ID,
 		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
@@ -82,7 +84,7 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 
 	// USD's first rate is February; January has none.
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
-		HouseholdID: alice.HouseholdID, YearMonth: feb, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		HouseholdID: alice.HouseholdID, YearMonth: dbtime.NewDate(feb), Currency: "USD", Rate: scaled.N8(decimal.NewFromInt(15000)),
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -106,7 +108,7 @@ func TestMonthlyReportRepo_GroupBreakdown(t *testing.T) {
 	}
 	for _, m := range b.Months {
 		row := mustMonth(t, rows, m.YearMonth)
-		if !m.Total.Equal(row.NwAssets) {
+		if !m.Total.Equal(row.NwAssets.Decimal) {
 			t.Errorf("%s: hub total %s != stored nw_assets %s", m.YearMonth.Format("2006-01"), m.Total, row.NwAssets)
 		}
 	}
@@ -180,7 +182,7 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
-		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		MultiCurrencyEnabled: true, AssumedAnnualInflation: scaled.N4(decimal.Zero), UpdatedBy: &alice.ID,
 		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
@@ -213,7 +215,7 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 
 	// USD's first rate is February; January has none.
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
-		HouseholdID: alice.HouseholdID, YearMonth: feb, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		HouseholdID: alice.HouseholdID, YearMonth: dbtime.NewDate(feb), Currency: "USD", Rate: scaled.N8(decimal.NewFromInt(15000)),
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -237,7 +239,7 @@ func TestMonthlyReportRepo_GroupBreakdownReceivable(t *testing.T) {
 	}
 	for _, m := range b.Months {
 		row := mustMonth(t, rows, m.YearMonth)
-		if !m.Total.Equal(row.NwReceivables) {
+		if !m.Total.Equal(row.NwReceivables.Decimal) {
 			t.Errorf("%s: hub total %s != stored nw_receivables %s", m.YearMonth.Format("2006-01"), m.Total, row.NwReceivables)
 		}
 		if len(m.BySubtype) != 0 {

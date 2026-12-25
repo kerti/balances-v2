@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -66,7 +67,7 @@ func TestUpdateAssetLifecycle_RejectsStatusMismatchedWithSubtype(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBankAccount: %v", err)
 	}
-	if _, err := tdb.Pool.ExecContext(ctx, "UPDATE assets SET status = 'sold', terminated_at = $2 WHERE id = $1", legacy.Asset.ID, termDate); err != nil {
+	if _, err := tdb.Pool.ExecContext(ctx, "UPDATE assets SET status = 'sold', terminated_at = ?2 WHERE id = ?1", legacy.Asset.ID, dbtime.NewDate(termDate)); err != nil {
 		t.Fatalf("seed legacy sold: %v", err)
 	}
 	note := "fixed the note"

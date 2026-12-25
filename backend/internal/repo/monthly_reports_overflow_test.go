@@ -46,7 +46,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 		t.Helper()
 		var n int
 		if err := tdb.Pool.QueryRowContext(context.Background(),
-			`SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, alice.HouseholdID).Scan(&n); err != nil {
+			`SELECT COUNT(*) FROM monthly_reports WHERE household_id = ?1`, alice.HouseholdID).Scan(&n); err != nil {
 			t.Fatalf("count reports: %v", err)
 		}
 		return n
@@ -74,8 +74,8 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 	cached := func() []cachedRow {
 		t.Helper()
 		rows, err := tdb.Pool.QueryContext(context.Background(),
-			`SELECT year_month::text, nw_total::text, generated_at::text FROM monthly_reports
-			 WHERE household_id = $1 ORDER BY year_month`, alice.HouseholdID)
+			`SELECT year_month, nw_total, generated_at FROM monthly_reports
+			 WHERE household_id = ?1 ORDER BY year_month`, alice.HouseholdID)
 		if err != nil {
 			t.Fatalf("read cache: %v", err)
 		}
@@ -120,7 +120,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 
 	t.Run("an overflow with no earlier cache fails and stores nothing", func(t *testing.T) {
 		// Start from an empty cache so "nothing stored" is observable.
-		if _, err := tdb.Pool.ExecContext(context.Background(), `DELETE FROM monthly_reports WHERE household_id = $1`, alice.HouseholdID); err != nil {
+		if _, err := tdb.Pool.ExecContext(context.Background(), `DELETE FROM monthly_reports WHERE household_id = ?1`, alice.HouseholdID); err != nil {
 			t.Fatalf("clear cache: %v", err)
 		}
 		rows, err := r.ListReports(aliceCtx)
@@ -148,7 +148,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 
 	t.Run("editing an input clears it", func(t *testing.T) {
 		if _, err := tdb.Pool.ExecContext(context.Background(),
-			`UPDATE asset_snapshots SET amount = 0, updated_at = now() WHERE id = $1`, snapshotIDs[len(snapshotIDs)-1]); err != nil {
+			`UPDATE asset_snapshots SET amount = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1`, snapshotIDs[len(snapshotIDs)-1]); err != nil {
 			t.Fatalf("edit: %v", err)
 		}
 		if _, err := r.ListReports(aliceCtx); err != nil {

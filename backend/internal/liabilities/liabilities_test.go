@@ -156,7 +156,7 @@ func TestLiabilityHandlers_Create(t *testing.T) {
 		if body.Subtype != "personal" {
 			t.Errorf("subtype: got %q", body.Subtype)
 		}
-		if body.Principal == nil || !decimal.NewFromInt(5000000).Equal(*body.Principal) {
+		if body.Principal == nil || !decimal.NewFromInt(5000000).Equal(body.Principal.Decimal) {
 			t.Errorf("principal: got %v", body.Principal)
 		}
 	})
@@ -351,7 +351,7 @@ func TestLiabilityHandlers_CreateSnapshot(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusCreated)
 		body := decodeBody[db.LiabilitySnapshot](t, rec)
-		if !decimal.NewFromInt(4500000).Equal(body.Amount) {
+		if !decimal.NewFromInt(4500000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 4500000, got %s", body.Amount.String())
 		}
 	})
@@ -433,7 +433,7 @@ func TestLiabilityHandlers_UpdateSnapshot(t *testing.T) {
 			})
 		requireStatus(t, rec, http.StatusOK)
 		body := decodeBody[db.LiabilitySnapshot](t, rec)
-		if !decimal.NewFromInt(8000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(8000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 8000000, got %s", body.Amount.String())
 		}
 	})

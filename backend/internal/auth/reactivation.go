@@ -18,7 +18,7 @@ import (
 )
 
 // Founder-assisted in-app member reactivation (ADR-0039/#283). The no-mail home
-// deploy (EMAIL_ENABLED=false) needs a way to bring a member back in without the
+// deploy (BALANCES_EMAIL_ENABLED=false) needs a way to bring a member back in without the
 // operator CLI: after a restore, local members land DORMANT (a users row with no
 // google_sub and no local_credentials — see ADR-0036/0039), unable to sign in.
 // The founder reactivates them from the UI, minting a per-member one-time

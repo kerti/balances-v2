@@ -56,7 +56,7 @@ func (r *AssetRepo) AssetTimeSeries(ctx context.Context) ([]AssetTimeSeries, err
 		positionSnaps := snapsByID[a.ID]
 		valueSeries := make([]ValuePoint, 0, len(positionSnaps))
 		for _, s := range positionSnaps {
-			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth, Amount: s.Amount})
+			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth.Time, Amount: s.Amount.Decimal})
 		}
 		out = append(out, AssetTimeSeries{AssetID: a.ID, ValueSeries: valueSeries})
 	}

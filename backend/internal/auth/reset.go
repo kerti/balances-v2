@@ -253,7 +253,7 @@ var errResetTokenInvalid = errors.New("reset token not valid")
 // user's other outstanding reset tokens. Returns errResetTokenInvalid when the
 // conditional consume matches nothing; that rolls everything back.
 func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordHash string) (uuid.UUID, error) {
-	tx, err := dbtx.Begin(ctx, h.pool, h.now)
+	ctx, tx, err := dbtx.Begin(ctx, h.pool, h.now)
 	if err != nil {
 		return uuid.Nil, err
 	}

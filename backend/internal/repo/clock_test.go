@@ -12,12 +12,13 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
-// The application's clock replaces the database's now() (ADR-0060 R2). A unit
+// The application's clock replaces the database's clock (ADR-0060 R2). A unit
 // of work reads it once and every row it writes carries that one instant,
 // because the cascade-undo queries and `archivedWith` match rows by *equal*
 // instants. These tests drive the repos with a fake clock that advances once per
@@ -62,11 +63,14 @@ func (c *stepClock) readCount() int {
 // getter that hides archived rows cannot fake the answer.
 func instantOf(t *testing.T, pool *sql.DB, table, col string, id uuid.UUID) *time.Time {
 	t.Helper()
-	var ts *time.Time
-	if err := pool.QueryRowContext(context.Background(), "SELECT "+col+" FROM "+table+" WHERE id = $1", id).Scan(&ts); err != nil {
+	var at dbtime.Instant
+	if err := pool.QueryRowContext(context.Background(), "SELECT "+col+" FROM "+table+" WHERE id = ?1", id).Scan(&at); err != nil {
 		t.Fatalf("read %s.%s: %v", table, col, err)
 	}
-	return ts
+	if !at.Valid {
+		return nil
+	}
+	return &at.Time
 }
 
 func requireInstant(t *testing.T, what string, got *time.Time, want time.Time) {
@@ -75,6 +79,8 @@ func requireInstant(t *testing.T, what string, got *time.Time, want time.Time) {
 		t.Errorf("%s = NULL, want %s", what, want.Format(time.RFC3339Nano))
 		return
 	}
+	// An instant is stored at the millisecond (R3): the loss is declared here.
+	want = dbtime.NewInstant(want).Truncated().Time
 	if !got.Equal(want) {
 		t.Errorf("%s = %s, want %s", what, got.UTC().Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
 	}
@@ -92,6 +98,12 @@ func requireOneReading(t *testing.T, clk *stepClock, before int, what string) {
 func countRows(t *testing.T, pool *sql.DB, sql string, args ...any) int {
 	t.Helper()
 	var n int
+	// A time.Time argument is an instant: it goes in as the stored form.
+	for i, a := range args {
+		if at, ok := a.(time.Time); ok {
+			args[i] = dbtime.NewInstant(at)
+		}
+	}
 	if err := pool.QueryRowContext(context.Background(), sql, args...).Scan(&n); err != nil {
 		t.Fatalf("count %q: %v", sql, err)
 	}
@@ -132,8 +144,8 @@ func TestClock_CascadeDeleteAndUndo_OneInstant(t *testing.T) {
 			requireInstant(t, g.parent+".deleted_at", instantOf(t, tdb.Pool, g.parent, "deleted_at", id), deletedAt)
 			requireInstant(t, g.parent+".updated_at", instantOf(t, tdb.Pool, g.parent, "updated_at", id), deletedAt)
 			for _, c := range g.children {
-				total := countRows(t, tdb.Pool, "SELECT count(*) FROM "+c.table+" WHERE "+c.fkCol+" = $1", id)
-				stamped := countRows(t, tdb.Pool, "SELECT count(*) FROM "+c.table+" WHERE "+c.fkCol+" = $1 AND deleted_at = $2", id, deletedAt)
+				total := countRows(t, tdb.Pool, "SELECT count(*) FROM "+c.table+" WHERE "+c.fkCol+" = ?1", id)
+				stamped := countRows(t, tdb.Pool, "SELECT count(*) FROM "+c.table+" WHERE "+c.fkCol+" = ?1 AND deleted_at = ?2", id, deletedAt)
 				if total == 0 || stamped != total {
 					t.Errorf("%s: %d of %d children carry the delete's instant, want all", c.table, stamped, total)
 				}
@@ -319,7 +331,7 @@ func TestClock_TaggableItems_MonthStartInUserZone(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := tdb.Pool.ExecContext(context.Background(), "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
+			if _, err := tdb.Pool.ExecContext(context.Background(), "UPDATE users SET time_zone = ?1 WHERE id = ?2", c.zone, user.ID); err != nil {
 				t.Fatalf("set zone: %v", err)
 			}
 			at := c.at

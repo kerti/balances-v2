@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // Replacing a Snapshot archives, never overwrites (ADR-0058 §1). Every write
@@ -79,10 +80,10 @@ type InvestmentSnapshotWrite struct {
 	ReplacedID *uuid.UUID `json:"replaced_id"`
 }
 
-// Column scales: quantity is numeric(20,8); every other snapshot decimal is
-// numeric(20,4). The incoming value is rounded to its column's scale first,
-// because Postgres rounds on write: a client-derived amount (quantity × price
-// carries up to 12 places) must not read as a change against its stored self.
+// Column scales: quantity is 8 decimals; every other snapshot decimal is
+// 4. The incoming value is rounded to its column's scale first,
+// because the column holds only its own scale: a client-derived amount (quantity ×
+// price carries up to 12 places) must not read as a change against its stored self.
 const (
 	amountScale   = 4
 	quantityScale = 8
@@ -127,26 +128,26 @@ func sameOptDate(a, b *time.Time) bool {
 // returns its stored scale, the request carries whatever the client typed.
 
 func assetSnapshotUnchanged(cur db.AssetSnapshot, p db.CreateAssetSnapshotParams) bool {
-	return sameDecimal(cur.Amount, p.Amount, amountScale) && cur.Currency == p.Currency &&
-		sameOptDate(cur.AsOfDate, p.AsOfDate) && sameOptString(cur.Description, p.Description)
+	return sameDecimal(cur.Amount.Decimal, p.Amount.Decimal, amountScale) && cur.Currency == p.Currency &&
+		sameOptDate(dbtime.TimePtr(cur.AsOfDate), dbtime.TimePtr(p.AsOfDate)) && sameOptString(cur.Description, p.Description)
 }
 
 func liabilitySnapshotUnchanged(cur db.LiabilitySnapshot, p db.CreateLiabilitySnapshotParams) bool {
-	return sameDecimal(cur.Amount, p.Amount, amountScale) && cur.Currency == p.Currency &&
-		sameOptDate(cur.AsOfDate, p.AsOfDate) && sameOptString(cur.Description, p.Description)
+	return sameDecimal(cur.Amount.Decimal, p.Amount.Decimal, amountScale) && cur.Currency == p.Currency &&
+		sameOptDate(dbtime.TimePtr(cur.AsOfDate), dbtime.TimePtr(p.AsOfDate)) && sameOptString(cur.Description, p.Description)
 }
 
 func receivableSnapshotUnchanged(cur db.ReceivableSnapshot, p db.CreateReceivableSnapshotParams) bool {
-	return sameDecimal(cur.Amount, p.Amount, amountScale) && cur.Currency == p.Currency &&
-		sameOptDate(cur.AsOfDate, p.AsOfDate) && sameOptString(cur.Description, p.Description)
+	return sameDecimal(cur.Amount.Decimal, p.Amount.Decimal, amountScale) && cur.Currency == p.Currency &&
+		sameOptDate(dbtime.TimePtr(cur.AsOfDate), dbtime.TimePtr(p.AsOfDate)) && sameOptString(cur.Description, p.Description)
 }
 
 func investmentSnapshotUnchanged(cur db.InvestmentSnapshot, p db.CreateInvestmentSnapshotParams) bool {
-	return sameDecimal(cur.Amount, p.Amount, amountScale) && cur.Currency == p.Currency &&
-		sameOptDecimal(cur.Quantity, p.Quantity, quantityScale) &&
-		sameOptDecimal(cur.PricePerUnit, p.PricePerUnit, amountScale) &&
-		sameOptDecimal(cur.AccruedInterest, p.AccruedInterest, amountScale) &&
-		sameOptDate(cur.AsOfDate, p.AsOfDate) && sameOptString(cur.Description, p.Description)
+	return sameDecimal(cur.Amount.Decimal, p.Amount.Decimal, amountScale) && cur.Currency == p.Currency &&
+		sameOptDecimal(cur.Quantity.Dec(), p.Quantity.Dec(), quantityScale) &&
+		sameOptDecimal(cur.PricePerUnit.Dec(), p.PricePerUnit.Dec(), amountScale) &&
+		sameOptDecimal(cur.AccruedInterest.Dec(), p.AccruedInterest.Dec(), amountScale) &&
+		sameOptDate(dbtime.TimePtr(cur.AsOfDate), dbtime.TimePtr(p.AsOfDate)) && sameOptString(cur.Description, p.Description)
 }
 
 // mapSnapshotWriteErr folds a Snapshot insert's error into the repo's
@@ -189,10 +190,10 @@ func replaceAssetSnapshot(ctx context.Context, qtx *db.Queries, user uuid.UUID, 
 		if assetSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.AssetSnapshot{}, nil, 0, err
 		}
-		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
+		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount.Decimal)
 		rows, err := qtx.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
@@ -206,7 +207,7 @@ func replaceAssetSnapshot(ctx context.Context, qtx *db.Queries, user uuid.UUID, 
 		replacedID = &id
 	case errors.Is(err, sql.ErrNoRows):
 		// No live row: a plain insert.
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.AssetSnapshot{}, nil, 0, err
 		}
 	default:
@@ -232,10 +233,10 @@ func replaceLiabilitySnapshot(ctx context.Context, qtx *db.Queries, user uuid.UU
 		if liabilitySnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.LiabilitySnapshot{}, nil, 0, err
 		}
-		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
+		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount.Decimal)
 		rows, err := qtx.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
@@ -248,7 +249,7 @@ func replaceLiabilitySnapshot(ctx context.Context, qtx *db.Queries, user uuid.UU
 		id := cur.ID
 		replacedID = &id
 	case errors.Is(err, sql.ErrNoRows):
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.LiabilitySnapshot{}, nil, 0, err
 		}
 	default:
@@ -274,10 +275,10 @@ func replaceReceivableSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		if receivableSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.ReceivableSnapshot{}, nil, 0, err
 		}
-		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
+		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount.Decimal)
 		rows, err := qtx.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
@@ -290,7 +291,7 @@ func replaceReceivableSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		id := cur.ID
 		replacedID = &id
 	case errors.Is(err, sql.ErrNoRows):
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.ReceivableSnapshot{}, nil, 0, err
 		}
 	default:
@@ -316,10 +317,10 @@ func replaceInvestmentSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		if investmentSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.InvestmentSnapshot{}, nil, 0, err
 		}
-		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
+		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount.Decimal)
 		rows, err := qtx.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
@@ -332,7 +333,7 @@ func replaceInvestmentSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		id := cur.ID
 		replacedID = &id
 	case errors.Is(err, sql.ErrNoRows):
-		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		if err := checkAsOfInMonth(p.YearMonth.Time, dbtime.TimePtr(p.AsOfDate)); err != nil {
 			return db.InvestmentSnapshot{}, nil, 0, err
 		}
 	default:

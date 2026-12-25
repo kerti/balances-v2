@@ -42,6 +42,11 @@ exact versions Dependabot proposed — never "latest".
 - **gomod (`backend/`):** `go get <module>@<version>` per module, then `go mod tidy`. Check:
   `go build ./... && go test ./...`. Read the changelog of anything in the money path
   (`shopspring/decimal`) for rounding or serialisation changes before including it.
+  **`modernc.org/sqlite` and `modernc.org/libc` move together** (ADR-0060 R4): Dependabot groups them in one
+  PR, and `go.mod` carries a `replace modernc.org/libc => modernc.org/libc vX` pinning libc to the version
+  sqlite's own `go.mod` names (goose's requirement can pull a newer one). When a batch bumps sqlite, set that
+  `replace` to the libc in `$(go list -m -f '{{.Dir}}' modernc.org/sqlite)/go.mod`; `TestModerncPairHasNotDrifted`
+  fails otherwise.
 - **npm (`frontend/`):** `npm install <pkg>@<version>` (`-D` for a devDependency), keeping the range
   style `package.json` already uses for that package. Give npm the bare version, not `^x.y.z` —
   npm adds the `^` itself, and a caret spec resolves to the newest in range instead of Dependabot's

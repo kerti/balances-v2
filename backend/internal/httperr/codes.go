@@ -139,7 +139,7 @@ const (
 	CodeInvitationNoLongerValid Code = "INVITATION_NO_LONGER_VALID"
 
 	// CodeFoundingDisabled is a 403 at the onboarding gate when the operator has
-	// set FOUNDING_DISABLED and the chosen action is "found" — a brand-new,
+	// set BALANCES_FOUNDING_DISABLED and the chosen action is "found" — a brand-new,
 	// zero-invite identity trying to start a household on an instance that has
 	// frozen its population (#302). Invite-based joining is unaffected. The
 	// options response also carries founding_disabled so the SPA hides/relabels
@@ -221,7 +221,7 @@ const (
 	// CodeRestoreStrandsLocalMembers is a 422 when a backup carrying local-only
 	// members (no google_sub) is restored onto an instance with local auth
 	// disabled: those members could never sign in again. The operator is told to
-	// enable AUTH_LOCAL_ENABLED rather than silently strand them
+	// enable BALANCES_AUTH_LOCAL_ENABLED rather than silently strand them
 	// (backup.ErrStrandsLocalMembers, ADR-0039).
 	CodeRestoreStrandsLocalMembers Code = "RESTORE_STRANDS_LOCAL_MEMBERS"
 
@@ -285,7 +285,7 @@ const (
 	CodeCrossSiteRequestBlocked Code = "CROSS_SITE_REQUEST_BLOCKED"
 
 	// CodeErasureDisabledDemo is a 403 for household erasure when the operator has
-	// set DEMO_MODE (ADR-0041, #217): every visitor to the demo shares one
+	// set BALANCES_DEMO_MODE (ADR-0041, #217): every visitor to the demo shares one
 	// identity, so a single click would lock out every subsequent visitor until
 	// the next nightly reset. Every other mutation stays live; only this
 	// irreversible one is blocked.

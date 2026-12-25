@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -19,16 +20,16 @@ func decPtr(s string) *decimal.Decimal { d := dec(s); return &d }
 // covers: INV-SNAPSHOTS-11
 func TestInvestmentSnapshotUnchanged_RoundsToColumnScale(t *testing.T) {
 	stored := db.InvestmentSnapshot{
-		Amount:       dec("15751.2963"),
+		Amount:       scaled.N4(dec("15751.2963")),
 		Currency:     "IDR",
-		Quantity:     decPtr("1500.12345678"),
-		PricePerUnit: decPtr("10.5000"),
+		Quantity:     scaled.N8Ptr(decPtr("1500.12345678")),
+		PricePerUnit: scaled.N4Ptr(decPtr("10.5000")),
 	}
 	resend := db.CreateInvestmentSnapshotParams{
-		Amount:       dec("15751.29629619"),
+		Amount:       scaled.N4(dec("15751.29629619")),
 		Currency:     "IDR",
-		Quantity:     decPtr("1500.12345678"),
-		PricePerUnit: decPtr("10.5"),
+		Quantity:     scaled.N8Ptr(decPtr("1500.12345678")),
+		PricePerUnit: scaled.N4Ptr(decPtr("10.5")),
 		NewID:        uuid.New(),
 		Now:          testutil.Now(),
 	}
@@ -36,8 +37,8 @@ func TestInvestmentSnapshotUnchanged_RoundsToColumnScale(t *testing.T) {
 		t.Fatal("same quantity and price re-sent with an unrounded amount read as a change")
 	}
 
-	resend.PricePerUnit = decPtr("10.6")
-	resend.Amount = dec("15901.30864187")
+	resend.PricePerUnit = scaled.N4Ptr(decPtr("10.6"))
+	resend.Amount = scaled.N4(dec("15901.30864187"))
 	if investmentSnapshotUnchanged(stored, resend) {
 		t.Fatal("a changed price read as unchanged")
 	}

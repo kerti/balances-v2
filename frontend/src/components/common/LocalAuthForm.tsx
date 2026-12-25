@@ -13,7 +13,7 @@ import { useLocale } from "@/i18n/useLocale";
 type Mode = "signin" | "register";
 
 // LocalAuthForm renders the email + password identity provider (ADR-0039),
-// shown only when the instance has AUTH_LOCAL_ENABLED (the sign-in screen gates
+// shown only when the instance has BALANCES_AUTH_LOCAL_ENABLED (the sign-in screen gates
 // on the methods endpoint). It toggles between signing in and self-registering
 // the founder. Register routes through the onboarding gate exactly like Google,
 // so on success it navigates to /onboarding rather than straight into the app.
@@ -25,7 +25,7 @@ export function LocalAuthForm() {
   // operator-assisted (#283/#284), not self-service.
   const { data: methods } = useAuthMethods();
   const showReset = methods ? methods.password_reset : false;
-  // Closed founding (FOUNDING_DISABLED, #842): the Create account tab would only
+  // Closed founding (BALANCES_FOUNDING_DISABLED, #842): the Create account tab would only
   // dead-end at the onboarding gate (INV-AUTH-26), so it is not offered. Hidden
   // until methods resolves too, so the tab never flashes in then vanishes. Invitees
   // set their password from the invite link (ADR-0039), not from this form.

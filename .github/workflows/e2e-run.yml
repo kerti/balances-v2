@@ -1,10 +1,11 @@
 # Reusable E2E runner (issue #70). Called by e2e.yml for both the per-PR smoke
 # gate and the nightly full suite — the only difference is the `grep` input, so
-# the heavy setup (Postgres service + Go + Node + Playwright) lives here once.
+# the heavy setup (Go + Node + Playwright) lives here once.
 #
-# Self-contained, no secrets: a `services: postgres` stands in for the dev
-# Docker container, and `cmd/balances mock-oidc` replaces Google OAuth (ADR-0024),
-# so nothing here contacts Neon, Resend, or accounts.google.com.
+# Self-contained, no secrets: the database is a SQLite file the Makefile creates
+# under the checkout (ADR-0060), and `cmd/balances mock-oidc` replaces Google OAuth
+# (ADR-0024), so nothing here contacts a database server, Resend, or
+# accounts.google.com.
 name: E2E run
 
 on:
@@ -27,27 +28,6 @@ jobs:
   e2e:
     name: ${{ inputs.tier }}
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: balances
-          POSTGRES_PASSWORD: balances
-          # Pre-creates the e2e DB so the Makefile's docker-exec db-create
-          # (e2e-db-create) is unnecessary — e2e-ci skips it.
-          POSTGRES_DB: balances_e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U balances"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # The Makefile derives E2E_DATABASE_URL by swapping /balances? -> /balances_e2e?,
-      # so this base URL only needs the right host/creds; the base DB itself is
-      # never connected to.
-      DATABASE_URL: postgres://balances:balances@localhost:5432/balances?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go-cached

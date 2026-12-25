@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kerti/balances-v2/backend/internal/dberr"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
@@ -80,19 +79,26 @@ func TestMonthTaken(t *testing.T) {
 	}
 }
 
+// codedError stands in for the driver's error: the classifier reads only its
+// extended result code.
+type codedError struct{ code int }
+
+func (e *codedError) Error() string { return fmt.Sprintf("constraint failed (%d)", e.code) }
+func (e *codedError) Code() int     { return e.code }
+
 // A constraint violation that reaches the write's error mapping is not guessed
 // into a 409 or a 400: it comes out wrapped and still classifiable, which the
 // HTTP layer answers as a 500. Only "no row" is a repo sentinel.
 //
 // covers: INV-INTEGRITY-07
 func TestMapSnapshotWriteErr_NeverGuessesAConstraint(t *testing.T) {
-	for name, pg := range map[string]*pgconn.PgError{
-		"unique":      {Code: "23505", ConstraintName: "asset_snapshots_asset_year_month_idx"},
-		"check":       {Code: "23514", ConstraintName: "asset_snapshots_as_of_in_month"},
-		"foreign key": {Code: "23503"},
+	for name, driverErr := range map[string]error{
+		"unique":      &codedError{2067},
+		"check":       &codedError{275},
+		"foreign key": &codedError{787},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := mapSnapshotWriteErr("create asset snapshot", pg)
+			got := mapSnapshotWriteErr("create asset snapshot", driverErr)
 			for _, sentinel := range []error{ErrSnapshotMonthExists, ErrSnapshotDateOutsideMonth, ErrNotFound} {
 				if errors.Is(got, sentinel) {
 					t.Errorf("mapped to %v", sentinel)
@@ -110,7 +116,7 @@ func TestMapSnapshotWriteErr_NeverGuessesAConstraint(t *testing.T) {
 
 // The displaced Snapshot's deleted_at and its replacement's created_at are one
 // instant, and archivedWith finds the pair by equality. The pair still matches
-// once both are truncated to the millisecond (the swap's write rule), at any
+// once both are truncated to the millisecond (the write rule), at any
 // offset it was read in, and a pair a full millisecond apart still does not.
 //
 // covers: INV-INTEGRITY-05

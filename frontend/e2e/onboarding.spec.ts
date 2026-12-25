@@ -17,7 +17,7 @@ import { test, expect } from "@playwright/test";
 // starts unauthenticated and the sign-in screen renders first.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-// The mock-oidc origin the e2e backend discovers via OIDC_ISSUER_URL
+// The mock-oidc origin the e2e backend discovers via BALANCES_OIDC_ISSUER_URL
 // (playwright.config.ts) — where the sub-selecting cookie must live.
 const MOCK_OIDC_ORIGIN = "http://localhost:16718";
 

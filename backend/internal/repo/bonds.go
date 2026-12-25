@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // CouponDispositionPaysOut is the default coupon disposition (#66): coupons pay
@@ -126,7 +128,7 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 			ErrInvalidBondTerm, p.MaturityDate.Format("2006-01-02"), p.PlacementDate.Format("2006-01-02"))
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -156,10 +158,10 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 		BondType:          p.BondType,
 		SeriesCode:        p.SeriesCode,
 		Issuer:            p.Issuer,
-		CouponRate:        p.CouponRate,
+		CouponRate:        scaled.N8(p.CouponRate),
 		CouponFrequency:   p.CouponFrequency,
 		CouponDisposition: p.CouponDisposition,
-		MaturityDate:      p.MaturityDate,
+		MaturityDate:      dbtime.NewDate(p.MaturityDate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create bond_details: %w", err)
@@ -179,11 +181,11 @@ func (r *InvestmentRepo) CreateBond(ctx context.Context, p CreateBondParams) (*B
 		if _, err := qtx.CreateInvestmentTransaction(ctx, db.CreateInvestmentTransactionParams{
 			ID:              inv.ID,
 			TransactionType: TxnTypeBuy,
-			TransactionDate: *p.PlacementDate,
+			TransactionDate: dbtime.NewDate(*p.PlacementDate),
 			Currency:        p.NativeCurrency,
-			Amount:          &amount,
-			Quantity:        &qty,
-			PricePerUnit:    &price,
+			Amount:          scaled.N4Ptr(&amount),
+			Quantity:        scaled.N8Ptr(&qty),
+			PricePerUnit:    scaled.N4Ptr(&price),
 			CreatedBy:       &user,
 			HouseholdID:     hid,
 			NewID:           uuid.New(),
@@ -314,7 +316,7 @@ func (r *InvestmentRepo) UpdateBond(ctx context.Context, id uuid.UUID, p UpdateB
 
 	p.CouponDisposition = defaultCouponDisposition(p.CouponDisposition)
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -359,10 +361,10 @@ func (r *InvestmentRepo) UpdateBond(ctx context.Context, id uuid.UUID, p UpdateB
 		BondType:          p.BondType,
 		SeriesCode:        p.SeriesCode,
 		Issuer:            p.Issuer,
-		CouponRate:        p.CouponRate,
+		CouponRate:        scaled.N8(p.CouponRate),
 		CouponFrequency:   p.CouponFrequency,
 		CouponDisposition: p.CouponDisposition,
-		MaturityDate:      p.MaturityDate,
+		MaturityDate:      dbtime.NewDate(p.MaturityDate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update bond_details: %w", err)
@@ -423,7 +425,7 @@ func bondBounds(ctx context.Context, q *db.Queries, inv db.Investment) (termBoun
 	if err != nil {
 		return termBounds{}, fmt.Errorf("load bond ledger: %w", err)
 	}
-	return bondBoundsFromLedger(d.MaturityDate, ledger), nil
+	return bondBoundsFromLedger(d.MaturityDate.Time, ledger), nil
 }
 
 // bondBoundsFromLedger is the window for the given maturity and ledger: it opens
@@ -435,7 +437,7 @@ func bondBoundsFromLedger(maturity time.Time, ledger []db.InvestmentTransaction)
 			continue
 		}
 		if b.placement.IsZero() || t.TransactionDate.Before(b.placement) {
-			b.placement = t.TransactionDate
+			b.placement = t.TransactionDate.Time
 		}
 	}
 	return b
@@ -463,7 +465,7 @@ func checkBondHistory(ctx context.Context, q *db.Queries, invID, hid uuid.UUID, 
 		return err
 	}
 	for _, t := range ledger {
-		if err := b.checkTransactionDate(t.TransactionDate); err != nil {
+		if err := b.checkTransactionDate(t.TransactionDate.Time); err != nil {
 			return err
 		}
 	}
@@ -475,7 +477,7 @@ func checkBondHistory(ctx context.Context, q *db.Queries, invID, hid uuid.UUID, 
 		return fmt.Errorf("list snapshots for bond term check: %w", err)
 	}
 	for _, s := range snaps {
-		if err := b.checkSnapshotMonth(s.YearMonth); err != nil {
+		if err := b.checkSnapshotMonth(s.YearMonth.Time); err != nil {
 			return err
 		}
 	}
@@ -506,5 +508,5 @@ func checkBondLedgerEdit(ctx context.Context, q *db.Queries, inv db.Investment, 
 	if err != nil {
 		return err
 	}
-	return checkBondHistory(ctx, q, inv.ID, inv.HouseholdID, d.MaturityDate, mutate(ledger))
+	return checkBondHistory(ctx, q, inv.ID, inv.HouseholdID, d.MaturityDate.Time, mutate(ledger))
 }

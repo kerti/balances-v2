@@ -245,7 +245,7 @@ func TestPasswordReset_WeakPasswordRejected(t *testing.T) {
 	requireStatus(t, h.post(t, "/auth/local/reset", map[string]string{"token": token, "password": "a-brand-new-passphrase"}), http.StatusNoContent)
 }
 
-// TestPasswordReset_NoOpWhenEmailDisabled asserts that with EMAIL_ENABLED=false
+// TestPasswordReset_NoOpWhenEmailDisabled asserts that with BALANCES_EMAIL_ENABLED=false
 // the request mints no token and sends nothing, and the methods endpoint
 // advertises reset as unavailable.
 //
@@ -263,7 +263,7 @@ func TestPasswordReset_NoOpWhenEmailDisabled(t *testing.T) {
 	// No token row was minted.
 	var count int
 	if err := h.pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", user.ID).Scan(&count); err != nil {
+		"SELECT count(*) FROM password_reset_tokens WHERE user_id = ?1", user.ID).Scan(&count); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
 	if count != 0 {
@@ -359,7 +359,7 @@ func TestPasswordReset_RequestEmailFailureStillGeneric(t *testing.T) {
 	// The token is still persisted even though delivery failed.
 	var count int
 	if err := h.pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", user.ID).Scan(&count); err != nil {
+		"SELECT count(*) FROM password_reset_tokens WHERE user_id = ?1", user.ID).Scan(&count); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
 	if count != 1 {
@@ -401,7 +401,7 @@ func TestPasswordReset_PreviewUsedToken(t *testing.T) {
 	}
 	// Mark it used without deleting it, so the preview sees a present-but-spent row.
 	if _, err := h.pool.ExecContext(context.Background(),
-		"UPDATE password_reset_tokens SET used_at = now() WHERE token_hash = $1", tokenHash); err != nil {
+		"UPDATE password_reset_tokens SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE token_hash = ?1", tokenHash); err != nil {
 		t.Fatalf("mark token used: %v", err)
 	}
 

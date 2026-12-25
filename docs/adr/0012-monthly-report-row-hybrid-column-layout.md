@@ -98,3 +98,10 @@ one Household, one month.
   or get marked stale and regenerate.
 - Per-instrument and per-Position drill-downs are query-time concerns, not storage-time.
 - The dashboard "headline view" is a single-row read with no joins.
+
+## Amendment (2026-12-26): `jsonb` is `TEXT` JSON (ADR-0060 R3, slice 6, #1076)
+
+The seven JSON columns are `TEXT NOT NULL` with `CHECK (json_valid(...))` and a `'{}'` or `'[]'`
+default. The layout this ADR chose (hybrid columns, JSON for variable-cardinality breakdowns) stands;
+only the storage type changed. The figure columns on the row are scaled `INTEGER` with a 14-digit
+range (ADR-0060 R1), and a figure that would overflow it fails the report as a 500.

@@ -33,7 +33,7 @@ type authMethodsResponse struct {
 	// exposing them here, since every demo visitor authenticates as this same
 	// identity regardless of whether the SPA shows them.
 	DemoMode bool `json:"demo_mode"`
-	// FoundingOpen is !FOUNDING_DISABLED (#842): the sign-in card hides its Create
+	// FoundingOpen is !BALANCES_FOUNDING_DISABLED (#842): the sign-in card hides its Create
 	// account tab when false. Display only — the onboarding gate still enforces it.
 	FoundingOpen bool   `json:"founding_open"`
 	DemoEmail    string `json:"demo_email,omitempty"`
@@ -236,7 +236,7 @@ func weakPasswordReason(err error) string {
 
 // clientIP extracts the address that keys the login/reset limiter (#363,
 // #755). The decision lives in internal/clientip: forwarding headers count only
-// when the TCP peer is inside TRUSTED_PROXIES, so a caller who reaches the app
+// when the TCP peer is inside BALANCES_TRUSTED_PROXIES, so a caller who reaches the app
 // directly cannot choose their own key.
 func (h *Handlers) clientIP(r *http.Request) string {
 	return h.trustedProxies.ClientIP(r)

@@ -10,8 +10,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -284,7 +286,7 @@ func TestListTaggableItems_ValueIsNewestLiveSnapshotWithinBound(t *testing.T) {
 		}
 	}
 
-	rows, err := q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: alice.HouseholdID, MonthStart: bound})
+	rows, err := q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: alice.HouseholdID, MonthStart: dbtime.NewDate(bound)})
 	must(err)
 	byName := map[string]db.ListTaggableItemsByHouseholdRow{}
 	for _, r := range rows {
@@ -310,13 +312,13 @@ func TestListTaggableItems_ValueIsNewestLiveSnapshotWithinBound(t *testing.T) {
 		if !r.HasValue {
 			t.Errorf("%s: has_value false; want true", name)
 		}
-		if r.Currency != "EUR" || !r.Amount.Equal(decimal.NewFromInt(want.amt)) {
-			t.Errorf("%s = %s %s; want EUR %d (newest live snapshot within the bound)", name, r.Currency, r.Amount, want.amt)
+		if r.Currency != "EUR" || !scaled.Fixed4(r.Amount).Decimal().Equal(decimal.NewFromInt(want.amt)) {
+			t.Errorf("%s = %s %s; want EUR %d (newest live snapshot within the bound)", name, r.Currency, scaled.Fixed4(r.Amount).Decimal(), want.amt)
 		}
 	}
 
 	empty := byName["E-empty"]
-	if empty.HasValue || empty.Currency != "" || !empty.Amount.IsZero() {
+	if empty.HasValue || empty.Currency != "" || empty.Amount != 0 {
 		t.Errorf("E-empty = %+v; want has_value false, currency '', amount 0", empty)
 	}
 }

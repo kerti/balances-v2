@@ -8,8 +8,8 @@ The mental model you'd otherwise assemble by reading a dozen ADRs. This page is 
 
 A single Go binary that serves a JSON API under `/api` **and** the built React SPA from the same
 origin (ADR-0030). In dev the two run split — Vite on `:16710` proxying `/api` + `/healthz` to the
-backend on `:16711`; in production/self-host one container serves both (`WEB_DIR` set → the SPA
-catch-all mounts; unset in dev). Postgres is the only backing store (ADR-0013); there is no cache,
+backend on `:16711`; in production/self-host one container serves both (`BALANCES_WEB_DIR` set → the SPA
+catch-all mounts; unset in dev). One SQLite file is the only backing store (ADR-0060, superseding ADR-0013); there is no cache,
 queue, or second service.
 
 ## Request flow
@@ -25,10 +25,11 @@ chi router  ──  middleware chain (backend/internal/httpserver/server.go)
 Handler        internal/<domain>/   — decode, validate (go-playground/validator), authz
    │                                  scope to the caller's Household, map errors → httperr envelope
    ▼
-Repo           internal/repo/       — SQL via sqlc-generated internal/db/ (database/sql over pgx stdlib)
+Repo           internal/repo/       — SQL via sqlc-generated internal/db/ (database/sql over modernc.org/sqlite)
    │                                  every query filtered by household_id (ADR-0005 row-level tenancy)
    ▼
-Postgres       migrations embedded in the binary, applied by goose on boot (ADR-0019)
+SQLite file    migrations embedded in the binary, applied by goose on boot (ADR-0019); one connection,
+               one writer (BEGIN IMMEDIATE), WAL (ADR-0060 R4)
 ```
 
 Responses are the ADR-0027 `httperr` envelope (stable error codes, not free-text). Reads of net

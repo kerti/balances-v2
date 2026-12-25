@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -214,6 +215,10 @@ func TestLocalRegister_RejectsDuplicateEmail(t *testing.T) {
 // bypassing the gate — for login-path tests that don't need the register flow.
 func (h *authHarness) seedLocalUser(t *testing.T, email, password string) db.User {
 	t.Helper()
+	// Instants are stored at the millisecond: a later-seeded member must not tie
+	// with the one before it, or "oldest first" is settled by a random id.
+	time.Sleep(2 * time.Millisecond)
+	t.Helper()
 	user, err := h.q.CreateLocalUser(context.Background(), db.CreateLocalUserParams{
 		HouseholdID: h.user.HouseholdID,
 		DisplayName: "Local",
@@ -416,7 +421,7 @@ func TestLocalLogin_ForgedHeadersCannotDodgeLimiter(t *testing.T) {
 }
 
 // TestLocalLogin_RateLimitIsolationBehindTrustedProxy is the regression the
-// original fix targeted (#363), now on TRUSTED_PROXIES: two different real
+// original fix targeted (#363), now on BALANCES_TRUSTED_PROXIES: two different real
 // clients arriving through the same trusted proxy (identical RemoteAddr) must
 // key the limiter on their distinct forwarded address, not collapse onto one
 // shared bucket — otherwise an attacker hammering one household's login from

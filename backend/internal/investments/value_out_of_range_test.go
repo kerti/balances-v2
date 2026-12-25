@@ -6,9 +6,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // A figure outside its column's range is answered by the application, not the
@@ -31,8 +34,8 @@ func TestInvestmentHandlers_ValueOutOfRange(t *testing.T) {
 		}
 		return n
 	}
-	const txns = `SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1`
-	const snaps = `SELECT COUNT(*) FROM investment_snapshots WHERE investment_id = $1`
+	const txns = `SELECT COUNT(*) FROM investment_transactions WHERE investment_id = ?1`
+	const snaps = `SELECT COUNT(*) FROM investment_snapshots WHERE investment_id = ?1`
 
 	requireOutOfRange := func(t *testing.T, rec *httptest.ResponseRecorder) {
 		t.Helper()
@@ -106,7 +109,7 @@ func TestInvestmentHandlers_ValueOutOfRange(t *testing.T) {
 		if n := count(t, txns, id); n != 0 {
 			t.Errorf("transactions stored: want 0, got %d", n)
 		}
-		if n := count(t, `SELECT COUNT(*) FROM investments WHERE id = $1 AND status = 'active'`, id); n != 1 {
+		if n := count(t, `SELECT COUNT(*) FROM investments WHERE id = ?1 AND status = 'active'`, id); n != 1 {
 			t.Errorf("the position must still be active after the rollback, got %d active rows", n)
 		}
 	})
@@ -218,13 +221,13 @@ func TestInvestmentHandlers_ValueOutOfRange(t *testing.T) {
 			snapID := decodeBody[db.InvestmentSnapshot](t, created).ID.String()
 			rec := h.do(t, "PATCH", path+"/"+snapID, map[string]any{"amount": "-1", "currency": "IDR"})
 			requireOutOfRange(t, rec)
-			var stored string
+			var stored scaled.Num4
 			if err := h.pool.QueryRowContext(context.Background(),
-				`SELECT amount::text FROM investment_snapshots WHERE investment_id = $1`, id).Scan(&stored); err != nil {
+				`SELECT amount FROM investment_snapshots WHERE investment_id = ?1`, id).Scan(&stored); err != nil {
 				t.Fatalf("read amount: %v", err)
 			}
-			if stored != "999999999999.0000" {
-				t.Errorf("amount after the refused update: want 999999999999.0000, got %s", stored)
+			if !stored.Equal(decimal.RequireFromString("999999999999")) {
+				t.Errorf("amount after the refused update: want 999999999999, got %s", stored)
 			}
 		})
 

@@ -24,6 +24,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const (
@@ -70,7 +71,7 @@ type Config struct {
 	DemoMode     bool
 	DemoEmail    string
 	DemoPassword string
-	// EmailEnabled mirrors the boot EMAIL_ENABLED (ADR-0037). It gates the emailed
+	// EmailEnabled mirrors the boot BALANCES_EMAIL_ENABLED (ADR-0037). It gates the emailed
 	// password-reset path (#282): with mail off there is no way to deliver a reset
 	// link, so the methods endpoint advertises reset as unavailable and the request
 	// endpoint is a no-op (the mail-off reset paths are #283 reactivation / #284
@@ -556,7 +557,7 @@ func meResponseFor(user db.User, hh db.Household) meResponse {
 		TimeZone:               user.TimeZone,
 		ReportingCurrency:      hh.ReportingCurrency,
 		MultiCurrencyEnabled:   hh.MultiCurrencyEnabled,
-		AssumedAnnualInflation: hh.AssumedAnnualInflation,
+		AssumedAnnualInflation: hh.AssumedAnnualInflation.Decimal,
 	}
 }
 
@@ -836,7 +837,7 @@ func (h *Handlers) handleUpdateHouseholdSettings(w http.ResponseWriter, r *http.
 			httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 			return
 		}
-		req.AssumedAnnualInflation = &hh.AssumedAnnualInflation
+		req.AssumedAnnualInflation = &hh.AssumedAnnualInflation.Decimal
 	}
 	if req.AssumedAnnualInflation.LessThanOrEqual(decimal.NewFromInt(-100)) ||
 		req.AssumedAnnualInflation.GreaterThan(decimal.NewFromInt(1000)) {
@@ -866,7 +867,7 @@ func (h *Handlers) handleUpdateHouseholdSettings(w http.ResponseWriter, r *http.
 		DisplayName:            displayName,
 		ReportingCurrency:      req.ReportingCurrency,
 		MultiCurrencyEnabled:   req.MultiCurrencyEnabled,
-		AssumedAnnualInflation: *req.AssumedAnnualInflation,
+		AssumedAnnualInflation: scaled.N4(*req.AssumedAnnualInflation),
 		UpdatedBy:              &user.ID,
 		Now:                    dbtx.Timestamp(h.now()),
 	})
@@ -881,6 +882,6 @@ func (h *Handlers) handleUpdateHouseholdSettings(w http.ResponseWriter, r *http.
 		DisplayName:            hh.DisplayName,
 		ReportingCurrency:      hh.ReportingCurrency,
 		MultiCurrencyEnabled:   hh.MultiCurrencyEnabled,
-		AssumedAnnualInflation: hh.AssumedAnnualInflation,
+		AssumedAnnualInflation: hh.AssumedAnnualInflation.Decimal,
 	})
 }

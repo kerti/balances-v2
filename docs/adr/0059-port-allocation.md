@@ -64,3 +64,10 @@ something else on the machine is a setting, not a patch.
   values until edited; nothing breaks, they just don't move.
 - Supersedes the port numbers in [[adr-0020]] (the `envDefault`) and [[adr-0037]] (the compose
   mapping); the rest of those decisions stand.
+
+## Amendment (2026-12-26): role 9 is spare again (ADR-0060, slice 7, #1077)
+
+Postgres has left the dev stack, so grid role 9 (`16719`, the host Postgres port) is freed:
+`docker-compose.dev.yml` no longer publishes it and `.env.dev.example` drops `POSTGRES_PORT`. This ADR
+is superseded by Uruni ADR-052, whose 2026-12-16 amendment ("the database's host port, for now") is
+edited in that repository to say the role is spare again; that edit is the maintainer's.

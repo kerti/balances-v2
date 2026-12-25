@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Transaction-type constants. Mirrors the CHECK constraint enum in
@@ -110,7 +112,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 		}
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -121,7 +123,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 	// non-empty and still hold every snapshot and transaction (#574).
 	if isBondBuy {
 		if err := checkBondLedgerEdit(ctx, qtx, inv, func(l []db.InvestmentTransaction) []db.InvestmentTransaction {
-			return append(l, db.InvestmentTransaction{TransactionType: TxnTypeBuy, TransactionDate: p.TransactionDate})
+			return append(l, db.InvestmentTransaction{TransactionType: TxnTypeBuy, TransactionDate: dbtime.NewDate(p.TransactionDate)})
 		}); err != nil {
 			return nil, err
 		}
@@ -130,14 +132,14 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 	txn, err := qtx.CreateInvestmentTransaction(ctx, db.CreateInvestmentTransactionParams{
 		ID:                   p.InvestmentID,
 		TransactionType:      p.TransactionType,
-		TransactionDate:      p.TransactionDate,
+		TransactionDate:      dbtime.NewDate(p.TransactionDate),
 		Currency:             p.Currency,
 		Description:          p.Description,
-		Amount:               p.Amount,
-		Quantity:             p.Quantity,
-		PricePerUnit:         p.PricePerUnit,
-		PrincipalAmount:      p.PrincipalAmount,
-		InterestAmount:       p.InterestAmount,
+		Amount:               scaled.N4Ptr(p.Amount),
+		Quantity:             scaled.N8Ptr(p.Quantity),
+		PricePerUnit:         scaled.N4Ptr(p.PricePerUnit),
+		PrincipalAmount:      scaled.N4Ptr(p.PrincipalAmount),
+		InterestAmount:       scaled.N4Ptr(p.InterestAmount),
 		PrincipalDisposition: p.PrincipalDisposition,
 		InterestDisposition:  p.InterestDisposition,
 		CreatedBy:            &user,
@@ -162,7 +164,7 @@ func (r *InvestmentRepo) CreateInvestmentTransaction(ctx context.Context, p Crea
 			ID:           p.InvestmentID,
 			HouseholdID:  hid,
 			Status:       StatusMatured,
-			TerminatedAt: &termDate,
+			TerminatedAt: dbtime.DatePtr(&termDate),
 			UpdatedBy:    &user,
 			Now:          tx.Now,
 		}); err != nil {
@@ -261,7 +263,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 		if err := checkBondLedgerEdit(ctx, r.q, inv, func(l []db.InvestmentTransaction) []db.InvestmentTransaction {
 			for i := range l {
 				if l[i].ID == existing.ID {
-					l[i].TransactionDate = p.TransactionDate
+					l[i].TransactionDate = dbtime.NewDate(p.TransactionDate)
 				}
 			}
 			return l
@@ -281,14 +283,14 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	updateParams := db.UpdateInvestmentTransactionParams{
 		ID:                   p.TransactionID,
 		HouseholdID:          hid,
-		TransactionDate:      p.TransactionDate,
+		TransactionDate:      dbtime.NewDate(p.TransactionDate),
 		Currency:             p.Currency,
 		Description:          p.Description,
-		Amount:               p.Amount,
-		Quantity:             p.Quantity,
-		PricePerUnit:         p.PricePerUnit,
-		PrincipalAmount:      p.PrincipalAmount,
-		InterestAmount:       p.InterestAmount,
+		Amount:               scaled.N4Ptr(p.Amount),
+		Quantity:             scaled.N8Ptr(p.Quantity),
+		PricePerUnit:         scaled.N4Ptr(p.PricePerUnit),
+		PrincipalAmount:      scaled.N4Ptr(p.PrincipalAmount),
+		InterestAmount:       scaled.N4Ptr(p.InterestAmount),
 		PrincipalDisposition: p.PrincipalDisposition,
 		InterestDisposition:  p.InterestDisposition,
 		UpdatedBy:            &user,
@@ -320,7 +322,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	// re-asserted below, so keeping the date in-window keeps that snapshot in-window
 	// too.
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -343,7 +345,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 		ID:           existing.InvestmentID,
 		HouseholdID:  hid,
 		Status:       StatusMatured,
-		TerminatedAt: &newDate,
+		TerminatedAt: dbtime.DatePtr(&newDate),
 		UpdatedBy:    &user,
 		Now:          tx.Now,
 	}); err != nil {
@@ -358,7 +360,7 @@ func (r *InvestmentRepo) UpdateInvestmentTransaction(ctx context.Context, p Upda
 	ops := investmentCloseSnapshotOps(qtx, existing.InvestmentID, inv.Subtype, inv.NativeCurrency, user, hid, tx.Now)
 	oldDate := existing.TransactionDate
 	if oldDate.Year() != newDate.Year() || oldDate.Month() != newDate.Month() {
-		if err := revertCloseSnapshot(ctx, ops, oldDate); err != nil {
+		if err := revertCloseSnapshot(ctx, ops, oldDate.Time); err != nil {
 			return nil, err
 		}
 	}

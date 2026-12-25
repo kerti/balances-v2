@@ -8,7 +8,7 @@ import (
 )
 
 // NoopMailer satisfies the Mailer interface — a compile-time guard that the
-// EMAIL_ENABLED=false wiring path stays substitutable for the SMTP one.
+// BALANCES_EMAIL_ENABLED=false wiring path stays substitutable for the SMTP one.
 var _ email.Mailer = email.NoopMailer{}
 
 // covers: INV-NOTIFICATIONS-10

@@ -17,6 +17,13 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    groups:
+      # modernc.org/sqlite is generated against exactly one modernc.org/libc (and
+      # its own mathutil/memory); bumping one alone is an untested pair, the
+      # failure TestModerncPairHasNotDrifted names (ADR-0060 R4). They move in one PR.
+      modernc:
+        patterns:
+          - "modernc.org/*"
 
   - package-ecosystem: npm
     directory: /frontend

@@ -32,7 +32,7 @@ import (
 // An Envelope built in Go rather than by Parse carries no key presence, so
 // Validate cannot refuse an omitted key in it (INV-BACKUP-20).
 func Commit(ctx context.Context, pool *sql.DB, env *Envelope, caller Caller) (uuid.UUID, error) {
-	tx, err := dbtx.Begin(ctx, pool, nil)
+	ctx, tx, err := dbtx.Begin(ctx, pool, nil)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("restore: begin tx: %w", err)
 	}
@@ -96,44 +96,44 @@ func Commit(ctx context.Context, pool *sql.DB, env *Envelope, caller Caller) (uu
 // their parent. Derived/cached and invitation/session rows are not part of a
 // backup but reference the Household or its users, so they are wiped too. The
 // lone UPDATE breaks the non-deferrable households<->users FK cycle: the
-// Household's audit columns point at users we are about to delete. $1 is the
+// Household's audit columns point at users we are about to delete. ?1 is the
 // Household id.
 var wipeDeletes = []string{
 	// History: snapshots + the investment ledger (reference positions + users).
-	`DELETE FROM asset_snapshots         WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = $1)`,
-	`DELETE FROM liability_snapshots     WHERE liability_id   IN (SELECT id FROM liabilities WHERE household_id = $1)`,
-	`DELETE FROM receivable_snapshots    WHERE receivable_id  IN (SELECT id FROM receivables WHERE household_id = $1)`,
-	`DELETE FROM investment_snapshots    WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
-	`DELETE FROM investment_transactions WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
+	`DELETE FROM asset_snapshots         WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = ?1)`,
+	`DELETE FROM liability_snapshots     WHERE liability_id   IN (SELECT id FROM liabilities WHERE household_id = ?1)`,
+	`DELETE FROM receivable_snapshots    WHERE receivable_id  IN (SELECT id FROM receivables WHERE household_id = ?1)`,
+	`DELETE FROM investment_snapshots    WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
+	`DELETE FROM investment_transactions WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
 	// Position detail tables (1:1 with their position).
-	`DELETE FROM bank_account_details    WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = $1)`,
-	`DELETE FROM property_details        WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = $1)`,
-	`DELETE FROM vehicle_details         WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = $1)`,
-	`DELETE FROM stock_details           WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
-	`DELETE FROM mutual_fund_details     WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
-	`DELETE FROM bond_details            WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
-	`DELETE FROM gold_details            WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
-	`DELETE FROM time_deposit_details    WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = $1)`,
+	`DELETE FROM bank_account_details    WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = ?1)`,
+	`DELETE FROM property_details        WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = ?1)`,
+	`DELETE FROM vehicle_details         WHERE asset_id       IN (SELECT id FROM assets      WHERE household_id = ?1)`,
+	`DELETE FROM stock_details           WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
+	`DELETE FROM mutual_fund_details     WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
+	`DELETE FROM bond_details            WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
+	`DELETE FROM gold_details            WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
+	`DELETE FROM time_deposit_details    WHERE investment_id  IN (SELECT id FROM investments WHERE household_id = ?1)`,
 	// Not in the backup, but they reference the Household/users and would block it.
-	`DELETE FROM monthly_reports         WHERE household_id = $1`,
-	`DELETE FROM household_invitations   WHERE household_id = $1`,
+	`DELETE FROM monthly_reports         WHERE household_id = ?1`,
+	`DELETE FROM household_invitations   WHERE household_id = ?1`,
 	// Standalone flows.
-	`DELETE FROM income                  WHERE household_id = $1`,
-	`DELETE FROM fx_rates                WHERE household_id = $1`,
-	`DELETE FROM inflation_rates         WHERE household_id = $1`,
+	`DELETE FROM income                  WHERE household_id = ?1`,
+	`DELETE FROM fx_rates                WHERE household_id = ?1`,
+	`DELETE FROM inflation_rates         WHERE household_id = ?1`,
 	// Positions (now free of detail/history/invitation references).
-	`DELETE FROM assets                  WHERE household_id = $1`,
-	`DELETE FROM investments             WHERE household_id = $1`,
-	`DELETE FROM liabilities             WHERE household_id = $1`,
-	`DELETE FROM receivables             WHERE household_id = $1`,
+	`DELETE FROM assets                  WHERE household_id = ?1`,
+	`DELETE FROM investments             WHERE household_id = ?1`,
+	`DELETE FROM liabilities             WHERE household_id = ?1`,
+	`DELETE FROM receivables             WHERE household_id = ?1`,
 	// Tags (referenced by positions, now gone).
-	`DELETE FROM tags                    WHERE household_id = $1`,
+	`DELETE FROM tags                    WHERE household_id = ?1`,
 	// Null the Household's audit columns so deleting its users no longer violates
 	// the households<->users FK, then drop sessions → users → the Household.
-	`UPDATE households SET created_by = NULL, updated_by = NULL WHERE id = $1`,
-	`DELETE FROM sessions                WHERE user_id        IN (SELECT id FROM users WHERE household_id = $1)`,
-	`DELETE FROM users                   WHERE household_id = $1`,
-	`DELETE FROM households              WHERE id = $1`,
+	`UPDATE households SET created_by = NULL, updated_by = NULL WHERE id = ?1`,
+	`DELETE FROM sessions                WHERE user_id        IN (SELECT id FROM users WHERE household_id = ?1)`,
+	`DELETE FROM users                   WHERE household_id = ?1`,
+	`DELETE FROM households              WHERE id = ?1`,
 }
 
 func wipeHousehold(ctx context.Context, tx *sql.Tx, hid uuid.UUID) error {

@@ -31,7 +31,7 @@ func TestDemoReset_NotMountedWhenDemoModeOff(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 (route must not exist when DEMO_MODE is off)", rec.Code)
+		t.Fatalf("status = %d, want 404 (route must not exist when BALANCES_DEMO_MODE is off)", rec.Code)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 
 	// Seed the existing demo household + shared credential, exactly as the
 	// maintainer's one-time manual founding would (ADR-0041) — the reset
-	// endpoint locates it by DEMO_EMAIL, wipes it, and rebuilds it fresh.
+	// endpoint locates it by BALANCES_DEMO_EMAIL, wipes it, and rebuilds it fresh.
 	household, err := q.CreateHousehold(context.Background(), db.CreateHouseholdParams{
 		DisplayName:       "Old Demo Household",
 		ReportingCurrency: "IDR",
@@ -133,7 +133,7 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 	// The old household is gone entirely.
 	var oldRemaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", household.ID).Scan(&oldRemaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", household.ID).Scan(&oldRemaining); err != nil {
 		t.Fatalf("count old households: %v", err)
 	}
 	if oldRemaining != 0 {
@@ -164,7 +164,7 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 	// A second, credential-less member exists for ownership-attribution realism.
 	var memberCount int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM users WHERE household_id = $1 AND id != $2", newUser.HouseholdID, newUser.ID).Scan(&memberCount); err != nil {
+		"SELECT count(*) FROM users WHERE household_id = ?1 AND id != ?2", newUser.HouseholdID, newUser.ID).Scan(&memberCount); err != nil {
 		t.Fatalf("count second member: %v", err)
 	}
 	if memberCount != 1 {
@@ -174,7 +174,7 @@ func TestDemoReset_WipesAndReseeds(t *testing.T) {
 	// At least one toy position exists so the dashboard isn't empty.
 	var assetCount int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM assets WHERE household_id = $1", newUser.HouseholdID).Scan(&assetCount); err != nil {
+		"SELECT count(*) FROM assets WHERE household_id = ?1", newUser.HouseholdID).Scan(&assetCount); err != nil {
 		t.Fatalf("count seeded assets: %v", err)
 	}
 	if assetCount == 0 {

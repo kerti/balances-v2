@@ -14,6 +14,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/dberr"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // TagRepo wraps the generated queries for user-defined position Tags
@@ -28,7 +29,7 @@ type TagRepo struct {
 }
 
 func NewTagRepo(pool *sql.DB, opts ...Option) *TagRepo {
-	return &TagRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &TagRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 // TagGroup is the position-group discriminator the assign endpoint switches on.
@@ -136,7 +137,7 @@ func (r *TagRepo) DeleteTag(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -301,7 +302,7 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 		byGroup[it.Group] = append(byGroup[it.Group], it.PositionID)
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -312,13 +313,13 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 		var rows int64
 		switch group {
 		case TagGroupAsset:
-			rows, err = qtx.AssignAssetsTag(ctx, db.AssignAssetsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
+			rows, err = qtx.AssignAssetsTag(ctx, db.AssignAssetsTagParams{TagID: tagID, Ids: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupLiability:
-			rows, err = qtx.AssignLiabilitiesTag(ctx, db.AssignLiabilitiesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
+			rows, err = qtx.AssignLiabilitiesTag(ctx, db.AssignLiabilitiesTagParams{TagID: tagID, Ids: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupReceivable:
-			rows, err = qtx.AssignReceivablesTag(ctx, db.AssignReceivablesTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
+			rows, err = qtx.AssignReceivablesTag(ctx, db.AssignReceivablesTagParams{TagID: tagID, Ids: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		case TagGroupInvestment:
-			rows, err = qtx.AssignInvestmentsTag(ctx, db.AssignInvestmentsTagParams{TagID: tagID, Column2: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
+			rows, err = qtx.AssignInvestmentsTag(ctx, db.AssignInvestmentsTagParams{TagID: tagID, Ids: ids, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 		}
 		if err != nil {
 			return fmt.Errorf("assign %s tags: %w", group, err)
@@ -359,7 +360,7 @@ func (r *TagRepo) ListTaggableItems(ctx context.Context) ([]TaggableItem, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: hid, MonthStart: month})
+	rows, err := r.q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: hid, MonthStart: dbtime.NewDate(month)})
 	if err != nil {
 		return nil, fmt.Errorf("list taggable items: %w", err)
 	}
@@ -374,7 +375,9 @@ func (r *TagRepo) ListTaggableItems(ctx context.Context) ([]TaggableItem, error)
 			Terminated: row.TerminatedAt != nil,
 		}
 		if row.HasValue {
-			cur, amt := row.Currency, row.Amount
+			// The amount is a CAST (a COALESCE'd scalar subselect), so sqlc hands back the
+			// stored integer and not the column's decimal type.
+			cur, amt := row.Currency, scaled.Fixed4(row.Amount).Decimal()
 			it.Currency, it.Amount = &cur, &amt
 		}
 		out[i] = it

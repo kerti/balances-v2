@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"testing"
@@ -12,8 +13,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -114,11 +117,12 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	rows, err := tdb.Pool.QueryContext(ctx, `
 		SELECT year_month, derived_living_expenses, investment_return_total,
 		       nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments,
-		       COALESCE((SELECT array_agg(e->>'name' ORDER BY e->>'name') FROM jsonb_array_elements(stale_positions) e), '{}'),
-		       jsonb_array_length(missing_fx), jsonb_array_length(unsettled_terminations)
+		       (SELECT COALESCE(json_group_array(n), '[]') FROM
+		          (SELECT json_extract(e.value, '$.name') AS n FROM json_each(stale_positions) e ORDER BY n)),
+		       json_array_length(missing_fx), json_array_length(unsettled_terminations)
 		FROM monthly_reports
-		WHERE household_id = $1 AND year_month BETWEEN $2 AND $3
-		ORDER BY year_month`, household.ID, months[0], months[len(months)-1])
+		WHERE household_id = ?1 AND year_month BETWEEN ?2 AND ?3
+		ORDER BY year_month`, household.ID, dbtime.NewDate(months[0]), dbtime.NewDate(months[len(months)-1]))
 	if err != nil {
 		t.Fatalf("query monthly reports: %v", err)
 	}
@@ -139,14 +143,21 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		prevInvest  decimal.Decimal
 	)
 	for rows.Next() {
-		var ym time.Time
-		var expenses, investReturn *decimal.Decimal
-		var nwTotal, nwAssets, nwLiabs, nwRecv, nwInvest decimal.Decimal
-		var stale []string
+		var ymD dbtime.Date
+		var expensesS, investReturnS *scaled.Num4
+		var nwTotalS, nwAssetsS, nwLiabsS, nwRecvS, nwInvestS scaled.Num4
+		var staleJSON string
 		var missingFx, unsettled int
-		if err := rows.Scan(&ym, &expenses, &investReturn, &nwTotal, &nwAssets, &nwLiabs, &nwRecv, &nwInvest, &stale, &missingFx, &unsettled); err != nil {
+		if err := rows.Scan(&ymD, &expensesS, &investReturnS, &nwTotalS, &nwAssetsS, &nwLiabsS, &nwRecvS, &nwInvestS, &staleJSON, &missingFx, &unsettled); err != nil {
 			t.Fatalf("scan report row: %v", err)
 		}
+		var stale []string
+		if err := json.Unmarshal([]byte(staleJSON), &stale); err != nil {
+			t.Fatalf("stale positions %q: %v", staleJSON, err)
+		}
+		ym := ymD.Time
+		expenses, investReturn := expensesS.Dec(), investReturnS.Dec()
+		nwTotal, nwAssets, nwLiabs, nwRecv, nwInvest := nwTotalS.Decimal, nwAssetsS.Decimal, nwLiabsS.Decimal, nwRecvS.Decimal, nwInvestS.Decimal
 		reported++
 		label := ym.Format("2006-01")
 
@@ -233,7 +244,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		SELECT MIN(s.amount)
 		FROM asset_snapshots s
 		JOIN assets a ON a.id = s.asset_id
-		WHERE a.household_id = $1 AND a.display_name = 'Everyday Checking'`,
+		WHERE a.household_id = ?1 AND a.display_name = 'Everyday Checking'`,
 		household.ID).Scan(&minChecking); err != nil {
 		t.Fatalf("query checking balances: %v", err)
 	}
@@ -242,10 +253,10 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	}
 	var negatives int
 	if err := tdb.Pool.QueryRowContext(ctx, `
-		SELECT (SELECT count(*) FROM asset_snapshots s JOIN assets p ON p.id = s.asset_id WHERE p.household_id = $1 AND s.amount < 0)
-		     + (SELECT count(*) FROM liability_snapshots s JOIN liabilities p ON p.id = s.liability_id WHERE p.household_id = $1 AND s.amount < 0)
-		     + (SELECT count(*) FROM receivable_snapshots s JOIN receivables p ON p.id = s.receivable_id WHERE p.household_id = $1 AND s.amount < 0)
-		     + (SELECT count(*) FROM investment_snapshots s JOIN investments p ON p.id = s.investment_id WHERE p.household_id = $1 AND s.amount < 0)`,
+		SELECT (SELECT count(*) FROM asset_snapshots s JOIN assets p ON p.id = s.asset_id WHERE p.household_id = ?1 AND s.amount < 0)
+		     + (SELECT count(*) FROM liability_snapshots s JOIN liabilities p ON p.id = s.liability_id WHERE p.household_id = ?1 AND s.amount < 0)
+		     + (SELECT count(*) FROM receivable_snapshots s JOIN receivables p ON p.id = s.receivable_id WHERE p.household_id = ?1 AND s.amount < 0)
+		     + (SELECT count(*) FROM investment_snapshots s JOIN investments p ON p.id = s.investment_id WHERE p.household_id = ?1 AND s.amount < 0)`,
 		household.ID).Scan(&negatives); err != nil {
 		t.Fatalf("count negative snapshots: %v", err)
 	}
@@ -266,10 +277,10 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		                              ELSE 0 END)
 		                   FROM investment_transactions t
 		                  WHERE t.investment_id = i.id AND t.deleted_at IS NULL
-		                    AND t.transaction_date < (s.year_month + INTERVAL '1 month')), 0) AS net_txn_qty
+		                    AND t.transaction_date < date(s.year_month, '+1 month')), 0) AS net_txn_qty
 		FROM investment_snapshots s
 		JOIN investments i ON i.id = s.investment_id
-		WHERE i.household_id = $1 AND i.subtype IN ('stock', 'mutual_fund', 'gold') AND s.deleted_at IS NULL
+		WHERE i.household_id = ?1 AND i.subtype IN ('stock', 'mutual_fund', 'gold') AND s.deleted_at IS NULL
 		ORDER BY i.display_name, s.year_month`, household.ID)
 	if err != nil {
 		t.Fatalf("query quantity tally: %v", err)
@@ -279,11 +290,12 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	held := map[string]int{}
 	for qtyRows.Next() {
 		var name string
-		var ym time.Time
-		var qty, netTxnQty decimal.Decimal
-		if err := qtyRows.Scan(&name, &ym, &qty, &netTxnQty); err != nil {
+		var ymD dbtime.Date
+		var qtyS, netS scaled.Num8
+		if err := qtyRows.Scan(&name, &ymD, &qtyS, &netS); err != nil {
 			t.Fatalf("scan quantity tally: %v", err)
 		}
+		ym, qty, netTxnQty := ymD.Time, qtyS.Decimal, netS.Decimal
 		held[name]++
 		if !qty.Equal(netTxnQty) {
 			t.Errorf("%s %s: snapshot qty %s != net Buy/Sell ledger qty %s — the snapshot has drifted from the trades",
@@ -346,14 +358,15 @@ func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 	}
 
 	months := demoMonthsAt(time.Now())
-	var first, last time.Time
+	var firstD, lastD dbtime.Date
 	var distinct int
 	if err := tdb.Pool.QueryRowContext(ctx, `
 		SELECT MIN(s.year_month), MAX(s.year_month), COUNT(DISTINCT s.year_month)
 		FROM asset_snapshots s JOIN assets a ON a.id = s.asset_id
-		WHERE a.household_id = $1 AND a.display_name = 'Everyday Checking'`, household.ID).Scan(&first, &last, &distinct); err != nil {
+		WHERE a.household_id = ?1 AND a.display_name = 'Everyday Checking'`, household.ID).Scan(&firstD, &lastD, &distinct); err != nil {
 		t.Fatalf("query checking window: %v", err)
 	}
+	first, last := firstD.Time, lastD.Time
 	if distinct != demoMonthCount || !first.Equal(months[0]) || !last.Equal(months[len(months)-1]) {
 		t.Errorf("checking trail = %d months %s..%s, want %d months %s..%s", distinct,
 			first.Format("2006-01"), last.Format("2006-01"), demoMonthCount,
@@ -361,10 +374,10 @@ func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 	}
 	var positions int
 	if err := tdb.Pool.QueryRowContext(ctx, `
-		SELECT (SELECT count(*) FROM assets WHERE household_id = $1)
-		     + (SELECT count(*) FROM investments WHERE household_id = $1)
-		     + (SELECT count(*) FROM liabilities WHERE household_id = $1)
-		     + (SELECT count(*) FROM receivables WHERE household_id = $1)`, household.ID).Scan(&positions); err != nil {
+		SELECT (SELECT count(*) FROM assets WHERE household_id = ?1)
+		     + (SELECT count(*) FROM investments WHERE household_id = ?1)
+		     + (SELECT count(*) FROM liabilities WHERE household_id = ?1)
+		     + (SELECT count(*) FROM receivables WHERE household_id = ?1)`, household.ID).Scan(&positions); err != nil {
 		t.Fatalf("count positions: %v", err)
 	}
 	if positions != 26 {
@@ -384,16 +397,18 @@ type positionRow struct {
 func positionByName(t *testing.T, pool *sql.DB, table string, hid uuid.UUID, name string) positionRow {
 	t.Helper()
 	var r positionRow
-	rolled := "NULL::uuid"
+	var term *dbtime.Date
+	rolled := "NULL"
 	if table == "investments" {
 		rolled = "rolled_from_investment_id"
 	}
 	if err := pool.QueryRowContext(context.Background(),
 		"SELECT id, status, terminated_at, termination_note, "+rolled+" FROM "+table+
-			" WHERE household_id = $1 AND display_name = $2 AND deleted_at IS NULL", hid, name,
-	).Scan(&r.id, &r.status, &r.terminated, &r.note, &r.rolledFrom); err != nil {
+			" WHERE household_id = ?1 AND display_name = ?2 AND deleted_at IS NULL", hid, name,
+	).Scan(&r.id, &r.status, &term, &r.note, &r.rolledFrom); err != nil {
 		t.Fatalf("%s %q: %v", table, name, err)
 	}
+	r.terminated = dbtime.TimePtr(term)
 	return r
 }
 
@@ -401,19 +416,19 @@ func positionByName(t *testing.T, pool *sql.DB, table string, hid uuid.UUID, nam
 func snapshotMonths(t *testing.T, pool *sql.DB, table, fk string, id uuid.UUID) (months []time.Time, amounts []decimal.Decimal) {
 	t.Helper()
 	rows, err := pool.QueryContext(context.Background(),
-		"SELECT year_month, amount FROM "+table+" WHERE "+fk+" = $1 AND deleted_at IS NULL ORDER BY year_month", id)
+		"SELECT year_month, amount FROM "+table+" WHERE "+fk+" = ?1 AND deleted_at IS NULL ORDER BY year_month", id)
 	if err != nil {
 		t.Fatalf("%s snapshots: %v", table, err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var ym time.Time
-		var amt decimal.Decimal
+		var ym dbtime.Date
+		var amt scaled.Num4
 		if err := rows.Scan(&ym, &amt); err != nil {
 			t.Fatalf("scan %s snapshot: %v", table, err)
 		}
-		months = append(months, ym)
-		amounts = append(amounts, amt)
+		months = append(months, ym.Time)
+		amounts = append(amounts, amt.Decimal)
 	}
 	return months, amounts
 }
@@ -461,7 +476,7 @@ func transactionsOf(t *testing.T, pool *sql.DB, id uuid.UUID, typ string) []txnR
 		SELECT transaction_type, transaction_date, amount, quantity, price_per_unit,
 		       principal_amount, interest_amount, principal_disposition, interest_disposition
 		FROM investment_transactions
-		WHERE investment_id = $1 AND transaction_type = $2 AND deleted_at IS NULL
+		WHERE investment_id = ?1 AND transaction_type = ?2 AND deleted_at IS NULL
 		ORDER BY transaction_date`, id, typ)
 	if err != nil {
 		t.Fatalf("transactions: %v", err)
@@ -470,9 +485,14 @@ func transactionsOf(t *testing.T, pool *sql.DB, id uuid.UUID, typ string) []txnR
 	var out []txnRow
 	for rows.Next() {
 		var r txnRow
-		if err := rows.Scan(&r.typ, &r.date, &r.amount, &r.qty, &r.price, &r.principal, &r.interest, &r.principalDisp, &r.interestDisp); err != nil {
+		var date dbtime.Date
+		var amount, price, principal, interest *scaled.Num4
+		var qty *scaled.Num8
+		if err := rows.Scan(&r.typ, &date, &amount, &qty, &price, &principal, &interest, &r.principalDisp, &r.interestDisp); err != nil {
 			t.Fatalf("scan transaction: %v", err)
 		}
+		r.date, r.amount, r.qty, r.price = date.Time, amount.Dec(), qty.Dec(), price.Dec()
+		r.principal, r.interest = principal.Dec(), interest.Dec()
 		out = append(out, r)
 	}
 	return out
@@ -540,12 +560,13 @@ func checkSeededLifecycle(t *testing.T, pool *sql.DB, hid uuid.UUID, months []ti
 	if renewed.status != repo.StatusActive || renewed.terminated != nil {
 		t.Errorf("renewal status %q terminated %v, want an active deposit", renewed.status, renewed.terminated)
 	}
-	var principal decimal.Decimal
-	var placement, maturity time.Time
-	if err := pool.QueryRowContext(ctx, "SELECT principal, placement_date, maturity_date FROM time_deposit_details WHERE investment_id = $1", renewed.id).
-		Scan(&principal, &placement, &maturity); err != nil {
+	var principalS scaled.Num4
+	var placementD, maturityD dbtime.Date
+	if err := pool.QueryRowContext(ctx, "SELECT principal, placement_date, maturity_date FROM time_deposit_details WHERE investment_id = ?1", renewed.id).
+		Scan(&principalS, &placementD, &maturityD); err != nil {
 		t.Fatalf("renewal details: %v", err)
 	}
+	principal, placement, maturity := principalS.Decimal, placementD.Time, maturityD.Time
 	if want := dec(demoBNIDeposit.principal + demoBNIDeposit.interest); !principal.Equal(want) {
 		t.Errorf("renewal principal = %s, want the rolled principal + interest %s", principal, want)
 	}
@@ -560,7 +581,7 @@ func checkSeededLifecycle(t *testing.T, pool *sql.DB, hid uuid.UUID, months []ti
 	}
 	// Both ends are live and the chain is 1:1: nothing else rolled from the source.
 	var successors int
-	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2 AND deleted_at IS NULL", hid, bni.id).Scan(&successors); err != nil {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = ?1 AND rolled_from_investment_id = ?2 AND deleted_at IS NULL", hid, bni.id).Scan(&successors); err != nil {
 		t.Fatalf("count successors: %v", err)
 	}
 	if successors != 1 {
@@ -580,7 +601,7 @@ func checkSeededLifecycle(t *testing.T, pool *sql.DB, hid uuid.UUID, months []ti
 		t.Errorf("Danamon has %d maturity transactions (see the ledger), want %d + %d on %s, both cash_out", len(mats), demoDanamonDeposit.principal, demoDanamonDeposit.interest, danMaturity.Format("2006-01-02"))
 	}
 	var danSuccessors int
-	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2", hid, dan.id).Scan(&danSuccessors); err != nil {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = ?1 AND rolled_from_investment_id = ?2", hid, dan.id).Scan(&danSuccessors); err != nil {
 		t.Fatalf("count Danamon successors: %v", err)
 	}
 	if danSuccessors != 0 {
@@ -595,22 +616,47 @@ func checkSeededLifecycle(t *testing.T, pool *sql.DB, hid uuid.UUID, months []ti
 		{"assets", "asset_snapshots", "asset_id", "nw_assets"},
 		{"investments", "investment_snapshots", "investment_id", "nw_investments"},
 	} {
-		var active, reported decimal.Decimal
-		if err := pool.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(s.amount * CASE WHEN s.currency = 'USD' THEN fx.rate ELSE 1 END), 0)
+		// Each active position's latest value on or before the month, converted at the
+		// latest USD rate on or before it, summed here in decimals (the SQL has no
+		// decimal type to sum in).
+		rows, err := pool.QueryContext(ctx, `
+			SELECT (SELECT amount FROM `+g.snap+` WHERE `+g.fk+` = p.id AND deleted_at IS NULL AND year_month <= ?2
+			         ORDER BY year_month DESC LIMIT 1),
+			       (SELECT currency FROM `+g.snap+` WHERE `+g.fk+` = p.id AND deleted_at IS NULL AND year_month <= ?2
+			         ORDER BY year_month DESC LIMIT 1),
+			       (SELECT rate FROM fx_rates WHERE household_id = ?1 AND currency = 'USD' AND deleted_at IS NULL AND year_month <= ?2
+			         ORDER BY year_month DESC LIMIT 1)
 			FROM `+g.table+` p
-			JOIN LATERAL (SELECT amount, currency FROM `+g.snap+`
-			               WHERE `+g.fk+` = p.id AND deleted_at IS NULL AND year_month <= $2
-			               ORDER BY year_month DESC LIMIT 1) s ON true
-			LEFT JOIN LATERAL (SELECT rate FROM fx_rates
-			                    WHERE household_id = $1 AND currency = 'USD' AND deleted_at IS NULL AND year_month <= $2
-			                    ORDER BY year_month DESC LIMIT 1) fx ON true
-			WHERE p.household_id = $1 AND p.deleted_at IS NULL AND p.status = 'active'`, hid, current).Scan(&active); err != nil {
+			WHERE p.household_id = ?1 AND p.deleted_at IS NULL AND p.status = 'active'`, hid, dbtime.NewDate(current))
+		if err != nil {
 			t.Fatalf("active %s total: %v", g.table, err)
 		}
-		if err := pool.QueryRowContext(ctx, "SELECT "+g.report+" FROM monthly_reports WHERE household_id = $1 AND year_month = $2", hid, current).Scan(&reported); err != nil {
+		active := decimal.Zero
+		for rows.Next() {
+			var amt *scaled.Num4
+			var cur *string
+			var rate *scaled.Num8
+			if err := rows.Scan(&amt, &cur, &rate); err != nil {
+				t.Fatalf("scan active %s: %v", g.table, err)
+			}
+			if amt == nil {
+				continue
+			}
+			v := amt.Decimal
+			if cur != nil && *cur == "USD" && rate != nil {
+				v = v.Mul(rate.Decimal)
+			}
+			active = active.Add(v)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("iterate active %s: %v", g.table, err)
+		}
+		_ = rows.Close()
+		var reportedS scaled.Num4
+		if err := pool.QueryRowContext(ctx, "SELECT "+g.report+" FROM monthly_reports WHERE household_id = ?1 AND year_month = ?2", hid, dbtime.NewDate(current)).Scan(&reportedS); err != nil {
 			t.Fatalf("reported %s: %v", g.report, err)
 		}
+		reported := reportedS.Decimal
 		if reported.Sub(active).Abs().GreaterThan(decimal.NewFromInt(1)) {
 			t.Errorf("%s at %s = %s, want the active positions' total %s — a closed position leaked into the active totals", g.report, current.Format("2006-01"), reported, active)
 		}

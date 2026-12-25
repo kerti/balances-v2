@@ -33,7 +33,7 @@ func (h *Handlers) handleDemoReset(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	existing, err := h.q.GetUserByEmail(ctx, h.demoEmail)
 	if err != nil {
-		slog.Error("demo reset: no user for DEMO_EMAIL — has the demo household been founded?", "err", err)
+		slog.Error("demo reset: no user for BALANCES_DEMO_EMAIL — has the demo household been founded?", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return
 	}
@@ -49,7 +49,7 @@ func (h *Handlers) handleDemoReset(w http.ResponseWriter, r *http.Request) {
 // mountDemoReset wires the reset endpoint directly on r, outside the /backup
 // RequireAuth group — this is a CI-triggered admin call, not a member session.
 // Called from Mount only when DemoConfig.Enabled: off-demo the route does not
-// exist (404), matching the conditional-construction pattern AUTH_GOOGLE_ENABLED
+// exist (404), matching the conditional-construction pattern BALANCES_AUTH_GOOGLE_ENABLED
 // already uses for the OAuth client (ADR-0039) rather than existing-but-refusing.
 func (h *Handlers) mountDemoReset(r chi.Router) {
 	r.Post("/admin/demo-reset", h.handleDemoReset)
@@ -80,11 +80,11 @@ func validDemoResetToken(r *http.Request, want string) bool {
 // re-running the reset), never a real Household.
 func resetDemoHousehold(ctx context.Context, pool *sql.DB, q *db.Queries, hid uuid.UUID, email, password string) error {
 	now := dbtx.Clock(nil).Now()
-	tx, err := pool.BeginTx(ctx, nil)
+	wctx, tx, err := dbtx.Begin(ctx, pool, nil)
 	if err != nil {
 		return fmt.Errorf("demo reset: begin wipe tx: %w", err)
 	}
-	if err := wipeHousehold(ctx, tx, hid); err != nil {
+	if err := wipeHousehold(wctx, tx.Tx, hid); err != nil {
 		_ = tx.Rollback()
 		return err
 	}

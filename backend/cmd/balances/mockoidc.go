@@ -27,7 +27,7 @@ import (
 //
 // It is NOT wired into serve and never ships in the app binary's request path:
 // it's a separate subcommand the Makefile launches alongside the E2E backend,
-// which points at it via OIDC_ISSUER_URL. The signing key is generated fresh on
+// which points at it via BALANCES_OIDC_ISSUER_URL. The signing key is generated fresh on
 // each boot; tokens live only as long as the process.
 //
 // Defaults match the values playwright.config.ts feeds the E2E backend; the
@@ -110,9 +110,9 @@ func newMockOIDC() (*mockOIDC, error) {
 		return nil, fmt.Errorf("new signer: %w", err)
 	}
 	return &mockOIDC{
-		issuer:       seedE2EEnv("MOCK_OIDC_ISSUER", mockOIDCDefaultIssuer),
-		clientID:     seedE2EEnv("MOCK_OIDC_CLIENT_ID", mockOIDCDefaultClientID),
-		clientSecret: seedE2EEnv("MOCK_OIDC_CLIENT_SECRET", mockOIDCDefaultClientSecret),
+		issuer:       seedE2EEnv("BALANCES_MOCK_OIDC_ISSUER", mockOIDCDefaultIssuer),
+		clientID:     seedE2EEnv("BALANCES_MOCK_OIDC_CLIENT_ID", mockOIDCDefaultClientID),
+		clientSecret: seedE2EEnv("BALANCES_MOCK_OIDC_CLIENT_SECRET", mockOIDCDefaultClientSecret),
 		priv:         priv,
 		signer:       signer,
 		codes:        make(map[string]mockIdentity),
@@ -298,7 +298,7 @@ func mockOIDCCmd() error {
 	if err != nil {
 		return err
 	}
-	addr := seedE2EEnv("MOCK_OIDC_ADDR", mockOIDCDefaultAddr)
+	addr := seedE2EEnv("BALANCES_MOCK_OIDC_ADDR", mockOIDCDefaultAddr)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

@@ -88,7 +88,7 @@ func run(check bool) error {
 	b.WriteString("Every HTTP route the backend serves, walked from the live chi router so it ")
 	b.WriteString("cannot drift from the code. Regenerate with `make api-routes` after changing any ")
 	b.WriteString("handler's `Mount`. The generator enables both identity providers, so provider-")
-	b.WriteString("gated routes (`AUTH_GOOGLE_ENABLED` / `AUTH_LOCAL_ENABLED`, ADR-0039) appear here ")
+	b.WriteString("gated routes (`BALANCES_AUTH_GOOGLE_ENABLED` / `BALANCES_AUTH_LOCAL_ENABLED`, ADR-0039) appear here ")
 	b.WriteString("even when a given deployment mounts only one.\n\n")
 	b.WriteString("Response envelope and error shapes are the ADR-0027 `httperr` contract; auth and ")
 	b.WriteString("session semantics are ADR-0038/0039. See [architecture.md](architecture.md) for ")

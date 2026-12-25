@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/errs"
@@ -256,9 +255,9 @@ func TestNewValidator_untaggedFieldFallsBackToGoName(t *testing.T) {
 
 // A value outside its column's range is raised from Go as errs.ErrValueOutOfRange
 // and answered 422 VALUE_OUT_OF_RANGE, wrapped or bare, with Args nil and none of
-// the error's text on the wire. Postgres' 22003 is no longer read: the
-// application owns the range (ADR-0060 R1), so a database overflow that got past
-// the Go check is a server bug and answers 500.
+// the error's text on the wire. A database refusal is not read as one: the
+// application owns the range (ADR-0060 R1), so a column CHECK that got past the
+// Go check is a server bug and answers 500.
 //
 // covers: INV-CONTRACT-06
 func TestWriteRepo_numericOutOfRange(t *testing.T) {
@@ -294,25 +293,35 @@ func TestWriteRepo_numericOutOfRange(t *testing.T) {
 		})
 	}
 
-	t.Run("a Postgres 22003 is not read any more", func(t *testing.T) {
+	t.Run("a range CHECK that got past the Go check is a server error", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteRepo(rec, "op", &pgconn.PgError{Code: "22003", Message: "numeric field overflow"})
+		WriteRepo(rec, "op", sqliteCoded{code: 275, msg: "CHECK constraint failed: amount BETWEEN -9999999999999999 AND 9999999999999999"})
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("status: want 500, got %d", rec.Code)
 		}
-		if body := rec.Body.String(); strings.Contains(body, "overflow") {
-			t.Errorf("the Postgres message leaked onto the wire: %s", body)
+		if body := rec.Body.String(); strings.Contains(body, "BETWEEN") || strings.Contains(body, "amount") {
+			t.Errorf("the database message leaked onto the wire: %s", body)
 		}
 	})
 
-	t.Run("another Postgres error stays INTERNAL", func(t *testing.T) {
+	t.Run("another database error stays INTERNAL", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteRepo(rec, "op", &pgconn.PgError{Code: "23514", Message: "check violation"})
+		WriteRepo(rec, "op", sqliteCoded{code: 1299, msg: "NOT NULL constraint failed: x.y"})
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("status: want 500, got %d", rec.Code)
 		}
 	})
 }
+
+// sqliteCoded stands in for the driver's error: the extended result code and
+// the message, which is all dberr reads.
+type sqliteCoded struct {
+	code int
+	msg  string
+}
+
+func (e sqliteCoded) Error() string { return e.msg }
+func (e sqliteCoded) Code() int     { return e.code }
 
 type decimalReq struct {
 	Amount   *decimal.Decimal `json:"amount"   validate:"required,money"`

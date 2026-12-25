@@ -5,11 +5,10 @@
 package db
 
 import (
-	"time"
-
 	"github.com/google/uuid"
+	"github.com/kerti/balances-v2/backend/internal/dbjson"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 type Asset struct {
@@ -22,7 +21,7 @@ type Asset struct {
 	SoleOwnerUserID *uuid.UUID     `json:"sole_owner_user_id"`
 	NativeCurrency  string         `json:"native_currency"`
 	Status          string         `json:"status"`
-	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminatedAt    *dbtime.Date   `json:"terminated_at"`
 	TerminationNote *string        `json:"termination_note"`
 	CreatedBy       *uuid.UUID     `json:"created_by"`
 	CreatedAt       dbtime.Instant `json:"created_at"`
@@ -34,19 +33,19 @@ type Asset struct {
 }
 
 type AssetSnapshot struct {
-	ID          uuid.UUID       `json:"id"`
-	AssetID     uuid.UUID       `json:"asset_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	CreatedAt   dbtime.Instant  `json:"created_at"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	UpdatedAt   dbtime.Instant  `json:"updated_at"`
-	DeletedAt   dbtime.Instant  `json:"deleted_at"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
+	ID          uuid.UUID      `json:"id"`
+	AssetID     uuid.UUID      `json:"asset_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	UpdatedAt   dbtime.Instant `json:"updated_at"`
+	DeletedAt   dbtime.Instant `json:"deleted_at"`
+	Supersedes  *uuid.UUID     `json:"supersedes"`
 }
 
 type BankAccountDetail struct {
@@ -57,46 +56,46 @@ type BankAccountDetail struct {
 }
 
 type BondDetail struct {
-	InvestmentID      uuid.UUID       `json:"investment_id"`
-	BondType          string          `json:"bond_type"`
-	Issuer            string          `json:"issuer"`
-	CouponRate        decimal.Decimal `json:"coupon_rate"`
-	CouponFrequency   string          `json:"coupon_frequency"`
-	MaturityDate      time.Time       `json:"maturity_date"`
-	SeriesCode        *string         `json:"series_code"`
-	CouponDisposition string          `json:"coupon_disposition"`
+	InvestmentID      uuid.UUID   `json:"investment_id"`
+	BondType          string      `json:"bond_type"`
+	Issuer            string      `json:"issuer"`
+	CouponRate        scaled.Num8 `json:"coupon_rate"`
+	CouponFrequency   string      `json:"coupon_frequency"`
+	MaturityDate      dbtime.Date `json:"maturity_date"`
+	SeriesCode        *string     `json:"series_code"`
+	CouponDisposition string      `json:"coupon_disposition"`
 }
 
 type FxRate struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Currency    string          `json:"currency"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	CreatedAt   dbtime.Instant  `json:"created_at"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	UpdatedAt   dbtime.Instant  `json:"updated_at"`
-	DeletedAt   dbtime.Instant  `json:"deleted_at"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Currency    string         `json:"currency"`
+	Rate        scaled.Num8    `json:"rate"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	UpdatedAt   dbtime.Instant `json:"updated_at"`
+	DeletedAt   dbtime.Instant `json:"deleted_at"`
 }
 
 type GoldDetail struct {
-	InvestmentID uuid.UUID       `json:"investment_id"`
-	Form         string          `json:"form"`
-	Purity       decimal.Decimal `json:"purity"`
+	InvestmentID uuid.UUID   `json:"investment_id"`
+	Form         string      `json:"form"`
+	Purity       scaled.Num4 `json:"purity"`
 }
 
 type Household struct {
-	ID                     uuid.UUID       `json:"id"`
-	DisplayName            string          `json:"display_name"`
-	ReportingCurrency      string          `json:"reporting_currency"`
-	CreatedBy              *uuid.UUID      `json:"created_by"`
-	CreatedAt              dbtime.Instant  `json:"created_at"`
-	UpdatedBy              *uuid.UUID      `json:"updated_by"`
-	UpdatedAt              dbtime.Instant  `json:"updated_at"`
-	DeletedAt              dbtime.Instant  `json:"deleted_at"`
-	MultiCurrencyEnabled   bool            `json:"multi_currency_enabled"`
-	AssumedAnnualInflation decimal.Decimal `json:"assumed_annual_inflation"`
+	ID                     uuid.UUID      `json:"id"`
+	DisplayName            string         `json:"display_name"`
+	ReportingCurrency      string         `json:"reporting_currency"`
+	CreatedBy              *uuid.UUID     `json:"created_by"`
+	CreatedAt              dbtime.Instant `json:"created_at"`
+	UpdatedBy              *uuid.UUID     `json:"updated_by"`
+	UpdatedAt              dbtime.Instant `json:"updated_at"`
+	DeletedAt              dbtime.Instant `json:"deleted_at"`
+	MultiCurrencyEnabled   bool           `json:"multi_currency_enabled"`
+	AssumedAnnualInflation scaled.Num4    `json:"assumed_annual_inflation"`
 }
 
 type HouseholdInvitation struct {
@@ -111,33 +110,33 @@ type HouseholdInvitation struct {
 }
 
 type Income struct {
-	ID              uuid.UUID       `json:"id"`
-	HouseholdID     uuid.UUID       `json:"household_id"`
-	Date            time.Time       `json:"date"`
-	Amount          decimal.Decimal `json:"amount"`
-	Currency        string          `json:"currency"`
-	Category        string          `json:"category"`
-	Description     *string         `json:"description"`
-	OwnershipType   string          `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID      `json:"sole_owner_user_id"`
-	CreatedBy       *uuid.UUID      `json:"created_by"`
-	CreatedAt       dbtime.Instant  `json:"created_at"`
-	UpdatedBy       *uuid.UUID      `json:"updated_by"`
-	UpdatedAt       dbtime.Instant  `json:"updated_at"`
-	DeletedAt       dbtime.Instant  `json:"deleted_at"`
-	Regularity      string          `json:"regularity"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Date            dbtime.Date    `json:"date"`
+	Amount          scaled.Num4    `json:"amount"`
+	Currency        string         `json:"currency"`
+	Category        string         `json:"category"`
+	Description     *string        `json:"description"`
+	OwnershipType   string         `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID     `json:"sole_owner_user_id"`
+	CreatedBy       *uuid.UUID     `json:"created_by"`
+	CreatedAt       dbtime.Instant `json:"created_at"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	UpdatedAt       dbtime.Instant `json:"updated_at"`
+	DeletedAt       dbtime.Instant `json:"deleted_at"`
+	Regularity      string         `json:"regularity"`
 }
 
 type InflationRate struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	CreatedAt   dbtime.Instant  `json:"created_at"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	UpdatedAt   dbtime.Instant  `json:"updated_at"`
-	DeletedAt   dbtime.Instant  `json:"deleted_at"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Rate        scaled.Num4    `json:"rate"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	UpdatedAt   dbtime.Instant `json:"updated_at"`
+	DeletedAt   dbtime.Instant `json:"deleted_at"`
 }
 
 type Investment struct {
@@ -150,7 +149,7 @@ type Investment struct {
 	SoleOwnerUserID        *uuid.UUID     `json:"sole_owner_user_id"`
 	NativeCurrency         string         `json:"native_currency"`
 	Status                 string         `json:"status"`
-	TerminatedAt           *time.Time     `json:"terminated_at"`
+	TerminatedAt           *dbtime.Date   `json:"terminated_at"`
 	TerminationNote        *string        `json:"termination_note"`
 	CreatedBy              *uuid.UUID     `json:"created_by"`
 	CreatedAt              dbtime.Instant `json:"created_at"`
@@ -164,86 +163,86 @@ type Investment struct {
 }
 
 type InvestmentSnapshot struct {
-	ID              uuid.UUID        `json:"id"`
-	InvestmentID    uuid.UUID        `json:"investment_id"`
-	YearMonth       time.Time        `json:"year_month"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	CreatedBy       *uuid.UUID       `json:"created_by"`
-	CreatedAt       dbtime.Instant   `json:"created_at"`
-	UpdatedBy       *uuid.UUID       `json:"updated_by"`
-	UpdatedAt       dbtime.Instant   `json:"updated_at"`
-	DeletedAt       dbtime.Instant   `json:"deleted_at"`
-	Supersedes      *uuid.UUID       `json:"supersedes"`
+	ID              uuid.UUID      `json:"id"`
+	InvestmentID    uuid.UUID      `json:"investment_id"`
+	YearMonth       dbtime.Date    `json:"year_month"`
+	Amount          scaled.Num4    `json:"amount"`
+	Currency        string         `json:"currency"`
+	Quantity        *scaled.Num8   `json:"quantity"`
+	PricePerUnit    *scaled.Num4   `json:"price_per_unit"`
+	AccruedInterest *scaled.Num4   `json:"accrued_interest"`
+	AsOfDate        *dbtime.Date   `json:"as_of_date"`
+	Description     *string        `json:"description"`
+	CreatedBy       *uuid.UUID     `json:"created_by"`
+	CreatedAt       dbtime.Instant `json:"created_at"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	UpdatedAt       dbtime.Instant `json:"updated_at"`
+	DeletedAt       dbtime.Instant `json:"deleted_at"`
+	Supersedes      *uuid.UUID     `json:"supersedes"`
 }
 
 type InvestmentTransaction struct {
-	ID                   uuid.UUID        `json:"id"`
-	InvestmentID         uuid.UUID        `json:"investment_id"`
-	TransactionType      string           `json:"transaction_type"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	Currency             string           `json:"currency"`
-	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
-	CreatedBy            *uuid.UUID       `json:"created_by"`
-	CreatedAt            dbtime.Instant   `json:"created_at"`
-	UpdatedBy            *uuid.UUID       `json:"updated_by"`
-	UpdatedAt            dbtime.Instant   `json:"updated_at"`
-	DeletedAt            dbtime.Instant   `json:"deleted_at"`
+	ID                   uuid.UUID      `json:"id"`
+	InvestmentID         uuid.UUID      `json:"investment_id"`
+	TransactionType      string         `json:"transaction_type"`
+	TransactionDate      dbtime.Date    `json:"transaction_date"`
+	Currency             string         `json:"currency"`
+	Description          *string        `json:"description"`
+	Amount               *scaled.Num4   `json:"amount"`
+	Quantity             *scaled.Num8   `json:"quantity"`
+	PricePerUnit         *scaled.Num4   `json:"price_per_unit"`
+	PrincipalAmount      *scaled.Num4   `json:"principal_amount"`
+	InterestAmount       *scaled.Num4   `json:"interest_amount"`
+	PrincipalDisposition *string        `json:"principal_disposition"`
+	InterestDisposition  *string        `json:"interest_disposition"`
+	CreatedBy            *uuid.UUID     `json:"created_by"`
+	CreatedAt            dbtime.Instant `json:"created_at"`
+	UpdatedBy            *uuid.UUID     `json:"updated_by"`
+	UpdatedAt            dbtime.Instant `json:"updated_at"`
+	DeletedAt            dbtime.Instant `json:"deleted_at"`
 }
 
 type Liability struct {
-	ID               uuid.UUID        `json:"id"`
-	HouseholdID      uuid.UUID        `json:"household_id"`
-	DisplayName      string           `json:"display_name"`
-	Description      *string          `json:"description"`
-	Subtype          string           `json:"subtype"`
-	OwnershipType    string           `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"`
-	NativeCurrency   string           `json:"native_currency"`
-	Status           string           `json:"status"`
-	TerminatedAt     *time.Time       `json:"terminated_at"`
-	TerminationNote  *string          `json:"termination_note"`
-	CounterpartyName string           `json:"counterparty_name"`
-	Principal        *decimal.Decimal `json:"principal"`
-	InterestRate     *decimal.Decimal `json:"interest_rate"`
-	TermMonths       *int32           `json:"term_months"`
-	StartDate        *time.Time       `json:"start_date"`
-	MaturityDate     *time.Time       `json:"maturity_date"`
-	CreatedBy        *uuid.UUID       `json:"created_by"`
-	CreatedAt        dbtime.Instant   `json:"created_at"`
-	UpdatedBy        *uuid.UUID       `json:"updated_by"`
-	UpdatedAt        dbtime.Instant   `json:"updated_at"`
-	DeletedAt        dbtime.Instant   `json:"deleted_at"`
-	TagID            *uuid.UUID       `json:"tag_id"`
-	EntryType        string           `json:"entry_type"`
+	ID               uuid.UUID      `json:"id"`
+	HouseholdID      uuid.UUID      `json:"household_id"`
+	DisplayName      string         `json:"display_name"`
+	Description      *string        `json:"description"`
+	Subtype          string         `json:"subtype"`
+	OwnershipType    string         `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
+	NativeCurrency   string         `json:"native_currency"`
+	Status           string         `json:"status"`
+	TerminatedAt     *dbtime.Date   `json:"terminated_at"`
+	TerminationNote  *string        `json:"termination_note"`
+	CounterpartyName string         `json:"counterparty_name"`
+	Principal        *scaled.Num4   `json:"principal"`
+	InterestRate     *scaled.Num8   `json:"interest_rate"`
+	TermMonths       *int32         `json:"term_months"`
+	StartDate        *dbtime.Date   `json:"start_date"`
+	MaturityDate     *dbtime.Date   `json:"maturity_date"`
+	CreatedBy        *uuid.UUID     `json:"created_by"`
+	CreatedAt        dbtime.Instant `json:"created_at"`
+	UpdatedBy        *uuid.UUID     `json:"updated_by"`
+	UpdatedAt        dbtime.Instant `json:"updated_at"`
+	DeletedAt        dbtime.Instant `json:"deleted_at"`
+	TagID            *uuid.UUID     `json:"tag_id"`
+	EntryType        string         `json:"entry_type"`
 }
 
 type LiabilitySnapshot struct {
-	ID          uuid.UUID       `json:"id"`
-	LiabilityID uuid.UUID       `json:"liability_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	CreatedAt   dbtime.Instant  `json:"created_at"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	UpdatedAt   dbtime.Instant  `json:"updated_at"`
-	DeletedAt   dbtime.Instant  `json:"deleted_at"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
+	ID          uuid.UUID      `json:"id"`
+	LiabilityID uuid.UUID      `json:"liability_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	UpdatedAt   dbtime.Instant `json:"updated_at"`
+	DeletedAt   dbtime.Instant `json:"deleted_at"`
+	Supersedes  *uuid.UUID     `json:"supersedes"`
 }
 
 type LocalCredential struct {
@@ -254,60 +253,60 @@ type LocalCredential struct {
 }
 
 type MonthlyReport struct {
-	ID                          uuid.UUID        `json:"id"`
-	HouseholdID                 uuid.UUID        `json:"household_id"`
-	YearMonth                   time.Time        `json:"year_month"`
-	GeneratedAt                 dbtime.Instant   `json:"generated_at"`
-	NwTotal                     decimal.Decimal  `json:"nw_total"`
-	NwAssets                    decimal.Decimal  `json:"nw_assets"`
-	NwLiabilities               decimal.Decimal  `json:"nw_liabilities"`
-	NwReceivables               decimal.Decimal  `json:"nw_receivables"`
-	NwInvestments               decimal.Decimal  `json:"nw_investments"`
-	EarnedIncomeTotal           *decimal.Decimal `json:"earned_income_total"`
-	EarnedIncomeSalary          *decimal.Decimal `json:"earned_income_salary"`
-	EarnedIncomeBusiness        *decimal.Decimal `json:"earned_income_business"`
-	EarnedIncomeRental          *decimal.Decimal `json:"earned_income_rental"`
-	EarnedIncomeGift            *decimal.Decimal `json:"earned_income_gift"`
-	EarnedIncomeTaxRefund       *decimal.Decimal `json:"earned_income_tax_refund"`
-	EarnedIncomeInsurance       *decimal.Decimal `json:"earned_income_insurance"`
-	EarnedIncomeOther           *decimal.Decimal `json:"earned_income_other"`
-	InvestmentReturnTotal       *decimal.Decimal `json:"investment_return_total"`
-	InvestmentReturnStock       *decimal.Decimal `json:"investment_return_stock"`
-	InvestmentReturnMutualFund  *decimal.Decimal `json:"investment_return_mutual_fund"`
-	InvestmentReturnBond        *decimal.Decimal `json:"investment_return_bond"`
-	InvestmentReturnGold        *decimal.Decimal `json:"investment_return_gold"`
-	InvestmentReturnTimeDeposit *decimal.Decimal `json:"investment_return_time_deposit"`
-	AssetValueChange            *decimal.Decimal `json:"asset_value_change"`
-	DerivedLivingExpenses       *decimal.Decimal `json:"derived_living_expenses"`
-	UserBreakdowns              []byte           `json:"user_breakdowns"`
-	FxRatesUsed                 []byte           `json:"fx_rates_used"`
-	StalePositions              []byte           `json:"stale_positions"`
-	MissingFx                   []byte           `json:"missing_fx"`
-	EarnedIncomePension         *decimal.Decimal `json:"earned_income_pension"`
-	EarnedIncomeInterest        *decimal.Decimal `json:"earned_income_interest"`
-	EarnedIncomeTotalRoutine    *decimal.Decimal `json:"earned_income_total_routine"`
-	EarnedIncomeRentalRoutine   *decimal.Decimal `json:"earned_income_rental_routine"`
-	EarnedIncomePensionRoutine  *decimal.Decimal `json:"earned_income_pension_routine"`
-	EarnedIncomeInterestRoutine *decimal.Decimal `json:"earned_income_interest_routine"`
-	EngineVersion               *int32           `json:"engine_version"`
-	PassiveCouponCash           *decimal.Decimal `json:"passive_coupon_cash"`
-	InvestmentReturnLow         *decimal.Decimal `json:"investment_return_low"`
-	InvestmentReturnMedium      *decimal.Decimal `json:"investment_return_medium"`
-	InvestmentReturnHigh        *decimal.Decimal `json:"investment_return_high"`
-	InvestmentValueStock        *decimal.Decimal `json:"investment_value_stock"`
-	InvestmentValueMutualFund   *decimal.Decimal `json:"investment_value_mutual_fund"`
-	InvestmentValueBond         *decimal.Decimal `json:"investment_value_bond"`
-	InvestmentValueGold         *decimal.Decimal `json:"investment_value_gold"`
-	InvestmentValueTimeDeposit  *decimal.Decimal `json:"investment_value_time_deposit"`
-	InvestmentValueLow          *decimal.Decimal `json:"investment_value_low"`
-	InvestmentValueMedium       *decimal.Decimal `json:"investment_value_medium"`
-	InvestmentValueHigh         *decimal.Decimal `json:"investment_value_high"`
-	InvestmentPlacement         *decimal.Decimal `json:"investment_placement"`
-	WriteOffs                   *decimal.Decimal `json:"write_offs"`
-	WriteOffPositions           []byte           `json:"write_off_positions"`
-	UnsettledTerminations       []byte           `json:"unsettled_terminations"`
-	TrackingChanges             *decimal.Decimal `json:"tracking_changes"`
-	TrackingChangePositions     []byte           `json:"tracking_change_positions"`
+	ID                          uuid.UUID      `json:"id"`
+	HouseholdID                 uuid.UUID      `json:"household_id"`
+	YearMonth                   dbtime.Date    `json:"year_month"`
+	GeneratedAt                 dbtime.Instant `json:"generated_at"`
+	NwTotal                     scaled.Num4    `json:"nw_total"`
+	NwAssets                    scaled.Num4    `json:"nw_assets"`
+	NwLiabilities               scaled.Num4    `json:"nw_liabilities"`
+	NwReceivables               scaled.Num4    `json:"nw_receivables"`
+	NwInvestments               scaled.Num4    `json:"nw_investments"`
+	EarnedIncomeTotal           *scaled.Num4   `json:"earned_income_total"`
+	EarnedIncomeSalary          *scaled.Num4   `json:"earned_income_salary"`
+	EarnedIncomeBusiness        *scaled.Num4   `json:"earned_income_business"`
+	EarnedIncomeRental          *scaled.Num4   `json:"earned_income_rental"`
+	EarnedIncomeGift            *scaled.Num4   `json:"earned_income_gift"`
+	EarnedIncomeTaxRefund       *scaled.Num4   `json:"earned_income_tax_refund"`
+	EarnedIncomeInsurance       *scaled.Num4   `json:"earned_income_insurance"`
+	EarnedIncomeOther           *scaled.Num4   `json:"earned_income_other"`
+	InvestmentReturnTotal       *scaled.Num4   `json:"investment_return_total"`
+	InvestmentReturnStock       *scaled.Num4   `json:"investment_return_stock"`
+	InvestmentReturnMutualFund  *scaled.Num4   `json:"investment_return_mutual_fund"`
+	InvestmentReturnBond        *scaled.Num4   `json:"investment_return_bond"`
+	InvestmentReturnGold        *scaled.Num4   `json:"investment_return_gold"`
+	InvestmentReturnTimeDeposit *scaled.Num4   `json:"investment_return_time_deposit"`
+	AssetValueChange            *scaled.Num4   `json:"asset_value_change"`
+	DerivedLivingExpenses       *scaled.Num4   `json:"derived_living_expenses"`
+	UserBreakdowns              dbjson.Text    `json:"user_breakdowns"`
+	FxRatesUsed                 dbjson.Text    `json:"fx_rates_used"`
+	StalePositions              dbjson.Text    `json:"stale_positions"`
+	MissingFx                   dbjson.Text    `json:"missing_fx"`
+	EarnedIncomePension         *scaled.Num4   `json:"earned_income_pension"`
+	EarnedIncomeInterest        *scaled.Num4   `json:"earned_income_interest"`
+	EarnedIncomeTotalRoutine    *scaled.Num4   `json:"earned_income_total_routine"`
+	EarnedIncomeRentalRoutine   *scaled.Num4   `json:"earned_income_rental_routine"`
+	EarnedIncomePensionRoutine  *scaled.Num4   `json:"earned_income_pension_routine"`
+	EarnedIncomeInterestRoutine *scaled.Num4   `json:"earned_income_interest_routine"`
+	EngineVersion               *int32         `json:"engine_version"`
+	PassiveCouponCash           *scaled.Num4   `json:"passive_coupon_cash"`
+	InvestmentReturnLow         *scaled.Num4   `json:"investment_return_low"`
+	InvestmentReturnMedium      *scaled.Num4   `json:"investment_return_medium"`
+	InvestmentReturnHigh        *scaled.Num4   `json:"investment_return_high"`
+	InvestmentValueStock        *scaled.Num4   `json:"investment_value_stock"`
+	InvestmentValueMutualFund   *scaled.Num4   `json:"investment_value_mutual_fund"`
+	InvestmentValueBond         *scaled.Num4   `json:"investment_value_bond"`
+	InvestmentValueGold         *scaled.Num4   `json:"investment_value_gold"`
+	InvestmentValueTimeDeposit  *scaled.Num4   `json:"investment_value_time_deposit"`
+	InvestmentValueLow          *scaled.Num4   `json:"investment_value_low"`
+	InvestmentValueMedium       *scaled.Num4   `json:"investment_value_medium"`
+	InvestmentValueHigh         *scaled.Num4   `json:"investment_value_high"`
+	InvestmentPlacement         *scaled.Num4   `json:"investment_placement"`
+	WriteOffs                   *scaled.Num4   `json:"write_offs"`
+	WriteOffPositions           dbjson.Text    `json:"write_off_positions"`
+	UnsettledTerminations       dbjson.Text    `json:"unsettled_terminations"`
+	TrackingChanges             *scaled.Num4   `json:"tracking_changes"`
+	TrackingChangePositions     dbjson.Text    `json:"tracking_change_positions"`
 }
 
 type MutualFundDetail struct {
@@ -339,12 +338,12 @@ type PasswordResetToken struct {
 }
 
 type PropertyDetail struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	PropertyType           string           `json:"property_type"`
-	Address                *string          `json:"address"`
-	AcquisitionDate        *time.Time       `json:"acquisition_date"`
-	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost"`
-	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	PropertyType           string       `json:"property_type"`
+	Address                *string      `json:"address"`
+	AcquisitionDate        *dbtime.Date `json:"acquisition_date"`
+	AcquisitionCost        *scaled.Num4 `json:"acquisition_cost"`
+	AnnualAppreciationRate *scaled.Num8 `json:"annual_appreciation_rate"`
 }
 
 type Receivable struct {
@@ -356,10 +355,10 @@ type Receivable struct {
 	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
 	NativeCurrency   string         `json:"native_currency"`
 	Status           string         `json:"status"`
-	TerminatedAt     *time.Time     `json:"terminated_at"`
+	TerminatedAt     *dbtime.Date   `json:"terminated_at"`
 	TerminationNote  *string        `json:"termination_note"`
 	CounterpartyName string         `json:"counterparty_name"`
-	DueDate          *time.Time     `json:"due_date"`
+	DueDate          *dbtime.Date   `json:"due_date"`
 	CreatedBy        *uuid.UUID     `json:"created_by"`
 	CreatedAt        dbtime.Instant `json:"created_at"`
 	UpdatedBy        *uuid.UUID     `json:"updated_by"`
@@ -370,19 +369,19 @@ type Receivable struct {
 }
 
 type ReceivableSnapshot struct {
-	ID           uuid.UUID       `json:"id"`
-	ReceivableID uuid.UUID       `json:"receivable_id"`
-	YearMonth    time.Time       `json:"year_month"`
-	Amount       decimal.Decimal `json:"amount"`
-	Currency     string          `json:"currency"`
-	AsOfDate     *time.Time      `json:"as_of_date"`
-	Description  *string         `json:"description"`
-	CreatedBy    *uuid.UUID      `json:"created_by"`
-	CreatedAt    dbtime.Instant  `json:"created_at"`
-	UpdatedBy    *uuid.UUID      `json:"updated_by"`
-	UpdatedAt    dbtime.Instant  `json:"updated_at"`
-	DeletedAt    dbtime.Instant  `json:"deleted_at"`
-	Supersedes   *uuid.UUID      `json:"supersedes"`
+	ID           uuid.UUID      `json:"id"`
+	ReceivableID uuid.UUID      `json:"receivable_id"`
+	YearMonth    dbtime.Date    `json:"year_month"`
+	Amount       scaled.Num4    `json:"amount"`
+	Currency     string         `json:"currency"`
+	AsOfDate     *dbtime.Date   `json:"as_of_date"`
+	Description  *string        `json:"description"`
+	CreatedBy    *uuid.UUID     `json:"created_by"`
+	CreatedAt    dbtime.Instant `json:"created_at"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	UpdatedAt    dbtime.Instant `json:"updated_at"`
+	DeletedAt    dbtime.Instant `json:"deleted_at"`
+	Supersedes   *uuid.UUID     `json:"supersedes"`
 }
 
 type Session struct {
@@ -413,14 +412,14 @@ type Tag struct {
 }
 
 type TimeDepositDetail struct {
-	InvestmentID   uuid.UUID       `json:"investment_id"`
-	BankName       string          `json:"bank_name"`
-	Principal      decimal.Decimal `json:"principal"`
-	InterestRate   decimal.Decimal `json:"interest_rate"`
-	TermMonths     int32           `json:"term_months"`
-	PlacementDate  time.Time       `json:"placement_date"`
-	MaturityDate   time.Time       `json:"maturity_date"`
-	RolloverPolicy string          `json:"rollover_policy"`
+	InvestmentID   uuid.UUID   `json:"investment_id"`
+	BankName       string      `json:"bank_name"`
+	Principal      scaled.Num4 `json:"principal"`
+	InterestRate   scaled.Num8 `json:"interest_rate"`
+	TermMonths     int32       `json:"term_months"`
+	PlacementDate  dbtime.Date `json:"placement_date"`
+	MaturityDate   dbtime.Date `json:"maturity_date"`
+	RolloverPolicy string      `json:"rollover_policy"`
 }
 
 type User struct {
@@ -442,11 +441,11 @@ type User struct {
 }
 
 type VehicleDetail struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	VehicleType            string           `json:"vehicle_type"`
-	Make                   *string          `json:"make"`
-	Model                  *string          `json:"model"`
-	Year                   *int32           `json:"year"`
-	PlateNumber            *string          `json:"plate_number"`
-	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	VehicleType            string       `json:"vehicle_type"`
+	Make                   *string      `json:"make"`
+	Model                  *string      `json:"model"`
+	Year                   *int32       `json:"year"`
+	PlateNumber            *string      `json:"plate_number"`
+	AnnualDepreciationRate *scaled.Num8 `json:"annual_depreciation_rate"`
 }

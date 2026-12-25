@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -101,7 +102,7 @@ func TestPositionLifecycle_CloseSnapshotAllGroups(t *testing.T) {
 				}
 				out := make([]snapView, 0, len(rows))
 				for _, s := range rows {
-					out = append(out, snapView{id: s.ID, month: s.YearMonth, amount: s.Amount})
+					out = append(out, snapView{id: s.ID, month: s.YearMonth.Time, amount: s.Amount.Decimal})
 				}
 				return out
 			},
@@ -140,7 +141,7 @@ func TestPositionLifecycle_CloseSnapshotAllGroups(t *testing.T) {
 				}
 				out := make([]snapView, 0, len(rows))
 				for _, s := range rows {
-					out = append(out, snapView{id: s.ID, month: s.YearMonth, amount: s.Amount})
+					out = append(out, snapView{id: s.ID, month: s.YearMonth.Time, amount: s.Amount.Decimal})
 				}
 				return out
 			},
@@ -179,7 +180,7 @@ func TestPositionLifecycle_CloseSnapshotAllGroups(t *testing.T) {
 				}
 				out := make([]snapView, 0, len(rows))
 				for _, s := range rows {
-					out = append(out, snapView{id: s.ID, month: s.YearMonth, amount: s.Amount})
+					out = append(out, snapView{id: s.ID, month: s.YearMonth.Time, amount: s.Amount.Decimal})
 				}
 				return out
 			},
@@ -223,7 +224,7 @@ func TestPositionLifecycle_CloseSnapshotAllGroups(t *testing.T) {
 				}
 				out := make([]snapView, 0, len(rows))
 				for _, s := range rows {
-					out = append(out, snapView{id: s.ID, month: s.YearMonth, amount: s.Amount})
+					out = append(out, snapView{id: s.ID, month: s.YearMonth.Time, amount: s.Amount.Decimal})
 				}
 				return out
 			},
@@ -362,8 +363,8 @@ func rawSupersedes(t *testing.T, pool *sql.DB, table, fkCol string, posID uuid.U
 	t.Helper()
 	var s *uuid.UUID
 	err := pool.QueryRowContext(context.Background(),
-		"SELECT supersedes FROM "+table+" WHERE "+fkCol+" = $1 AND year_month = $2 AND deleted_at IS NULL",
-		posID, month).Scan(&s)
+		"SELECT supersedes FROM "+table+" WHERE "+fkCol+" = ?1 AND year_month = ?2 AND deleted_at IS NULL",
+		posID, dbtime.NewDate(month)).Scan(&s)
 	if err != nil {
 		t.Fatalf("read supersedes from %s: %v", table, err)
 	}
@@ -403,7 +404,7 @@ func countArchivedSnapshots(t *testing.T, pool *sql.DB, table, fkCol string, pos
 	t.Helper()
 	var n int
 	err := pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM "+table+" WHERE "+fkCol+" = $1 AND deleted_at IS NOT NULL", posID).Scan(&n)
+		"SELECT count(*) FROM "+table+" WHERE "+fkCol+" = ?1 AND deleted_at IS NOT NULL", posID).Scan(&n)
 	if err != nil {
 		t.Fatalf("count archived %s: %v", table, err)
 	}

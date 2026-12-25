@@ -13,6 +13,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Create-from-list import for the Investment group (issue #90) — the heaviest
@@ -204,7 +205,7 @@ func (r *InvestmentRepo) CreateGoldWithSnapshotsAndLedger(ctx context.Context, p
 		details, err := qtx.CreateGoldDetails(ctx, db.CreateGoldDetailsParams{
 			InvestmentID: inv.ID,
 			Form:         p.Form,
-			Purity:       p.Purity,
+			Purity:       scaled.N4(p.Purity),
 		})
 		if err != nil {
 			return db.Investment{}, fmt.Errorf("create gold_details: %w", err)
@@ -261,10 +262,10 @@ func (r *InvestmentRepo) CreateBondWithSnapshotsAndLedger(ctx context.Context, p
 			BondType:          p.BondType,
 			SeriesCode:        p.SeriesCode,
 			Issuer:            p.Issuer,
-			CouponRate:        p.CouponRate,
+			CouponRate:        scaled.N8(p.CouponRate),
 			CouponFrequency:   p.CouponFrequency,
 			CouponDisposition: p.CouponDisposition,
-			MaturityDate:      p.MaturityDate,
+			MaturityDate:      dbtime.NewDate(p.MaturityDate),
 		})
 		if err != nil {
 			return db.Investment{}, fmt.Errorf("create bond_details: %w", err)
@@ -309,11 +310,11 @@ func (r *InvestmentRepo) CreateTimeDepositWithSnapshotsAndLedger(ctx context.Con
 		details, err := qtx.CreateTimeDepositDetails(ctx, db.CreateTimeDepositDetailsParams{
 			InvestmentID:   inv.ID,
 			BankName:       p.BankName,
-			Principal:      p.Principal,
-			InterestRate:   p.InterestRate,
+			Principal:      scaled.N4(p.Principal),
+			InterestRate:   scaled.N8(p.InterestRate),
 			TermMonths:     p.TermMonths,
-			PlacementDate:  p.PlacementDate,
-			MaturityDate:   p.MaturityDate,
+			PlacementDate:  dbtime.NewDate(p.PlacementDate),
+			MaturityDate:   dbtime.NewDate(p.MaturityDate),
 			RolloverPolicy: p.RolloverPolicy,
 		})
 		if err != nil {
@@ -348,7 +349,7 @@ func (r *InvestmentRepo) createInvestmentWithHistory(
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -401,13 +402,13 @@ func seedSnapshots(ctx context.Context, qtx *db.Queries, invID uuid.UUID, subtyp
 		}
 		if _, err := qtx.UpsertInvestmentSnapshot(ctx, db.UpsertInvestmentSnapshotParams{
 			ID:              invID,
-			YearMonth:       row.YearMonth,
-			Amount:          row.Amount,
+			YearMonth:       dbtime.NewDate(row.YearMonth),
+			Amount:          scaled.N4(row.Amount),
 			Currency:        row.Currency,
-			Quantity:        row.Quantity,
-			PricePerUnit:    row.PricePerUnit,
-			AccruedInterest: row.AccruedInterest,
-			AsOfDate:        row.AsOfDate,
+			Quantity:        scaled.N8Ptr(row.Quantity),
+			PricePerUnit:    scaled.N4Ptr(row.PricePerUnit),
+			AccruedInterest: scaled.N4Ptr(row.AccruedInterest),
+			AsOfDate:        dbtime.DatePtr(row.AsOfDate),
 			Description:     row.Description,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
@@ -444,14 +445,14 @@ func seedLedger(ctx context.Context, qtx *db.Queries, invID uuid.UUID, ledger []
 		if _, err := qtx.CreateInvestmentTransaction(ctx, db.CreateInvestmentTransactionParams{
 			ID:                   invID,
 			TransactionType:      row.TransactionType,
-			TransactionDate:      row.TransactionDate,
+			TransactionDate:      dbtime.NewDate(row.TransactionDate),
 			Currency:             row.Currency,
 			Description:          row.Description,
-			Amount:               row.Amount,
-			Quantity:             row.Quantity,
-			PricePerUnit:         row.PricePerUnit,
-			PrincipalAmount:      row.PrincipalAmount,
-			InterestAmount:       row.InterestAmount,
+			Amount:               scaled.N4Ptr(row.Amount),
+			Quantity:             scaled.N8Ptr(row.Quantity),
+			PricePerUnit:         scaled.N4Ptr(row.PricePerUnit),
+			PrincipalAmount:      scaled.N4Ptr(row.PrincipalAmount),
+			InterestAmount:       scaled.N4Ptr(row.InterestAmount),
 			PrincipalDisposition: row.PrincipalDisposition,
 			InterestDisposition:  row.InterestDisposition,
 			CreatedBy:            &user,
@@ -472,7 +473,7 @@ func seedLedger(ctx context.Context, qtx *db.Queries, invID uuid.UUID, ledger []
 			ID:           invID,
 			HouseholdID:  hid,
 			Status:       StatusMatured,
-			TerminatedAt: &termDate,
+			TerminatedAt: dbtime.DatePtr(&termDate),
 			UpdatedBy:    &user,
 			Now:          now,
 		}); err != nil {
@@ -483,11 +484,11 @@ func seedLedger(ctx context.Context, qtx *db.Queries, invID uuid.UUID, ledger []
 		asOf := row.TransactionDate
 		if _, err := qtx.UpsertInvestmentSnapshot(ctx, db.UpsertInvestmentSnapshotParams{
 			ID:              invID,
-			YearMonth:       ym,
-			Amount:          zero,
+			YearMonth:       dbtime.NewDate(ym),
+			Amount:          scaled.N4(zero),
 			Currency:        row.Currency,
-			AccruedInterest: &zero,
-			AsOfDate:        &asOf,
+			AccruedInterest: scaled.N4Ptr(&zero),
+			AsOfDate:        dbtime.DatePtr(&asOf),
 			CreatedBy:       &user,
 			HouseholdID:     hid,
 			NewID:           uuid.New(),

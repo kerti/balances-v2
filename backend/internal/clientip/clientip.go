@@ -1,7 +1,7 @@
 // Package clientip decides which address keys the login/reset rate limiter
 // (#363, #755). A forwarding header is only evidence when the host that sent it
 // is one the operator vouched for, so the TCP peer is checked first and every
-// header is ignored unless the peer is inside the configured TRUSTED_PROXIES.
+// header is ignored unless the peer is inside the configured BALANCES_TRUSTED_PROXIES.
 package clientip
 
 import (
@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// flyPreset is the TRUSTED_PROXIES literal for the Fly.io deployment.
+// flyPreset is the BALANCES_TRUSTED_PROXIES literal for the Fly.io deployment.
 const flyPreset = "fly"
 
 // flyPrivate is Fly's private network, where its edge reaches the app from.
@@ -19,14 +19,14 @@ const flyPreset = "fly"
 // Fly-Client-IP header is believed from.
 var flyPrivate = netip.MustParsePrefix("172.16.0.0/12")
 
-// Trusted is the parsed TRUSTED_PROXIES setting. The zero value trusts
+// Trusted is the parsed BALANCES_TRUSTED_PROXIES setting. The zero value trusts
 // nothing: every request is keyed on its TCP peer.
 type Trusted struct {
 	fly  bool
 	nets []netip.Prefix
 }
 
-// Parse reads a TRUSTED_PROXIES value: a comma-separated list of CIDRs (a bare
+// Parse reads a BALANCES_TRUSTED_PROXIES value: a comma-separated list of CIDRs (a bare
 // IP is a /32 or /128), or the literal `fly` on its own. Blank means trust
 // nothing. An invalid entry is an error that names it.
 func Parse(s string) (Trusted, error) {

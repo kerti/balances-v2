@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/snapshotimport"
@@ -185,14 +186,14 @@ func investmentSnapshotsToExport(snaps []db.InvestmentSnapshot) []snapshotimport
 	out := make([]snapshotimport.ExportSnapshot, len(snaps))
 	for i, s := range snaps {
 		out[i] = snapshotimport.ExportSnapshot{
-			YearMonth:       s.YearMonth,
-			AsOfDate:        s.AsOfDate,
-			Amount:          s.Amount,
+			YearMonth:       s.YearMonth.Time,
+			AsOfDate:        dbtime.TimePtr(s.AsOfDate),
+			Amount:          s.Amount.Decimal,
 			Currency:        s.Currency,
 			Description:     s.Description,
-			Quantity:        s.Quantity,
-			PricePerUnit:    s.PricePerUnit,
-			AccruedInterest: s.AccruedInterest,
+			Quantity:        s.Quantity.Dec(),
+			PricePerUnit:    s.PricePerUnit.Dec(),
+			AccruedInterest: s.AccruedInterest.Dec(),
 		}
 	}
 	return out
@@ -206,13 +207,13 @@ func transactionsToExport(txns []db.InvestmentTransaction) []snapshotimport.Expo
 	for i, t := range txns {
 		out[i] = snapshotimport.ExportTransaction{
 			TransactionType:      t.TransactionType,
-			TransactionDate:      t.TransactionDate,
+			TransactionDate:      t.TransactionDate.Time,
 			Currency:             t.Currency,
-			Amount:               t.Amount,
-			Quantity:             t.Quantity,
-			PricePerUnit:         t.PricePerUnit,
-			PrincipalAmount:      t.PrincipalAmount,
-			InterestAmount:       t.InterestAmount,
+			Amount:               t.Amount.Dec(),
+			Quantity:             t.Quantity.Dec(),
+			PricePerUnit:         t.PricePerUnit.Dec(),
+			PrincipalAmount:      t.PrincipalAmount.Dec(),
+			InterestAmount:       t.InterestAmount.Dec(),
 			PrincipalDisposition: t.PrincipalDisposition,
 			InterestDisposition:  t.InterestDisposition,
 			Description:          t.Description,

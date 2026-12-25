@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 type Property struct {
@@ -156,7 +158,7 @@ func (r *AssetRepo) UpdateProperty(ctx context.Context, id uuid.UUID, p UpdatePr
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -188,9 +190,9 @@ func (r *AssetRepo) UpdateProperty(ctx context.Context, id uuid.UUID, p UpdatePr
 		AssetID:                asset.ID,
 		PropertyType:           p.PropertyType,
 		Address:                p.Address,
-		AcquisitionDate:        p.AcquisitionDate,
-		AcquisitionCost:        p.AcquisitionCost,
-		AnnualAppreciationRate: p.AnnualAppreciationRate,
+		AcquisitionDate:        dbtime.DatePtr(p.AcquisitionDate),
+		AcquisitionCost:        scaled.N4Ptr(p.AcquisitionCost),
+		AnnualAppreciationRate: scaled.N8Ptr(p.AnnualAppreciationRate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update property_details: %w", err)
@@ -276,7 +278,7 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -304,9 +306,9 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 		AssetID:                asset.ID,
 		PropertyType:           p.PropertyType,
 		Address:                p.Address,
-		AcquisitionDate:        p.AcquisitionDate,
-		AcquisitionCost:        p.AcquisitionCost,
-		AnnualAppreciationRate: p.AnnualAppreciationRate,
+		AcquisitionDate:        dbtime.DatePtr(p.AcquisitionDate),
+		AcquisitionCost:        scaled.N4Ptr(p.AcquisitionCost),
+		AnnualAppreciationRate: scaled.N8Ptr(p.AnnualAppreciationRate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create property_details: %w", err)
@@ -322,10 +324,10 @@ func (r *AssetRepo) CreatePropertyWithSnapshots(ctx context.Context, p CreatePro
 	for _, row := range snaps {
 		if _, err := qtx.UpsertAssetSnapshot(ctx, db.UpsertAssetSnapshotParams{
 			ID:          asset.ID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,

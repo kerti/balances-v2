@@ -13,7 +13,7 @@ import (
 
 // Operator-CLI set-password mint (ADR-0039, #284). `balances reset-password
 // <email>` is the out-of-band escape hatch: it mints a one-time set-password
-// link for a local account regardless of mail posture (EMAIL_ENABLED), and it is
+// link for a local account regardless of mail posture (BALANCES_EMAIL_ENABLED), and it is
 // the ONLY path that can reset an *active* member (one who already holds a
 // credential) — the in-app founder-assisted reactivation deliberately refuses an
 // active member because resetting a live account is impersonation. On the box,
@@ -23,7 +23,7 @@ import (
 //
 // This is the DB-facing core, kept out of package main so it runs against the
 // shared test container like the rest of auth. The cmd wrapper only adds config
-// loading, the AUTH_LOCAL_ENABLED gate, and printing (the plaintext link goes to
+// loading, the BALANCES_AUTH_LOCAL_ENABLED gate, and printing (the plaintext link goes to
 // stdout for the operator to relay; it is never logged).
 
 var (

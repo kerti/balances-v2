@@ -7,10 +7,10 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createVehicleDetails = `-- name: CreateVehicleDetails :one
@@ -18,19 +18,19 @@ INSERT INTO vehicle_details (
     asset_id, vehicle_type, make, model, year,
     plate_number, annual_depreciation_rate
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7
 )
 RETURNING asset_id, vehicle_type, make, model, year, plate_number, annual_depreciation_rate
 `
 
 type CreateVehicleDetailsParams struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	VehicleType            string           `json:"vehicle_type"`
-	Make                   *string          `json:"make"`
-	Model                  *string          `json:"model"`
-	Year                   *int32           `json:"year"`
-	PlateNumber            *string          `json:"plate_number"`
-	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	VehicleType            string       `json:"vehicle_type"`
+	Make                   *string      `json:"make"`
+	Model                  *string      `json:"model"`
+	Year                   *int32       `json:"year"`
+	PlateNumber            *string      `json:"plate_number"`
+	AnnualDepreciationRate *scaled.Num8 `json:"annual_depreciation_rate"`
 }
 
 func (q *Queries) CreateVehicleDetails(ctx context.Context, arg CreateVehicleDetailsParams) (VehicleDetail, error) {
@@ -59,7 +59,7 @@ func (q *Queries) CreateVehicleDetails(ctx context.Context, arg CreateVehicleDet
 const getVehicleDetailsByAssetID = `-- name: GetVehicleDetailsByAssetID :one
 SELECT asset_id, vehicle_type, make, model, year, plate_number, annual_depreciation_rate
 FROM vehicle_details
-WHERE asset_id = $1
+WHERE asset_id = ?1
 `
 
 func (q *Queries) GetVehicleDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (VehicleDetail, error) {
@@ -81,8 +81,8 @@ const listVehicleDetailsByAssetIDs = `-- name: ListVehicleDetailsByAssetIDs :man
 SELECT d.asset_id, d.vehicle_type, d.make, d.model, d.year, d.plate_number, d.annual_depreciation_rate
 FROM vehicle_details d
 JOIN assets p ON p.id = d.asset_id
-WHERE p.household_id = $1::uuid
-  AND d.asset_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.asset_id IN (/*SLICE:asset_ids*/?)
 `
 
 type ListVehicleDetailsByAssetIDsParams struct {
@@ -91,7 +91,18 @@ type ListVehicleDetailsByAssetIDsParams struct {
 }
 
 func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, arg ListVehicleDetailsByAssetIDsParams) ([]VehicleDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listVehicleDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
+	query := listVehicleDetailsByAssetIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,24 +134,24 @@ func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, arg ListVehi
 
 const updateVehicleDetails = `-- name: UpdateVehicleDetails :one
 UPDATE vehicle_details
-SET vehicle_type             = $2,
-    make                     = $3,
-    model                    = $4,
-    year                     = $5,
-    plate_number             = $6,
-    annual_depreciation_rate = $7
-WHERE asset_id = $1
+SET vehicle_type             = ?2,
+    make                     = ?3,
+    model                    = ?4,
+    year                     = ?5,
+    plate_number             = ?6,
+    annual_depreciation_rate = ?7
+WHERE asset_id = ?1
 RETURNING asset_id, vehicle_type, make, model, year, plate_number, annual_depreciation_rate
 `
 
 type UpdateVehicleDetailsParams struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	VehicleType            string           `json:"vehicle_type"`
-	Make                   *string          `json:"make"`
-	Model                  *string          `json:"model"`
-	Year                   *int32           `json:"year"`
-	PlateNumber            *string          `json:"plate_number"`
-	AnnualDepreciationRate *decimal.Decimal `json:"annual_depreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	VehicleType            string       `json:"vehicle_type"`
+	Make                   *string      `json:"make"`
+	Model                  *string      `json:"model"`
+	Year                   *int32       `json:"year"`
+	PlateNumber            *string      `json:"plate_number"`
+	AnnualDepreciationRate *scaled.Num8 `json:"annual_depreciation_rate"`
 }
 
 func (q *Queries) UpdateVehicleDetails(ctx context.Context, arg UpdateVehicleDetailsParams) (VehicleDetail, error) {

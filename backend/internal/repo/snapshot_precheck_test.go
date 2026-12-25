@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,9 +12,12 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbconn"
 	"github.com/kerti/balances-v2/backend/internal/dberr"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -50,7 +54,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 			},
 			raw: func(ctx context.Context, q *db.Queries, pos, hid uuid.UUID, month time.Time, asOf *time.Time) error {
 				_, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
-					ID: pos, YearMonth: month, Amount: one, Currency: "IDR", AsOfDate: asOf,
+					ID: pos, YearMonth: dbtime.NewDate(month), Amount: scaled.N4(one), Currency: "IDR", AsOfDate: dbtime.DatePtr(asOf),
 					HouseholdID: hid, NewID: uuid.New(), Now: testutil.Now(),
 				})
 				return err
@@ -64,7 +68,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 			},
 			raw: func(ctx context.Context, q *db.Queries, pos, hid uuid.UUID, month time.Time, asOf *time.Time) error {
 				_, err := q.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
-					ID: pos, YearMonth: month, Amount: one, Currency: "IDR", AsOfDate: asOf,
+					ID: pos, YearMonth: dbtime.NewDate(month), Amount: scaled.N4(one), Currency: "IDR", AsOfDate: dbtime.DatePtr(asOf),
 					HouseholdID: hid, NewID: uuid.New(), Now: testutil.Now(),
 				})
 				return err
@@ -78,7 +82,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 			},
 			raw: func(ctx context.Context, q *db.Queries, pos, hid uuid.UUID, month time.Time, asOf *time.Time) error {
 				_, err := q.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
-					ID: pos, YearMonth: month, Amount: one, Currency: "IDR", AsOfDate: asOf,
+					ID: pos, YearMonth: dbtime.NewDate(month), Amount: scaled.N4(one), Currency: "IDR", AsOfDate: dbtime.DatePtr(asOf),
 					HouseholdID: hid, NewID: uuid.New(), Now: testutil.Now(),
 				})
 				return err
@@ -96,7 +100,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 			raw: func(ctx context.Context, q *db.Queries, pos, hid uuid.UUID, month time.Time, asOf *time.Time) error {
 				qty, p := one, one
 				_, err := q.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
-					ID: pos, YearMonth: month, Amount: one, Currency: "IDR", Quantity: &qty, PricePerUnit: &p, AsOfDate: asOf,
+					ID: pos, YearMonth: dbtime.NewDate(month), Amount: scaled.N4(one), Currency: "IDR", Quantity: scaled.N8Ptr(&qty), PricePerUnit: scaled.N4Ptr(&p), AsOfDate: dbtime.DatePtr(asOf),
 					HouseholdID: hid, NewID: uuid.New(), Now: testutil.Now(),
 				})
 				return err
@@ -114,7 +118,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 			raw: func(ctx context.Context, q *db.Queries, pos, hid uuid.UUID, month time.Time, asOf *time.Time) error {
 				a := one
 				_, err := q.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
-					ID: pos, YearMonth: month, Amount: one, Currency: "IDR", AccruedInterest: &a, AsOfDate: asOf,
+					ID: pos, YearMonth: dbtime.NewDate(month), Amount: scaled.N4(one), Currency: "IDR", AccruedInterest: scaled.N4Ptr(&a), AsOfDate: dbtime.DatePtr(asOf),
 					HouseholdID: hid, NewID: uuid.New(), Now: testutil.Now(),
 				})
 				return err
@@ -125,7 +129,7 @@ func precheckGroups(pool *sql.DB) []precheckGroup {
 
 func countSnapshotRows(t *testing.T, pool *sql.DB, table, fkCol string, pos uuid.UUID, liveOnly bool) int {
 	t.Helper()
-	stmt := "SELECT COUNT(*) FROM " + table + " WHERE " + fkCol + " = $1"
+	stmt := "SELECT COUNT(*) FROM " + table + " WHERE " + fkCol + " = ?1"
 	if liveOnly {
 		stmt += " AND deleted_at IS NULL"
 	}
@@ -174,7 +178,7 @@ func TestSnapshotCreate_AsOfDateInMonthIsCheckedInGo(t *testing.T) {
 				case tc.ok:
 					written++
 					// Free the month for the next case.
-					if _, err := tdb.Pool.ExecContext(ctx, "UPDATE "+g.table+" SET deleted_at = $2 WHERE "+g.fkCol+" = $1", pos, time.Now()); err != nil {
+					if _, err := tdb.Pool.ExecContext(ctx, "UPDATE "+g.table+" SET deleted_at = ?2 WHERE "+g.fkCol+" = ?1", pos, testutil.Now()); err != nil {
 						t.Fatalf("free the month: %v", err)
 					}
 				case !errors.Is(err, repo.ErrSnapshotDateOutsideMonth):
@@ -216,7 +220,7 @@ func TestSnapshotCreate_OneLivePerMonthIsReadInTheTransaction(t *testing.T) {
 
 			// Soft-delete May: the slot is released.
 			if _, err := tdb.Pool.ExecContext(ctx,
-				"UPDATE "+g.table+" SET deleted_at = $3 WHERE "+g.fkCol+" = $1 AND year_month = $2", pos, preMay, time.Now()); err != nil {
+				"UPDATE "+g.table+" SET deleted_at = ?3 WHERE "+g.fkCol+" = ?1 AND year_month = ?2", pos, dbtime.NewDate(preMay), testutil.Now()); err != nil {
 				t.Fatalf("soft delete May: %v", err)
 			}
 			if err := g.createAt(ctx, pos, preMay, nil); err != nil {
@@ -310,76 +314,103 @@ func TestSnapshotConstraints_StayAsTheBackstop(t *testing.T) {
 	}
 }
 
-// waitForLockWait polls until some session is blocked on a lock.
-func waitForLockWait(t *testing.T, pool *sql.DB) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		var n int
-		if err := pool.QueryRowContext(context.Background(),
-			`SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`).Scan(&n); err != nil {
-			t.Fatalf("pg_stat_activity: %v", err)
-		}
-		if n > 0 {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("no session ever blocked on a lock")
-}
-
-// A race the pre-check cannot see: another transaction inserts the same month
-// and has not committed when this create reads it, so the read finds the month
-// free and the insert then waits on the unique index and loses. That is not the
-// "month exists" the user can act on; it is an unclassified server error (500),
-// never a guessed 409 (ADR-0060 R5). Postgres only: SQLite's BEGIN IMMEDIATE
-// serialises the writers, and this test goes with the swap.
+// A second writer on the file waits for the first and then sees what it wrote.
+// Postgres had a race here the pre-check could not see: another transaction
+// inserted the same month uncommitted, this create read the month as free, and
+// its insert then lost on the unique index (an unclassified 500, never a guessed
+// 409). SQLite has no such window: every write transaction is BEGIN IMMEDIATE
+// (ADR-0060 R4), so the create takes the write lock first and reads second. Here
+// a second connection holds the lock with May inserted; the create blocks at its
+// BEGIN, and once the holder commits it reads May as taken and answers the clean
+// ErrSnapshotMonthExists, not a unique violation. This replaces slice 4's
+// Postgres-only lost-race test (#1076).
 //
-// covers: INV-SNAPSHOTS-02, INV-INTEGRITY-07
-func TestSnapshotCreate_ALostRaceIsAServerErrorNotAMonthExists(t *testing.T) {
+// covers: INV-SNAPSHOTS-02, INV-INTEGRITY-07, INV-INTEGRITY-11
+func TestSnapshotCreate_ASecondWriterWaitsForTheLockAndThenSeesTheMonth(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
 	user := testutil.CreateHouseholdWithUser(t, db.New(tdb.Pool), "Alice")
 	ctx := identity.WithUser(context.Background(), user)
+
+	holderPool, err := dbconn.Open(tdb.Path)
+	if err != nil {
+		t.Fatalf("open the other writer's connection: %v", err)
+	}
+	defer func() { _ = holderPool.Close() }()
 
 	for _, g := range precheckGroups(tdb.Pool) {
 		t.Run(g.name, func(t *testing.T) {
 			pos := g.newPosition(t, ctx)
 
-			// The other writer: inserts May and holds its transaction open.
-			other, err := tdb.Pool.BeginTx(ctx, nil)
+			// The other writer: takes the write lock (BEGIN IMMEDIATE, the DSN's
+			// _txlock), inserts May, and holds its transaction open.
+			other, err := holderPool.BeginTx(ctx, nil)
 			if err != nil {
 				t.Fatalf("begin: %v", err)
 			}
 			defer func() { _ = other.Rollback() }()
-			if err := g.raw(ctx, db.New(tdb.Pool).WithTx(other), pos, user.HouseholdID, preMay, nil); err != nil {
+			if err := g.raw(ctx, db.New(other), pos, user.HouseholdID, preMay, nil); err != nil {
 				t.Fatalf("the other writer's insert: %v", err)
 			}
 
-			// This writer: the repo create, which reads May as free and then blocks.
-			lost := make(chan error, 1)
+			// This writer: the repo create. It cannot begin while the lock is held.
+			done := make(chan error, 1)
 			go func() {
-				cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 				defer cancel()
-				lost <- g.createAt(cctx, pos, preMay, nil)
+				done <- g.createAt(cctx, pos, preMay, nil)
 			}()
-			waitForLockWait(t, tdb.Pool)
+			select {
+			case err := <-done:
+				t.Fatalf("the create finished while another writer held the lock: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
 			if err := other.Commit(); err != nil {
 				t.Fatalf("the other writer's commit: %v", err)
 			}
 
-			err = <-lost
-			if err == nil {
-				t.Fatal("the losing create succeeded")
+			err = <-done
+			if !errors.Is(err, repo.ErrSnapshotMonthExists) {
+				t.Errorf("the create after the other writer committed = %v, want ErrSnapshotMonthExists", err)
 			}
-			if errors.Is(err, repo.ErrSnapshotMonthExists) {
-				t.Errorf("a lost race was reported as ErrSnapshotMonthExists (a guessed 409): %v", err)
-			}
-			if got := dberr.Classify(err); got != dberr.KindUnique {
-				t.Errorf("the error classifies as %v, want the unique violation it is: %v", got, err)
+			if got := dberr.Classify(err); got != dberr.KindOther {
+				t.Errorf("the error classifies as %v: a clean refusal must not be a constraint violation", got)
 			}
 			if n := countSnapshotRows(t, tdb.Pool, g.table, g.fkCol, pos, true); n != 1 {
-				t.Errorf("live rows = %d, want only the winner's", n)
+				t.Errorf("live rows = %d, want only the first writer's", n)
 			}
 		})
+	}
+}
+
+// A writer that cannot get the lock inside the busy timeout is refused at its
+// BEGIN, with nothing written: the shape of `reset-password` or `seed-e2e` run
+// against a server that is mid-write (ADR-0060 R4).
+//
+// covers: INV-INTEGRITY-11
+func TestSecondWriterIsRefusedAtBeginAfterTheBusyTimeout(t *testing.T) {
+	tdb := testutil.NewTestDB(t)
+
+	impatient, err := dbconn.OpenWith(tdb.Path, dbconn.Options{BusyTimeout: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = impatient.Close() }()
+
+	holder, err := tdb.Pool.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("holder begin: %v", err)
+	}
+	defer func() { _ = holder.Rollback() }()
+
+	start := time.Now()
+	_, err = impatient.BeginTx(context.Background(), nil)
+	if err == nil {
+		t.Fatal("a second writer began while the first held the lock")
+	}
+	if !strings.Contains(err.Error(), "locked") && !strings.Contains(err.Error(), "busy") {
+		t.Errorf("refusal = %v, want a database-is-locked error", err)
+	}
+	if waited := time.Since(start); waited < 80*time.Millisecond {
+		t.Errorf("refused after %v, want it to wait the busy timeout first", waited)
 	}
 }

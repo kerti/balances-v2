@@ -79,7 +79,7 @@ func (r *InvestmentRepo) CreateStock(ctx context.Context, p CreateStockParams) (
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -225,7 +225,7 @@ func (r *InvestmentRepo) UpdateStock(ctx context.Context, id uuid.UUID, p Update
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}

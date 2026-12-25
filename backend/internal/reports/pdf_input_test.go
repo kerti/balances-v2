@@ -8,7 +8,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 func ym(y int, m time.Month) time.Time { return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC) }
@@ -18,7 +20,7 @@ func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }
 func decp(s string) *decimal.Decimal { d := dec(s); return &d }
 
 func TestDeltaFrom(t *testing.T) {
-	row := &db.MonthlyReport{YearMonth: ym(2026, time.June), NwTotal: dec("1100")}
+	row := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("1100"))}
 
 	t.Run("nil prev → nil", func(t *testing.T) {
 		if deltaFrom(row, nil) != nil {
@@ -27,14 +29,14 @@ func TestDeltaFrom(t *testing.T) {
 	})
 
 	t.Run("zero prev NW → nil (percentage undefined)", func(t *testing.T) {
-		prev := &db.MonthlyReport{YearMonth: ym(2026, time.May), NwTotal: decimal.Zero}
+		prev := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(decimal.Zero)}
 		if deltaFrom(row, prev) != nil {
 			t.Error("want nil when prev net worth is zero")
 		}
 	})
 
 	t.Run("computes signed change and percent", func(t *testing.T) {
-		prev := &db.MonthlyReport{YearMonth: ym(2026, time.May), NwTotal: dec("1000")}
+		prev := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(dec("1000"))}
 		d := deltaFrom(row, prev)
 		if d == nil {
 			t.Fatal("want a delta")
@@ -51,8 +53,8 @@ func TestDeltaFrom(t *testing.T) {
 	})
 
 	t.Run("negative change", func(t *testing.T) {
-		down := &db.MonthlyReport{YearMonth: ym(2026, time.June), NwTotal: dec("800")}
-		prev := &db.MonthlyReport{YearMonth: ym(2026, time.May), NwTotal: dec("1000")}
+		down := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("800"))}
+		prev := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(dec("1000"))}
 		d := deltaFrom(down, prev)
 		if d.Amount != "-200" || d.Percent != -20 {
 			t.Errorf("got amount=%q percent=%v, want -200 / -20", d.Amount, d.Percent)
@@ -61,12 +63,12 @@ func TestDeltaFrom(t *testing.T) {
 }
 
 func TestBuildDeltaPicksImmediatelyPrecedingMonth(t *testing.T) {
-	row := &db.MonthlyReport{YearMonth: ym(2026, time.June), NwTotal: dec("1200")}
+	row := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("1200"))}
 	series := []db.MonthlyReport{
-		{YearMonth: ym(2026, time.March), NwTotal: dec("900")},
-		{YearMonth: ym(2026, time.May), NwTotal: dec("1000")}, // most recent before June
-		{YearMonth: ym(2026, time.June), NwTotal: dec("1200")},
-		{YearMonth: ym(2026, time.July), NwTotal: dec("1300")}, // later — ignored
+		{YearMonth: dbtime.NewDate(ym(2026, time.March)), NwTotal: scaled.N4(dec("900"))},
+		{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(dec("1000"))}, // most recent before June
+		{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("1200"))},
+		{YearMonth: dbtime.NewDate(ym(2026, time.July)), NwTotal: scaled.N4(dec("1300"))}, // later — ignored
 	}
 	d := buildDelta(row, series)
 	if d == nil || !d.Prev.Equal(ym(2026, time.May)) {
@@ -78,12 +80,12 @@ func TestBuildDeltaPicksImmediatelyPrecedingMonth(t *testing.T) {
 }
 
 func TestBuildYoY(t *testing.T) {
-	row := &db.MonthlyReport{YearMonth: ym(2026, time.June), NwTotal: dec("1200")}
+	row := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("1200"))}
 
 	t.Run("matches same month a year earlier", func(t *testing.T) {
 		series := []db.MonthlyReport{
-			{YearMonth: ym(2025, time.June), NwTotal: dec("1000")},
-			{YearMonth: ym(2026, time.May), NwTotal: dec("1150")},
+			{YearMonth: dbtime.NewDate(ym(2025, time.June)), NwTotal: scaled.N4(dec("1000"))},
+			{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(dec("1150"))},
 		}
 		d := buildYoY(row, series)
 		if d == nil || !d.Prev.Equal(ym(2025, time.June)) {
@@ -95,7 +97,7 @@ func TestBuildYoY(t *testing.T) {
 	})
 
 	t.Run("nil when year-ago month absent", func(t *testing.T) {
-		series := []db.MonthlyReport{{YearMonth: ym(2026, time.May), NwTotal: dec("1150")}}
+		series := []db.MonthlyReport{{YearMonth: dbtime.NewDate(ym(2026, time.May)), NwTotal: scaled.N4(dec("1150"))}}
 		if buildYoY(row, series) != nil {
 			t.Error("want nil when no month a year earlier")
 		}
@@ -123,8 +125,8 @@ func TestBuildTrendAscendingCappedAt12(t *testing.T) {
 	var series []db.MonthlyReport
 	for i := 0; i < 15; i++ { // 15 months, out of order (descending)
 		series = append(series, db.MonthlyReport{
-			YearMonth: ym(2026, time.January).AddDate(0, -i, 0),
-			NwTotal:   decimal.NewFromInt(int64(1000 + i)),
+			YearMonth: dbtime.NewDate(ym(2026, time.January).AddDate(0, -i, 0)),
+			NwTotal:   scaled.N4(decimal.NewFromInt(int64(1000 + i))),
 		})
 	}
 	trend := buildTrend(series, ym(2026, time.January))
@@ -151,8 +153,8 @@ func TestBuildTrendEndsAtReportingMonth(t *testing.T) {
 	// 18 consecutive months, Jan 2025 .. Jun 2026, NW = month index.
 	for i := 0; i < 18; i++ {
 		series = append(series, db.MonthlyReport{
-			YearMonth: ym(2025, time.January).AddDate(0, i, 0),
-			NwTotal:   decimal.NewFromInt(int64(i)),
+			YearMonth: dbtime.NewDate(ym(2025, time.January).AddDate(0, i, 0)),
+			NwTotal:   scaled.N4(decimal.NewFromInt(int64(i))),
 		})
 	}
 	// Report for Mar 2026 (index 14) while Apr–Jun 2026 also exist.
@@ -174,7 +176,7 @@ func TestBuildTrendEndsAtReportingMonth(t *testing.T) {
 }
 
 func TestBuildPDFInputHidesZeroPositions(t *testing.T) {
-	row := &db.MonthlyReport{YearMonth: ym(2026, time.June), NwTotal: dec("900")}
+	row := &db.MonthlyReport{YearMonth: dbtime.NewDate(ym(2026, time.June)), NwTotal: scaled.N4(dec("900"))}
 	positions := []repo.PositionDetail{
 		{Name: "Everyday", Group: "asset", Subtype: "bank_account", OwnershipType: "joint",
 			NativeCurrency: "IDR", NativeAmount: dec("900"), Amount: dec("900")},
@@ -213,8 +215,8 @@ func TestBuildCashFlow(t *testing.T) {
 
 	t.Run("members by earned income, net = income − expenses", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			DerivedLivingExpenses: decp("90000000"),
-			EarnedIncomeTotal:     decp("75000000"),
+			DerivedLivingExpenses: scaled.N4Ptr(decp("90000000")),
+			EarnedIncomeTotal:     scaled.N4Ptr(decp("75000000")),
 			UserBreakdowns: []byte(`{
 				"` + alice.String() + `":{"earned_income":"40000000"},
 				"joint":{"earned_income":"35000000"},
@@ -243,21 +245,21 @@ func TestBuildCashFlow(t *testing.T) {
 	// covers: INV-FINANCE-26
 	t.Run("active/passive decompose income by source; coupons ride separately", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			DerivedLivingExpenses: decp("30000000"),
-			EarnedIncomeTotal:     decp("60000000"),
+			DerivedLivingExpenses: scaled.N4Ptr(decp("30000000")),
+			EarnedIncomeTotal:     scaled.N4Ptr(decp("60000000")),
 			// Active sources
-			EarnedIncomeSalary:    decp("40000000"),
-			EarnedIncomeBusiness:  decp("5000000"),
-			EarnedIncomeGift:      decp("1000000"),
-			EarnedIncomeTaxRefund: decp("500000"),
-			EarnedIncomeInsurance: decp("500000"),
-			EarnedIncomeOther:     decp("1000000"),
+			EarnedIncomeSalary:    scaled.N4Ptr(decp("40000000")),
+			EarnedIncomeBusiness:  scaled.N4Ptr(decp("5000000")),
+			EarnedIncomeGift:      scaled.N4Ptr(decp("1000000")),
+			EarnedIncomeTaxRefund: scaled.N4Ptr(decp("500000")),
+			EarnedIncomeInsurance: scaled.N4Ptr(decp("500000")),
+			EarnedIncomeOther:     scaled.N4Ptr(decp("1000000")),
 			// Passive sources
-			EarnedIncomeRental:   decp("8000000"),
-			EarnedIncomePension:  decp("3000000"),
-			EarnedIncomeInterest: decp("1000000"),
+			EarnedIncomeRental:   scaled.N4Ptr(decp("8000000")),
+			EarnedIncomePension:  scaled.N4Ptr(decp("3000000")),
+			EarnedIncomeInterest: scaled.N4Ptr(decp("1000000")),
 			// Coupon cash rides inside investment return, not earned income
-			PassiveCouponCash: decp("2000000"),
+			PassiveCouponCash: scaled.N4Ptr(decp("2000000")),
 			UserBreakdowns:    []byte(`{}`),
 		}
 		cf := buildCashFlow(row, names, "Joint")
@@ -285,8 +287,8 @@ func TestBuildCashFlow(t *testing.T) {
 
 	t.Run("coupons empty string when zero", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			DerivedLivingExpenses: decp("100"),
-			EarnedIncomeTotal:     decp("0"),
+			DerivedLivingExpenses: scaled.N4Ptr(decp("100")),
+			EarnedIncomeTotal:     scaled.N4Ptr(decp("0")),
 			UserBreakdowns:        []byte(`{}`),
 		}
 		cf := buildCashFlow(row, names, "Joint")
@@ -300,7 +302,7 @@ func TestBuildCashFlow(t *testing.T) {
 
 	t.Run("nil earned-income total treated as zero", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			DerivedLivingExpenses: decp("500"),
+			DerivedLivingExpenses: scaled.N4Ptr(decp("500")),
 			EarnedIncomeTotal:     nil,
 			UserBreakdowns:        []byte(`{}`),
 		}

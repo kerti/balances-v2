@@ -117,11 +117,11 @@ func TestMonthlyReportRepo_MixedPortfolio(t *testing.T) {
 		got  decimal.Decimal
 		want int64
 	}{
-		{"nwAssets", j.NwAssets, 100},
-		{"nwLiabilities", j.NwLiabilities, 40},
-		{"nwReceivables", j.NwReceivables, 20},
-		{"nwInvestments", j.NwInvestments, 50},
-		{"nwTotal", j.NwTotal, 130}, // 100 + 20 + 50 − 40
+		{"nwAssets", j.NwAssets.Decimal, 100},
+		{"nwLiabilities", j.NwLiabilities.Decimal, 40},
+		{"nwReceivables", j.NwReceivables.Decimal, 20},
+		{"nwInvestments", j.NwInvestments.Decimal, 50},
+		{"nwTotal", j.NwTotal.Decimal, 130}, // 100 + 20 + 50 − 40
 	} {
 		if !c.got.Equal(decimal.NewFromInt(c.want)) {
 			t.Errorf("%s = %s, want %d", c.name, c.got, c.want)

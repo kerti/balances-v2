@@ -12,7 +12,9 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dberr"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // FxRateRepo wraps the manual FX-rate table (ADR-0002). Rates are household-
@@ -25,7 +27,7 @@ type FxRateRepo struct {
 }
 
 func NewFxRateRepo(pool *sql.DB, opts ...Option) *FxRateRepo {
-	return &FxRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &FxRateRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 type CreateFxRateParams struct {
@@ -41,9 +43,9 @@ func (r *FxRateRepo) CreateFxRate(ctx context.Context, p CreateFxRateParams) (*d
 	}
 	row, err := r.q.CreateFxRate(ctx, db.CreateFxRateParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDate(p.YearMonth),
 		Currency:    p.Currency,
-		Rate:        p.Rate,
+		Rate:        scaled.N8(p.Rate),
 		CreatedBy:   &user,
 		NewID:       uuid.New(),
 		Now:         r.clock.Now(),
@@ -78,7 +80,7 @@ func (r *FxRateRepo) UpdateFxRate(ctx context.Context, id uuid.UUID, rate decima
 		return nil, err
 	}
 	row, err := r.q.UpdateFxRate(ctx, db.UpdateFxRateParams{
-		ID: id, HouseholdID: hid, Rate: rate, UpdatedBy: &user,
+		ID: id, HouseholdID: hid, Rate: scaled.N8(rate), UpdatedBy: &user,
 		Now: r.clock.Now(),
 	})
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -161,7 +162,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			return len(r), err
 		}},
 		{"ListLatestSnapshotsByAssetIDsAsOfMonth", 3, func(h uuid.UUID) (int, error) {
-			r, err := q.ListLatestSnapshotsByAssetIDsAsOfMonth(ctx, db.ListLatestSnapshotsByAssetIDsAsOfMonthParams{HouseholdID: h, AssetIds: assetIDs, YearMonth: may})
+			r, err := q.ListLatestSnapshotsByAssetIDsAsOfMonth(ctx, db.ListLatestSnapshotsByAssetIDsAsOfMonthParams{HouseholdID: h, AssetIds: assetIDs, YearMonth: dbtime.NewDate(may)})
 			return len(r), err
 		}},
 		{"ListBankAccountDetailsByAssetIDs", 1, func(h uuid.UUID) (int, error) {
@@ -185,7 +186,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			return len(r), err
 		}},
 		{"ListLatestSnapshotsByLiabilityIDsAsOfMonth", 1, func(h uuid.UUID) (int, error) {
-			r, err := q.ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx, db.ListLatestSnapshotsByLiabilityIDsAsOfMonthParams{HouseholdID: h, LiabilityIds: []uuid.UUID{liability.ID}, YearMonth: may})
+			r, err := q.ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx, db.ListLatestSnapshotsByLiabilityIDsAsOfMonthParams{HouseholdID: h, LiabilityIds: []uuid.UUID{liability.ID}, YearMonth: dbtime.NewDate(may)})
 			return len(r), err
 		}},
 		{"ListLatestReceivableSnapshotsByReceivableIDs", 1, func(h uuid.UUID) (int, error) {
@@ -197,7 +198,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			return len(r), err
 		}},
 		{"ListLatestSnapshotsByReceivableIDsAsOfMonth", 1, func(h uuid.UUID) (int, error) {
-			r, err := q.ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx, db.ListLatestSnapshotsByReceivableIDsAsOfMonthParams{HouseholdID: h, ReceivableIds: []uuid.UUID{receivable.ID}, YearMonth: may})
+			r, err := q.ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx, db.ListLatestSnapshotsByReceivableIDsAsOfMonthParams{HouseholdID: h, ReceivableIds: []uuid.UUID{receivable.ID}, YearMonth: dbtime.NewDate(may)})
 			return len(r), err
 		}},
 		{"ListLatestInvestmentSnapshotsByInvestmentIDs", 2, func(h uuid.UUID) (int, error) {
@@ -209,11 +210,11 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			return len(r), err
 		}},
 		{"ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth", 2, func(h uuid.UUID) (int, error) {
-			r, err := q.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams{HouseholdID: h, InvestmentIds: invIDs, YearMonth: may})
+			r, err := q.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams{HouseholdID: h, InvestmentIds: invIDs, YearMonth: dbtime.NewDate(may)})
 			return len(r), err
 		}},
 		{"ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth", 2, func(h uuid.UUID) (int, error) {
-			r, err := q.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams{HouseholdID: h, InvestmentIds: invIDs, YearMonth: may})
+			r, err := q.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams{HouseholdID: h, InvestmentIds: invIDs, YearMonth: dbtime.NewDate(may)})
 			return len(r), err
 		}},
 		{"ListInvestmentTransactionsByInvestmentIDs", 1, func(h uuid.UUID) (int, error) {
@@ -284,7 +285,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			must(err)
 			var got []decimal.Decimal
 			for _, s := range r {
-				got = append(got, s.Amount)
+				got = append(got, s.Amount.Decimal)
 			}
 			amountOf(t, got, 1100, 1100, 1100)
 		})
@@ -293,7 +294,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			must(err)
 			var got []decimal.Decimal
 			for _, s := range r {
-				got = append(got, s.Amount)
+				got = append(got, s.Amount.Decimal)
 			}
 			amountOf(t, got, 550)
 		})
@@ -302,7 +303,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			must(err)
 			var got []decimal.Decimal
 			for _, s := range r {
-				got = append(got, s.Amount)
+				got = append(got, s.Amount.Decimal)
 			}
 			amountOf(t, got, 330)
 		})
@@ -311,7 +312,7 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			must(err)
 			var got []decimal.Decimal
 			for _, s := range r {
-				got = append(got, s.Amount)
+				got = append(got, s.Amount.Decimal)
 			}
 			amountOf(t, got, 1_000_000, 50_000_010)
 		})

@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/reports/pdf"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 func assertRate(t *testing.T, what string, r pdf.Rate, wantPct float64) {
@@ -46,29 +48,29 @@ func TestBuildInvestmentPerformance_RatesAndCompound(t *testing.T) {
 	series := []db.MonthlyReport{
 		// Baseline: values seed Feb's opening base; no return.
 		{
-			YearMonth:           jan,
-			NwInvestments:       dec("1000"),
-			InvestmentValueLow:  decp("1000"),
+			YearMonth:           dbtime.NewDate(jan),
+			NwInvestments:       scaled.N4(dec("1000")),
+			InvestmentValueLow:  scaled.N4Ptr(decp("1000")),
 			InvestmentValueHigh: nil, // high bucket not yet held
 		},
 		// Feb: +100 on a 1000 opening base = +10%.
 		{
-			YearMonth:             feb,
-			NwInvestments:         dec("1100"),
-			InvestmentReturnTotal: decp("100"),
-			InvestmentReturnLow:   decp("100"),
-			InvestmentValueLow:    decp("1100"),
-			InvestmentValueHigh:   decp("0"), // present but zero — a ÷0 opening base for Mar
+			YearMonth:             dbtime.NewDate(feb),
+			NwInvestments:         scaled.N4(dec("1100")),
+			InvestmentReturnTotal: scaled.N4Ptr(decp("100")),
+			InvestmentReturnLow:   scaled.N4Ptr(decp("100")),
+			InvestmentValueLow:    scaled.N4Ptr(decp("1100")),
+			InvestmentValueHigh:   scaled.N4Ptr(decp("0")), // present but zero — a ÷0 opening base for Mar
 		},
 		// Mar (reported): +110 on a 1100 opening base = +10%.
 		{
-			YearMonth:             mar,
-			NwInvestments:         dec("1210"),
-			InvestmentReturnTotal: decp("110"),
-			InvestmentReturnLow:   decp("110"),
-			InvestmentReturnHigh:  decp("50"), // a return exists...
-			InvestmentValueLow:    decp("1210"),
-			InvestmentValueHigh:   decp("200"), // ...but its opening base (Feb) was 0
+			YearMonth:             dbtime.NewDate(mar),
+			NwInvestments:         scaled.N4(dec("1210")),
+			InvestmentReturnTotal: scaled.N4Ptr(decp("110")),
+			InvestmentReturnLow:   scaled.N4Ptr(decp("110")),
+			InvestmentReturnHigh:  scaled.N4Ptr(decp("50")), // a return exists...
+			InvestmentValueLow:    scaled.N4Ptr(decp("1210")),
+			InvestmentValueHigh:   scaled.N4Ptr(decp("200")), // ...but its opening base (Feb) was 0
 		},
 	}
 	row := &series[2]
@@ -113,11 +115,11 @@ func TestBuildInvestmentPerformance_RatesAndCompound(t *testing.T) {
 func TestBuildInvestmentPerformance_Placement(t *testing.T) {
 	jan, feb, mar := ym(2026, time.January), ym(2026, time.February), ym(2026, time.March)
 	series := []db.MonthlyReport{
-		{YearMonth: jan, NwInvestments: dec("1000")}, // baseline: no placement
+		{YearMonth: dbtime.NewDate(jan), NwInvestments: scaled.N4(dec("1000"))}, // baseline: no placement
 		// Feb: placed 100 on a 1000 opening pool = 10%.
-		{YearMonth: feb, NwInvestments: dec("1200"), InvestmentPlacement: decp("100")},
+		{YearMonth: dbtime.NewDate(feb), NwInvestments: scaled.N4(dec("1200")), InvestmentPlacement: scaled.N4Ptr(decp("100"))},
 		// Mar (reported): placed 300 on a 1200 opening pool = 25%.
-		{YearMonth: mar, NwInvestments: dec("1600"), InvestmentPlacement: decp("300")},
+		{YearMonth: dbtime.NewDate(mar), NwInvestments: scaled.N4(dec("1600")), InvestmentPlacement: scaled.N4Ptr(decp("300"))},
 	}
 	row := &series[2]
 	perf := buildInvestmentPerformance(row, series)
@@ -146,23 +148,23 @@ func TestBuildInvestmentPerformance_AllBuckets(t *testing.T) {
 	jan, feb := ym(2026, time.January), ym(2026, time.February)
 	series := []db.MonthlyReport{
 		{
-			YearMonth:     jan,
-			NwInvestments: dec("900"),
+			YearMonth:     dbtime.NewDate(jan),
+			NwInvestments: scaled.N4(dec("900")),
 			// Opening bases: 5 subtypes × 180 = 900; 3 risks × 300 = 900.
-			InvestmentValueStock: decp("180"), InvestmentValueMutualFund: decp("180"),
-			InvestmentValueBond: decp("180"), InvestmentValueGold: decp("180"),
-			InvestmentValueTimeDeposit: decp("180"),
-			InvestmentValueLow:         decp("300"), InvestmentValueMedium: decp("300"), InvestmentValueHigh: decp("300"),
+			InvestmentValueStock: scaled.N4Ptr(decp("180")), InvestmentValueMutualFund: scaled.N4Ptr(decp("180")),
+			InvestmentValueBond: scaled.N4Ptr(decp("180")), InvestmentValueGold: scaled.N4Ptr(decp("180")),
+			InvestmentValueTimeDeposit: scaled.N4Ptr(decp("180")),
+			InvestmentValueLow:         scaled.N4Ptr(decp("300")), InvestmentValueMedium: scaled.N4Ptr(decp("300")), InvestmentValueHigh: scaled.N4Ptr(decp("300")),
 		},
 		{
-			YearMonth:             feb,
-			NwInvestments:         dec("990"),
-			InvestmentReturnTotal: decp("90"),
+			YearMonth:             dbtime.NewDate(feb),
+			NwInvestments:         scaled.N4(dec("990")),
+			InvestmentReturnTotal: scaled.N4Ptr(decp("90")),
 			// Each subtype return 18 (→10% on its 180 base); each risk return 30 (→10% on 300).
-			InvestmentReturnStock: decp("18"), InvestmentReturnMutualFund: decp("18"),
-			InvestmentReturnBond: decp("18"), InvestmentReturnGold: decp("18"),
-			InvestmentReturnTimeDeposit: decp("18"),
-			InvestmentReturnLow:         decp("30"), InvestmentReturnMedium: decp("30"), InvestmentReturnHigh: decp("30"),
+			InvestmentReturnStock: scaled.N4Ptr(decp("18")), InvestmentReturnMutualFund: scaled.N4Ptr(decp("18")),
+			InvestmentReturnBond: scaled.N4Ptr(decp("18")), InvestmentReturnGold: scaled.N4Ptr(decp("18")),
+			InvestmentReturnTimeDeposit: scaled.N4Ptr(decp("18")),
+			InvestmentReturnLow:         scaled.N4Ptr(decp("30")), InvestmentReturnMedium: scaled.N4Ptr(decp("30")), InvestmentReturnHigh: scaled.N4Ptr(decp("30")),
 		},
 	}
 	perf := buildInvestmentPerformance(&series[1], series)
@@ -192,10 +194,10 @@ func TestBuildInvestmentPerformance_WindowBoundedAndZeroBaseSkipped(t *testing.T
 		if i == 1 {
 			pool = "0"
 		}
-		r := db.MonthlyReport{YearMonth: base.AddDate(0, i, 0), NwInvestments: dec(pool)}
+		r := db.MonthlyReport{YearMonth: dbtime.NewDate(base.AddDate(0, i, 0)), NwInvestments: scaled.N4(dec(pool))}
 		if i > 0 {
-			r.InvestmentReturnTotal = decp("100")
-			r.InvestmentPlacement = decp("50")
+			r.InvestmentReturnTotal = scaled.N4Ptr(decp("100"))
+			r.InvestmentPlacement = scaled.N4Ptr(decp("50"))
 		}
 		series = append(series, r)
 	}
@@ -216,7 +218,7 @@ func TestBuildInvestmentPerformance_WindowBoundedAndZeroBaseSkipped(t *testing.T
 // covers: INV-FINANCE-30
 func TestBuildInvestmentPerformance_SuppressedWithoutInvestments(t *testing.T) {
 	m := ym(2026, time.June)
-	series := []db.MonthlyReport{{YearMonth: m, NwInvestments: dec("0")}}
+	series := []db.MonthlyReport{{YearMonth: dbtime.NewDate(m), NwInvestments: scaled.N4(dec("0"))}}
 	if perf := buildInvestmentPerformance(&series[0], series); perf.Defined {
 		t.Errorf("perf.Defined = true, want false when no investments are held")
 	}

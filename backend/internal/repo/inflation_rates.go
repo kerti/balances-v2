@@ -12,7 +12,9 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dberr"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // InflationRateRepo wraps the manual inflation-rate table (ADR-0048). Rates are
@@ -26,7 +28,7 @@ type InflationRateRepo struct {
 }
 
 func NewInflationRateRepo(pool *sql.DB, opts ...Option) *InflationRateRepo {
-	return &InflationRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &InflationRateRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 type CreateInflationRateParams struct {
@@ -41,8 +43,8 @@ func (r *InflationRateRepo) CreateInflationRate(ctx context.Context, p CreateInf
 	}
 	row, err := r.q.CreateInflationRate(ctx, db.CreateInflationRateParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
-		Rate:        p.Rate,
+		YearMonth:   dbtime.NewDate(p.YearMonth),
+		Rate:        scaled.N4(p.Rate),
 		CreatedBy:   &user,
 		NewID:       uuid.New(),
 		Now:         r.clock.Now(),
@@ -77,7 +79,7 @@ func (r *InflationRateRepo) UpdateInflationRate(ctx context.Context, id uuid.UUI
 		return nil, err
 	}
 	row, err := r.q.UpdateInflationRate(ctx, db.UpdateInflationRateParams{
-		ID: id, HouseholdID: hid, Rate: rate, UpdatedBy: &user,
+		ID: id, HouseholdID: hid, Rate: scaled.N4(rate), UpdatedBy: &user,
 		Now: r.clock.Now(),
 	})
 	if err != nil {

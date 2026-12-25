@@ -8,8 +8,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/reports/pdf"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // flowMonth builds a report row carrying income-statement flows (a non-baseline
@@ -21,16 +23,16 @@ import (
 // IncidentalIncomeExcluded exercises the routine < total case.
 func flowMonth(m time.Time, income, expenses, rental, pension, invReturn, nwInv string) db.MonthlyReport {
 	return db.MonthlyReport{
-		YearMonth:                  m,
-		NwInvestments:              dec(nwInv),
-		EarnedIncomeTotal:          decp(income),
-		EarnedIncomeRental:         decp(rental),
-		EarnedIncomePension:        decp(pension),
-		InvestmentReturnTotal:      decp(invReturn),
-		DerivedLivingExpenses:      decp(expenses),
-		EarnedIncomeTotalRoutine:   decp(income),
-		EarnedIncomeRentalRoutine:  decp(rental),
-		EarnedIncomePensionRoutine: decp(pension),
+		YearMonth:                  dbtime.NewDate(m),
+		NwInvestments:              scaled.N4(dec(nwInv)),
+		EarnedIncomeTotal:          scaled.N4Ptr(decp(income)),
+		EarnedIncomeRental:         scaled.N4Ptr(decp(rental)),
+		EarnedIncomePension:        scaled.N4Ptr(decp(pension)),
+		InvestmentReturnTotal:      scaled.N4Ptr(decp(invReturn)),
+		DerivedLivingExpenses:      scaled.N4Ptr(decp(expenses)),
+		EarnedIncomeTotalRoutine:   scaled.N4Ptr(decp(income)),
+		EarnedIncomeRentalRoutine:  scaled.N4Ptr(decp(rental)),
+		EarnedIncomePensionRoutine: scaled.N4Ptr(decp(pension)),
 	}
 }
 
@@ -103,7 +105,7 @@ func TestBuildStats_UndefinedEdges(t *testing.T) {
 
 	t.Run("baseline / no flow month → flow ratios undefined, liquidity still defined", func(t *testing.T) {
 		// A baseline month has no derived expenses; it is skipped as a flow month.
-		baseline := db.MonthlyReport{YearMonth: m, NwInvestments: dec("10000")}
+		baseline := db.MonthlyReport{YearMonth: dbtime.NewDate(m), NwInvestments: scaled.N4(dec("10000"))}
 		series := []db.MonthlyReport{baseline}
 		st := buildStats(&baseline, []repo.PositionDetail{bank("500")}, series, nil, decimal.Zero)
 		if st.CashFlow.Defined || st.PassiveIncome.Defined || st.Resilience.Defined {
@@ -149,9 +151,9 @@ func TestBuildStats_NullFlowColumnsTreatedAsZero(t *testing.T) {
 	// gauges stay defined.
 	m := ym(2026, time.June)
 	partial := db.MonthlyReport{
-		YearMonth:             m,
-		NwInvestments:         dec("10000"),
-		DerivedLivingExpenses: decp("600"),
+		YearMonth:             dbtime.NewDate(m),
+		NwInvestments:         scaled.N4(dec("10000")),
+		DerivedLivingExpenses: scaled.N4Ptr(decp("600")),
 		// EarnedIncomeTotal / Rental / Pension / InvestmentReturnTotal all nil.
 	}
 	series := []db.MonthlyReport{partial}
@@ -243,8 +245,8 @@ func TestBuildStats_InterestCountsAsPassiveCash(t *testing.T) {
 	}
 
 	withInterest := noOffset[0]
-	withInterest.EarnedIncomeInterest = decp("50")
-	withInterest.EarnedIncomeInterestRoutine = decp("50") // routine passive cash — the stats read the routine column
+	withInterest.EarnedIncomeInterest = scaled.N4Ptr(decp("50"))
+	withInterest.EarnedIncomeInterestRoutine = scaled.N4Ptr(decp("50")) // routine passive cash — the stats read the routine column
 	series := []db.MonthlyReport{withInterest}
 	ext := buildStats(&series[0], nil, series, nil, decimal.Zero).Resilience
 	if ext.Months != 7 {
@@ -274,8 +276,8 @@ func TestBuildStats_PaidOutCouponIsPassiveCashNotPoolGrowth(t *testing.T) {
 	// Same own return (10), plus 50 of paid-out coupon. InvestmentReturnTotal
 	// carries the coupon (60 = 10 own + 50 coupon); PassiveCouponCash carves it out.
 	withCoupon := noCoupon[0]
-	withCoupon.InvestmentReturnTotal = decp("60")
-	withCoupon.PassiveCouponCash = decp("50")
+	withCoupon.InvestmentReturnTotal = scaled.N4Ptr(decp("60"))
+	withCoupon.PassiveCouponCash = scaled.N4Ptr(decp("50"))
 	series := []db.MonthlyReport{withCoupon}
 	st := buildStats(&series[0], nil, series, nil, decimal.Zero)
 
@@ -297,16 +299,16 @@ func TestBuildStats_PaidOutCouponIsPassiveCashNotPoolGrowth(t *testing.T) {
 func TestBuildStats_IncidentalIncomeExcluded(t *testing.T) {
 	m := ym(2026, time.June)
 	row := db.MonthlyReport{
-		YearMonth:                  m,
-		NwInvestments:              dec("10000"),
-		EarnedIncomeTotal:          decp("2000"), // 1000 routine + 1000 windfall
-		EarnedIncomeTotalRoutine:   decp("1000"),
-		EarnedIncomeRental:         decp("200"), // all incidental
-		EarnedIncomeRentalRoutine:  decp("0"),
-		EarnedIncomePension:        decp("100"),
-		EarnedIncomePensionRoutine: decp("100"), // routine
-		InvestmentReturnTotal:      decp("0"),
-		DerivedLivingExpenses:      decp("600"),
+		YearMonth:                  dbtime.NewDate(m),
+		NwInvestments:              scaled.N4(dec("10000")),
+		EarnedIncomeTotal:          scaled.N4Ptr(decp("2000")), // 1000 routine + 1000 windfall
+		EarnedIncomeTotalRoutine:   scaled.N4Ptr(decp("1000")),
+		EarnedIncomeRental:         scaled.N4Ptr(decp("200")), // all incidental
+		EarnedIncomeRentalRoutine:  scaled.N4Ptr(decp("0")),
+		EarnedIncomePension:        scaled.N4Ptr(decp("100")),
+		EarnedIncomePensionRoutine: scaled.N4Ptr(decp("100")), // routine
+		InvestmentReturnTotal:      scaled.N4Ptr(decp("0")),
+		DerivedLivingExpenses:      scaled.N4Ptr(decp("600")),
 	}
 	series := []db.MonthlyReport{row}
 	st := buildStats(&series[0], nil, series, nil, decimal.Zero)
@@ -344,9 +346,9 @@ func TestMonthlyInflation(t *testing.T) {
 
 	t.Run("stored rates in window averaged, setting ignored", func(t *testing.T) {
 		rates := []db.InflationRate{
-			{YearMonth: ym(2026, time.May), Rate: dec("2")},
-			{YearMonth: ym(2026, time.June), Rate: dec("4")},
-			{YearMonth: ym(2025, time.June), Rate: dec("99")}, // out of window — ignored
+			{YearMonth: dbtime.NewDate(ym(2026, time.May)), Rate: scaled.N4(dec("2"))},
+			{YearMonth: dbtime.NewDate(ym(2026, time.June)), Rate: scaled.N4(dec("4"))},
+			{YearMonth: dbtime.NewDate(ym(2025, time.June)), Rate: scaled.N4(dec("99"))}, // out of window — ignored
 		}
 		got := monthlyInflation(rates, dec("3.5"), lo, upto)
 		want := math.Pow(1+3.0/100, 1.0/12) - 1 // avg(2,4) = 3

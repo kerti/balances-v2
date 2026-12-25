@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -39,6 +40,10 @@ func tokenFromSetPasswordURL(t *testing.T, raw string) string {
 // (ADR-0036/0039). created_by is set so it reads as an invited member, not the
 // founder (dormancy itself ignores lineage).
 func (h *authHarness) seedDormantMember(t *testing.T, email string) db.User {
+	t.Helper()
+	// Instants are stored at the millisecond: a later-seeded member must not tie
+	// with the one before it, or "oldest first" is settled by a random id.
+	time.Sleep(2 * time.Millisecond)
 	t.Helper()
 	u, err := h.q.CreateLocalUser(context.Background(), db.CreateLocalUserParams{
 		HouseholdID: h.user.HouseholdID,

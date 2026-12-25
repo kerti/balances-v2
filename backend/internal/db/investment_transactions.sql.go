@@ -7,25 +7,21 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const cascadeRestoreInvestmentTransactions = `-- name: CascadeRestoreInvestmentTransactions :execrows
-UPDATE investment_transactions t
+UPDATE investment_transactions
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE t.investment_id = $1
-  AND t.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NOT NULL
-  AND t.deleted_at = i.deleted_at
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_transactions.investment_id = ?1
+  AND EXISTS (SELECT 1 FROM investments i
+              WHERE i.id = investment_transactions.investment_id AND i.household_id = ?2 AND i.deleted_at IS NOT NULL AND i.deleted_at = investment_transactions.deleted_at)
 `
 
 type CascadeRestoreInvestmentTransactionsParams struct {
@@ -53,16 +49,15 @@ func (q *Queries) CascadeRestoreInvestmentTransactions(ctx context.Context, arg 
 }
 
 const cascadeSoftDeleteInvestmentTransactions = `-- name: CascadeSoftDeleteInvestmentTransactions :execrows
-UPDATE investment_transactions t
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE t.investment_id = $1
-  AND t.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND t.deleted_at IS NULL
+UPDATE investment_transactions
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_transactions.investment_id = ?1
+  AND investment_transactions.deleted_at IS NULL
+  AND investment_transactions.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
 `
 
 type CascadeSoftDeleteInvestmentTransactionsParams struct {
@@ -73,7 +68,7 @@ type CascadeSoftDeleteInvestmentTransactionsParams struct {
 }
 
 // CascadeSoftDeleteInvestmentTransactions tombstones every live transaction of
-// one investment — see CascadeSoftDeleteAssetSnapshots for the ordering
+// one investment - see CascadeSoftDeleteAssetSnapshots for the ordering
 // contract and why the already-deleted child is left alone
 // (INV-SOFT-DELETE-05). This is the table the confirmed #575 orphan lived in:
 // a duplicate investment deleted 17s after creation kept its live `buy`.
@@ -92,11 +87,6 @@ func (q *Queries) CascadeSoftDeleteInvestmentTransactions(ctx context.Context, a
 
 const createInvestmentTransaction = `-- name: CreateInvestmentTransaction :one
 
-WITH owned_investment AS (
-    SELECT i.id AS iid
-    FROM investments i
-    WHERE i.id = $1 AND i.household_id = $16::uuid AND i.deleted_at IS NULL
-)
 INSERT INTO investment_transactions (
     id, investment_id, transaction_type, transaction_date, currency, description,
     amount, quantity, price_per_unit,
@@ -104,35 +94,39 @@ INSERT INTO investment_transactions (
     principal_disposition, interest_disposition,
     created_by, updated_by, created_at, updated_at
 )
-SELECT $14, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $15, $15
-FROM owned_investment
+SELECT ?14, owned_investment.iid, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?15, ?15
+FROM (
+    SELECT i.id AS iid
+    FROM investments i
+    WHERE i.id = ?1 AND i.household_id = ?16 AND i.deleted_at IS NULL
+) AS owned_investment
 RETURNING id, investment_id, transaction_type, transaction_date, currency, description, amount, quantity, price_per_unit, principal_amount, interest_amount, principal_disposition, interest_disposition, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateInvestmentTransactionParams struct {
-	ID                   uuid.UUID        `json:"id"`
-	TransactionType      string           `json:"transaction_type"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	Currency             string           `json:"currency"`
-	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
-	CreatedBy            *uuid.UUID       `json:"created_by"`
-	NewID                uuid.UUID        `json:"new_id"`
-	Now                  dbtime.Instant   `json:"now"`
-	HouseholdID          uuid.UUID        `json:"household_id"`
+	ID                   uuid.UUID      `json:"id"`
+	TransactionType      string         `json:"transaction_type"`
+	TransactionDate      dbtime.Date    `json:"transaction_date"`
+	Currency             string         `json:"currency"`
+	Description          *string        `json:"description"`
+	Amount               *scaled.Num4   `json:"amount"`
+	Quantity             *scaled.Num8   `json:"quantity"`
+	PricePerUnit         *scaled.Num4   `json:"price_per_unit"`
+	PrincipalAmount      *scaled.Num4   `json:"principal_amount"`
+	InterestAmount       *scaled.Num4   `json:"interest_amount"`
+	PrincipalDisposition *string        `json:"principal_disposition"`
+	InterestDisposition  *string        `json:"interest_disposition"`
+	CreatedBy            *uuid.UUID     `json:"created_by"`
+	NewID                uuid.UUID      `json:"new_id"`
+	Now                  dbtime.Instant `json:"now"`
+	HouseholdID          uuid.UUID      `json:"household_id"`
 }
 
 // All transaction queries verify the parent investment belongs to the
 // requesting Household. Belt + suspenders on top of the application-layer
 // tenancy middleware: even if a handler forgets to filter, SQL will not
 // expose or mutate transactions from another Household. The transaction_type
-// → shape mapping is enforced at the column level by the table's CHECK
+// -> shape mapping is enforced at the column level by the table's CHECK
 // constraint and at the subtype level by the repository (per ADR-0003 +
 // ADR-0009 + ADR-0022).
 func (q *Queries) CreateInvestmentTransaction(ctx context.Context, arg CreateInvestmentTransactionParams) (InvestmentTransaction, error) {
@@ -182,8 +176,8 @@ const getInvestmentTransactionByID = `-- name: GetInvestmentTransactionByID :one
 SELECT t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at
 FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE t.id = $1
-  AND i.household_id = $2
+WHERE t.id = ?1
+  AND i.household_id = ?2
   AND i.deleted_at IS NULL
   AND t.deleted_at IS NULL
 `
@@ -223,8 +217,8 @@ const listInvestmentTransactionsByInvestmentIDs = `-- name: ListInvestmentTransa
 SELECT t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at
 FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE i.household_id = $1::uuid
-  AND t.investment_id = ANY($2::uuid[])
+WHERE i.household_id = ?1
+  AND t.investment_id IN (/*SLICE:investment_ids*/?)
   AND t.deleted_at IS NULL
 ORDER BY t.investment_id, t.transaction_date, t.created_at, t.id
 `
@@ -240,7 +234,18 @@ type ListInvestmentTransactionsByInvestmentIDsParams struct {
 // household again through the parent (ADR-0060 R5), as the snapshot batches do.
 // Ascending by date so the repo can replay the avg-cost ledger in order.
 func (q *Queries) ListInvestmentTransactionsByInvestmentIDs(ctx context.Context, arg ListInvestmentTransactionsByInvestmentIDsParams) ([]InvestmentTransaction, error) {
-	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listInvestmentTransactionsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -285,8 +290,8 @@ const listInvestmentTransactionsForInvestment = `-- name: ListInvestmentTransact
 SELECT t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at
 FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE t.investment_id = $1
-  AND i.household_id = $2
+WHERE t.investment_id = ?1
+  AND i.household_id = ?2
   AND i.deleted_at IS NULL
   AND t.deleted_at IS NULL
 ORDER BY t.transaction_date DESC, t.created_at DESC, t.id
@@ -340,16 +345,15 @@ func (q *Queries) ListInvestmentTransactionsForInvestment(ctx context.Context, a
 }
 
 const restoreInvestmentTransaction = `-- name: RestoreInvestmentTransaction :execrows
-UPDATE investment_transactions t
+UPDATE investment_transactions
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE t.id = $1
-  AND t.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND t.deleted_at IS NOT NULL
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_transactions.id = ?1
+  AND investment_transactions.deleted_at IS NOT NULL
+  AND investment_transactions.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
 `
 
 type RestoreInvestmentTransactionParams struct {
@@ -359,7 +363,7 @@ type RestoreInvestmentTransactionParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// RestoreInvestmentTransaction undoes a single-transaction delete (ADR-0058 §2).
+// RestoreInvestmentTransaction undoes a single-transaction delete (ADR-0058 section 2).
 // The investment must still be live in the caller's household. `updated_at`
 // moves so the report watermark picks the restore up.
 func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreInvestmentTransactionParams) (int64, error) {
@@ -376,16 +380,15 @@ func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreI
 }
 
 const softDeleteInvestmentTransaction = `-- name: SoftDeleteInvestmentTransaction :execrows
-UPDATE investment_transactions t
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM investments i
-WHERE t.id = $1
-  AND t.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND t.deleted_at IS NULL
+UPDATE investment_transactions
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE investment_transactions.id = ?1
+  AND investment_transactions.deleted_at IS NULL
+  AND investment_transactions.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
 `
 
 type SoftDeleteInvestmentTransactionParams struct {
@@ -409,43 +412,42 @@ func (q *Queries) SoftDeleteInvestmentTransaction(ctx context.Context, arg SoftD
 }
 
 const updateInvestmentTransaction = `-- name: UpdateInvestmentTransaction :one
-UPDATE investment_transactions t
-SET transaction_date      = $3,
-    currency              = $4,
-    description           = $5,
-    amount                = $6,
-    quantity              = $7,
-    price_per_unit        = $8,
-    principal_amount      = $9,
-    interest_amount       = $10,
-    principal_disposition = $11,
-    interest_disposition  = $12,
-    updated_by            = $13,
-    updated_at            = $14
-FROM investments i
-WHERE t.id = $1
-  AND t.investment_id = i.id
-  AND i.household_id = $2
-  AND i.deleted_at IS NULL
-  AND t.deleted_at IS NULL
-RETURNING t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at
+UPDATE investment_transactions
+SET transaction_date      = ?3,
+    currency              = ?4,
+    description           = ?5,
+    amount                = ?6,
+    quantity              = ?7,
+    price_per_unit        = ?8,
+    principal_amount      = ?9,
+    interest_amount       = ?10,
+    principal_disposition = ?11,
+    interest_disposition  = ?12,
+    updated_by            = ?13,
+    updated_at            = ?14
+WHERE investment_transactions.id = ?1
+  AND investment_transactions.deleted_at IS NULL
+  AND investment_transactions.investment_id IN (
+      SELECT i.id FROM investments i
+      WHERE i.household_id = ?2 AND i.deleted_at IS NULL)
+RETURNING id, investment_id, transaction_type, transaction_date, currency, description, amount, quantity, price_per_unit, principal_amount, interest_amount, principal_disposition, interest_disposition, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateInvestmentTransactionParams struct {
-	ID                   uuid.UUID        `json:"id"`
-	HouseholdID          uuid.UUID        `json:"household_id"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	Currency             string           `json:"currency"`
-	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
-	UpdatedBy            *uuid.UUID       `json:"updated_by"`
-	Now                  dbtime.Instant   `json:"now"`
+	ID                   uuid.UUID      `json:"id"`
+	HouseholdID          uuid.UUID      `json:"household_id"`
+	TransactionDate      dbtime.Date    `json:"transaction_date"`
+	Currency             string         `json:"currency"`
+	Description          *string        `json:"description"`
+	Amount               *scaled.Num4   `json:"amount"`
+	Quantity             *scaled.Num8   `json:"quantity"`
+	PricePerUnit         *scaled.Num4   `json:"price_per_unit"`
+	PrincipalAmount      *scaled.Num4   `json:"principal_amount"`
+	InterestAmount       *scaled.Num4   `json:"interest_amount"`
+	PrincipalDisposition *string        `json:"principal_disposition"`
+	InterestDisposition  *string        `json:"interest_disposition"`
+	UpdatedBy            *uuid.UUID     `json:"updated_by"`
+	Now                  dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentTransaction(ctx context.Context, arg UpdateInvestmentTransactionParams) (InvestmentTransaction, error) {

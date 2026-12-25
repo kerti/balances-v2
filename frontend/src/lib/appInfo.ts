@@ -1,17 +1,17 @@
 // App identity surfaced in the sidebar footer (issue #75). The release tag is
-// injected by Vite at build time (VITE_APP_VERSION build arg — see Dockerfile
+// injected by Vite at build time (BALANCES_VITE_APP_VERSION build arg — see Dockerfile
 // + deploy.yml); it's identical across every environment a single build gets
 // deployed to, so baking it in is safe. A local build leaves it unset, so we
 // fall back to a dev-friendly default.
 
 // Resolve the release tag, falling back to "dev" when the build arg is unset or
-// empty (a local build leaves VITE_APP_VERSION blank).
+// empty (a local build leaves BALANCES_VITE_APP_VERSION blank).
 export function resolveAppVersion(raw: string | undefined): string {
   return raw || "dev";
 }
 
 // The release tag (e.g. "v0.6.0-alpha.2"), or "dev" on a local build.
-export const APP_VERSION = resolveAppVersion(import.meta.env.VITE_APP_VERSION);
+export const APP_VERSION = resolveAppVersion(import.meta.env.BALANCES_VITE_APP_VERSION);
 
 // The deploy target, unlike APP_VERSION above, varies per environment even
 // though the same built image is deployed everywhere (#354) — so it can't be a

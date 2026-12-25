@@ -133,7 +133,7 @@ func TestIncomeHandlers_Create(t *testing.T) {
 		if body.Regularity != "routine" {
 			t.Errorf("regularity: want routine, got %q", body.Regularity)
 		}
-		if !decimal.NewFromInt(15000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(15000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: got %s", body.Amount.String())
 		}
 	})
@@ -367,7 +367,7 @@ func TestIncomeHandlers_Update(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusOK)
 		body := decodeBody[db.Income](t, rec)
-		if !decimal.NewFromInt(16000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(16000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: got %s", body.Amount.String())
 		}
 		if body.Category != "business_income" {

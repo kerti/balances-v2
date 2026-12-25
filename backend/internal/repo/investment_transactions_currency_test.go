@@ -55,11 +55,11 @@ func TestInvestmentTransaction_CurrencyIsThePositions(t *testing.T) {
 
 	edit := repo.UpdateInvestmentTransactionParams{
 		TransactionID:   txn.ID,
-		TransactionDate: txn.TransactionDate,
+		TransactionDate: txn.TransactionDate.Time,
 		Currency:        "USD",
-		Amount:          txn.Amount,
-		Quantity:        txn.Quantity,
-		PricePerUnit:    txn.PricePerUnit,
+		Amount:          txn.Amount.Dec(),
+		Quantity:        txn.Quantity.Dec(),
+		PricePerUnit:    txn.PricePerUnit.Dec(),
 	}
 	if _, err := r.UpdateInvestmentTransaction(ctx, edit); !errors.Is(err, repo.ErrInvalidTransactionShape) {
 		t.Fatalf("edit to USD: want ErrInvalidTransactionShape, got %v", err)

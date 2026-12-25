@@ -251,7 +251,7 @@ func TestPositionWrites_TagID(t *testing.T) {
 	storedTag := func(t *testing.T, f tagFamily, id uuid.UUID) *uuid.UUID {
 		t.Helper()
 		var got *uuid.UUID
-		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT tag_id FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
+		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT tag_id FROM %s WHERE id = ?1", f.table), id).Scan(&got); err != nil {
 			t.Fatalf("read stored tag_id: %v", err)
 		}
 		return got
@@ -259,7 +259,7 @@ func TestPositionWrites_TagID(t *testing.T) {
 	storedName := func(t *testing.T, f tagFamily, id uuid.UUID) string {
 		t.Helper()
 		var got string
-		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT display_name FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
+		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT display_name FROM %s WHERE id = ?1", f.table), id).Scan(&got); err != nil {
 			t.Fatalf("read stored display_name: %v", err)
 		}
 		return got

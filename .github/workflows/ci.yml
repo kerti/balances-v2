@@ -67,8 +67,10 @@ jobs:
         with:
           flavour: test
       # -count=1: the restored build cache also holds test results, and Go's
-      # result cache can't see non-Go inputs (the testcontainers Postgres image),
-      # so without it an unchanged-Go PR replays results instead of running tests.
+      # result cache can't see non-Go inputs (the module versions it resolves, the
+      # migrated schema template the tests copy), so without it an unchanged-Go PR
+      # replays results instead of running tests. No database service is needed:
+      # every test opens its own SQLite file (ADR-0060).
       - name: Run tests with coverage
         run: go test ./... -count=1 -race -coverprofile=coverage.out -covermode=atomic
       # Only main refreshes the cache, and only when the Go sources changed (the

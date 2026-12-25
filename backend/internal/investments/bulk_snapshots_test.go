@@ -11,6 +11,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -21,7 +22,7 @@ func (h *handlerHarness) rawInvSnapshotCount(t *testing.T, investmentID uuid.UUI
 	t.Helper()
 	var n int
 	err := h.pool.QueryRowContext(context.Background(),
-		`SELECT count(*) FROM investment_snapshots WHERE investment_id = $1 AND deleted_at IS NULL`,
+		`SELECT count(*) FROM investment_snapshots WHERE investment_id = ?1 AND deleted_at IS NULL`,
 		investmentID).Scan(&n)
 	if err != nil {
 		t.Fatalf("raw inv snapshot count: %v", err)
@@ -33,14 +34,17 @@ func (h *handlerHarness) rawInvSnapshotCount(t *testing.T, investmentID uuid.UUI
 // accrued_interest) of the single live snapshot for an investment in a month.
 func (h *handlerHarness) rawInvSnapshotShape(t *testing.T, investmentID uuid.UUID, yearMonth string) (amount decimal.Decimal, qty, price, accrued *decimal.Decimal) {
 	t.Helper()
+	var amt scaled.Num4
+	var q *scaled.Num8
+	var pr, ac *scaled.Num4
 	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount, quantity, price_per_unit, accrued_interest FROM investment_snapshots
-		 WHERE investment_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
-		investmentID, yearMonth+"-01").Scan(&amount, &qty, &price, &accrued)
+		 WHERE investment_id = ?1 AND year_month = ?2 AND deleted_at IS NULL`,
+		investmentID, yearMonth+"-01").Scan(&amt, &q, &pr, &ac)
 	if err != nil {
 		t.Fatalf("raw inv snapshot shape: %v", err)
 	}
-	return amount, qty, price, accrued
+	return amt.Decimal, q.Dec(), pr.Dec(), ac.Dec()
 }
 
 func (h *handlerHarness) bulkSaveInv(t *testing.T, yearMonth string, rows []map[string]any) *httptest.ResponseRecorder {

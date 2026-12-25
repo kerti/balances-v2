@@ -139,3 +139,14 @@ per-package helpers where a comparison repeats (`decimal` via `.Equal`, never `=
 
 **Revisit if** whole-struct comparisons become common (e.g. golden report outputs compared field by
 field). Then adopt `go-cmp` with one shared `decimal` comparer in `internal/testutil`, not per call.
+
+## Amendment (2026-12-26): a SQLite file per test, no Docker (ADR-0060, slice 6, #1076)
+
+`testcontainers-go`, the shared Postgres container, truncate-between and "needs Docker" are gone. The
+tenancy-leak and real-database principles stand: nothing fakes the database. `testutil.NewTestDB`
+migrates one template database once per process and copies it into `t.TempDir()` for each test, opened
+through the production constructor (`dbconn.Open`: the pragmas, one connection, the transaction pool
+guard), so a test runs against the same engine, settings and guard the app does and tests can run in
+parallel. `go test ./...` needs no running service. Raw SQL in a test is SQLite's (`?N` parameters,
+`strftime`, `pragma_table_info`); a raw `time.Time` argument binds badly, so a test wraps it in
+`dbtime.NewInstant` or `dbtime.NewDate`.

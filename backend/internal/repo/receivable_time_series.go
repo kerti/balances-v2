@@ -56,7 +56,7 @@ func (r *ReceivableRepo) ReceivableTimeSeries(ctx context.Context) ([]Receivable
 		positionSnaps := snapsByID[rec.ID]
 		valueSeries := make([]ValuePoint, 0, len(positionSnaps))
 		for _, s := range positionSnaps {
-			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth, Amount: s.Amount})
+			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth.Time, Amount: s.Amount.Decimal})
 		}
 		out = append(out, ReceivableTimeSeries{ReceivableID: rec.ID, ValueSeries: valueSeries})
 	}

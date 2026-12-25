@@ -15,7 +15,7 @@ import (
 const getLocalCredentialByUserID = `-- name: GetLocalCredentialByUserID :one
 SELECT user_id, password_hash, created_at, updated_at
 FROM local_credentials
-WHERE user_id = $1
+WHERE user_id = ?1
 `
 
 func (q *Queries) GetLocalCredentialByUserID(ctx context.Context, userID uuid.UUID) (LocalCredential, error) {
@@ -34,15 +34,15 @@ const listDormantMembersByHousehold = `-- name: ListDormantMembersByHousehold :m
 SELECT u.id, u.household_id, u.display_name, u.email, u.google_sub, u.locale, u.time_zone, u.created_by, u.created_at, u.updated_by, u.updated_at, u.deleted_at, u.nickname, u.picture_url, u.theme
 FROM users u
 LEFT JOIN local_credentials lc ON lc.user_id = u.id
-WHERE u.household_id = $1
+WHERE u.household_id = ?1
   AND u.deleted_at IS NULL
   AND u.google_sub IS NULL
   AND lc.user_id IS NULL
-ORDER BY lower(u.display_name) COLLATE "C", u.id
+ORDER BY u.display_name COLLATE NOCASE, u.id
 `
 
 // Founder-assisted reactivation (ADR-0039, #283): the members a founder may
-// reactivate — the DORMANT ones. A member is dormant when they are unreachable:
+// reactivate - the DORMANT ones. A member is dormant when they are unreachable:
 // no google_sub (can't sign in with Google) AND no local_credentials row (no
 // password). Post-restore local members land exactly here (ADR-0036/0039). The
 // LEFT JOIN + `lc.user_id IS NULL` is the has-no-credential test; `google_sub IS
@@ -89,10 +89,10 @@ func (q *Queries) ListDormantMembersByHousehold(ctx context.Context, householdID
 
 const upsertLocalCredential = `-- name: UpsertLocalCredential :one
 INSERT INTO local_credentials (user_id, password_hash, created_at, updated_at)
-VALUES ($1, $2, $3, $3)
+VALUES (?1, ?2, ?3, ?3)
 ON CONFLICT (user_id) DO UPDATE
 SET password_hash = EXCLUDED.password_hash,
-    updated_at    = $3
+    updated_at    = EXCLUDED.updated_at
 RETURNING user_id, password_hash, created_at, updated_at
 `
 

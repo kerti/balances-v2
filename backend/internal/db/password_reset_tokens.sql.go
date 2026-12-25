@@ -14,10 +14,10 @@ import (
 
 const consumePasswordResetToken = `-- name: ConsumePasswordResetToken :one
 UPDATE password_reset_tokens
-SET used_at = $2
-WHERE token_hash = $1
+SET used_at = ?2
+WHERE token_hash = ?1
   AND used_at IS NULL
-  AND expires_at > $2
+  AND expires_at > ?2
 RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
 
@@ -28,7 +28,7 @@ type ConsumePasswordResetTokenParams struct {
 
 // Single-use atomic consume for the emailed reset (#282): marks the token used
 // iff it is still unused AND unexpired, returning the row. A consumed / expired
-// token matches zero rows (sql.ErrNoRows), so a reset link works exactly once —
+// token matches zero rows (sql.ErrNoRows), so a reset link works exactly once  -
 // the guard is the WHERE, not a prior read. Mirrors ConsumeInvitationByTokenHash.
 func (q *Queries) ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error) {
 	row := q.db.QueryRowContext(ctx, consumePasswordResetToken, arg.TokenHash, arg.Now)
@@ -47,7 +47,7 @@ const createPasswordResetToken = `-- name: CreatePasswordResetToken :one
 INSERT INTO password_reset_tokens (
     token_hash, user_id, expires_at, created_at
 ) VALUES (
-    $1, $2, $3, $4
+    ?1, ?2, ?3, ?4
 )
 RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
@@ -59,7 +59,7 @@ type CreatePasswordResetTokenParams struct {
 	Now       dbtime.Instant `json:"now"`
 }
 
-// token_hash is the SHA-256 of a ≥256-bit random token (#281/#282, ADR-0039);
+// token_hash is the SHA-256 of a >=256-bit random token (#281/#282, ADR-0039);
 // the plaintext lives only in the emailed link, never at rest.
 func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error) {
 	row := q.db.QueryRowContext(ctx, createPasswordResetToken,
@@ -80,7 +80,7 @@ func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswo
 }
 
 const deleteExpiredPasswordResetTokens = `-- name: DeleteExpiredPasswordResetTokens :exec
-DELETE FROM password_reset_tokens WHERE expires_at <= $1
+DELETE FROM password_reset_tokens WHERE expires_at <= ?1
 `
 
 // Housekeeping sweep of spent windows, mirroring DeleteExpiredSessions /
@@ -91,7 +91,7 @@ func (q *Queries) DeleteExpiredPasswordResetTokens(ctx context.Context, now dbti
 }
 
 const deletePasswordResetTokensForUser = `-- name: DeletePasswordResetTokensForUser :exec
-DELETE FROM password_reset_tokens WHERE user_id = $1
+DELETE FROM password_reset_tokens WHERE user_id = ?1
 `
 
 // Invalidate a user's outstanding reset tokens. Called after a successful reset
@@ -105,7 +105,7 @@ func (q *Queries) DeletePasswordResetTokensForUser(ctx context.Context, userID u
 const getPasswordResetToken = `-- name: GetPasswordResetToken :one
 SELECT token_hash, user_id, created_at, expires_at, used_at
 FROM password_reset_tokens
-WHERE token_hash = $1
+WHERE token_hash = ?1
 `
 
 // Read-only resolve by hashed token for the reset-set screen's preview, which

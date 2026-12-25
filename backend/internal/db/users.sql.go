@@ -16,7 +16,7 @@ const createLocalUser = `-- name: CreateLocalUser :one
 INSERT INTO users (
     id, household_id, display_name, email, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $8, $1, $2, $3, $4, $5, $6, $7, $7, $9, $9
+    ?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?9, ?9
 )
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
@@ -33,7 +33,7 @@ type CreateLocalUserParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// The local-password create path (ADR-0039): no google_sub (left NULL — a
+// The local-password create path (ADR-0039): no google_sub (left NULL - a
 // local-only User is identified by email and proves it with a local_credentials
 // row). Mirrors CreateUser otherwise. The credential row is written separately
 // (UpsertLocalCredential) so the secret never rides the identity insert.
@@ -74,8 +74,8 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (
     id, household_id, display_name, email, google_sub, locale, time_zone, picture_url, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5::text,
-    $6, $7, $8, $9, $9, $10, $10
+    ?1, ?2, ?3, ?4, CAST(?5 AS TEXT),
+    ?6, ?7, ?8, ?9, ?9, ?10, ?10
 )
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
@@ -94,7 +94,7 @@ type CreateUserParams struct {
 }
 
 // The Google-identity create path: google_sub is the verified subject, always
-// present. The ::text cast keeps the param a plain (non-null) string so the many
+// present. The CAST keeps the param a plain (non-null) string so the many
 // existing callers are unaffected by google_sub going nullable (ADR-0039); the
 // local-only path uses CreateLocalUser, which leaves google_sub NULL.
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -134,12 +134,12 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 FROM users
-WHERE email = $1 AND deleted_at IS NULL
+WHERE email = ?1 AND deleted_at IS NULL
 `
 
 // Email is the human-facing handle and (since ADR-0039) the lookup key for local
 // password login. Soft-delete-aware and unique (users_email_idx), so it returns
-// at most one live row. Callers must treat a miss as a generic auth failure —
+// at most one live row. Callers must treat a miss as a generic auth failure  -
 // never leak whether the email exists (no user enumeration on login).
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	row := q.db.QueryRowContext(ctx, getUserByEmail, email)
@@ -167,11 +167,11 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 const getUserByGoogleSub = `-- name: GetUserByGoogleSub :one
 SELECT id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 FROM users
-WHERE google_sub = $1::text AND deleted_at IS NULL
+WHERE google_sub = CAST(?1 AS TEXT) AND deleted_at IS NULL
 `
 
-// The ::text cast keeps the lookup parameter a plain (non-null) string even
-// though google_sub is nullable since ADR-0039 — callers always have a concrete
+// The CAST keeps the lookup parameter a plain (non-null) string even
+// though google_sub is nullable since ADR-0039 - callers always have a concrete
 // subject to look up, never NULL, and this avoids a *string param rippling
 // through every caller. A NULL column value simply never equals the arg.
 func (q *Queries) GetUserByGoogleSub(ctx context.Context, dollar_1 string) (User, error) {
@@ -200,7 +200,7 @@ func (q *Queries) GetUserByGoogleSub(ctx context.Context, dollar_1 string) (User
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 FROM users
-WHERE id = $1 AND deleted_at IS NULL
+WHERE id = ?1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -228,10 +228,10 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 
 const listHouseholdRoster = `-- name: ListHouseholdRoster :many
 SELECT u.id, u.display_name, u.nickname, u.email, u.created_at, u.created_by,
-       (u.google_sub IS NULL AND lc.user_id IS NULL)::boolean AS dormant
+       CAST((u.google_sub IS NULL AND lc.user_id IS NULL) AS BOOLEAN) AS dormant
 FROM users u
 LEFT JOIN local_credentials lc ON lc.user_id = u.id
-WHERE u.household_id = $1
+WHERE u.household_id = ?1
   AND u.deleted_at IS NULL
 ORDER BY u.created_at ASC, u.id
 `
@@ -246,8 +246,8 @@ type ListHouseholdRosterRow struct {
 	Dormant     bool           `json:"dormant"`
 }
 
-// Settings → Members table (#847): every live member of the household with the
-// one derived fact the table needs, `dormant` — no google_sub AND no
+// Settings -> Members table (#847): every live member of the household with the
+// one derived fact the table needs, `dormant` - no google_sub AND no
 // local_credentials row, the same test as ListDormantMembersByHousehold
 // (INV-AUTH-15). Soft-deleted users are skipped. Oldest member first so the
 // founder leads the table.
@@ -285,9 +285,9 @@ func (q *Queries) ListHouseholdRoster(ctx context.Context, householdID uuid.UUID
 const listUsersByHousehold = `-- name: ListUsersByHousehold :many
 SELECT id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 FROM users
-WHERE household_id = $1
+WHERE household_id = ?1
   AND deleted_at IS NULL
-ORDER BY lower(display_name) COLLATE "C", id
+ORDER BY display_name COLLATE NOCASE, id
 `
 
 func (q *Queries) ListUsersByHousehold(ctx context.Context, householdID uuid.UUID) ([]User, error) {
@@ -331,9 +331,9 @@ func (q *Queries) ListUsersByHousehold(ctx context.Context, householdID uuid.UUI
 
 const setUserPicture = `-- name: SetUserPicture :one
 UPDATE users
-SET picture_url = $2,
-    updated_at  = $3
-WHERE id = $1 AND deleted_at IS NULL
+SET picture_url = ?2,
+    updated_at  = ?3
+WHERE id = ?1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
@@ -373,10 +373,10 @@ func (q *Queries) SetUserPicture(ctx context.Context, arg SetUserPictureParams) 
 
 const updateUserLocale = `-- name: UpdateUserLocale :one
 UPDATE users
-SET locale     = $2,
-    updated_by = $1,
-    updated_at = $3
-WHERE id = $1 AND deleted_at IS NULL
+SET locale     = ?2,
+    updated_by = ?1,
+    updated_at = ?3
+WHERE id = ?1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
@@ -414,10 +414,10 @@ func (q *Queries) UpdateUserLocale(ctx context.Context, arg UpdateUserLocalePara
 
 const updateUserNickname = `-- name: UpdateUserNickname :one
 UPDATE users
-SET nickname   = $2,
-    updated_by = $1,
-    updated_at = $3
-WHERE id = $1 AND deleted_at IS NULL
+SET nickname   = ?2,
+    updated_by = ?1,
+    updated_at = ?3
+WHERE id = ?1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 
@@ -454,10 +454,10 @@ func (q *Queries) UpdateUserNickname(ctx context.Context, arg UpdateUserNickname
 
 const updateUserTheme = `-- name: UpdateUserTheme :one
 UPDATE users
-SET theme      = $2,
-    updated_by = $1,
-    updated_at = $3
-WHERE id = $1 AND deleted_at IS NULL
+SET theme      = ?2,
+    updated_by = ?1,
+    updated_at = ?3
+WHERE id = ?1 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme
 `
 

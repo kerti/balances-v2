@@ -11,6 +11,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Gold is the aggregate returned by Get/Create — the core investment row
@@ -75,7 +76,7 @@ func (r *InvestmentRepo) CreateGold(ctx context.Context, p CreateGoldParams) (*G
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -103,7 +104,7 @@ func (r *InvestmentRepo) CreateGold(ctx context.Context, p CreateGoldParams) (*G
 	details, err := qtx.CreateGoldDetails(ctx, db.CreateGoldDetailsParams{
 		InvestmentID: inv.ID,
 		Form:         p.Form,
-		Purity:       p.Purity,
+		Purity:       scaled.N4(p.Purity),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create gold_details: %w", err)
@@ -221,7 +222,7 @@ func (r *InvestmentRepo) UpdateGold(ctx context.Context, id uuid.UUID, p UpdateG
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -253,7 +254,7 @@ func (r *InvestmentRepo) UpdateGold(ctx context.Context, id uuid.UUID, p UpdateG
 	details, err := qtx.UpdateGoldDetails(ctx, db.UpdateGoldDetailsParams{
 		InvestmentID: inv.ID,
 		Form:         p.Form,
-		Purity:       p.Purity,
+		Purity:       scaled.N4(p.Purity),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update gold_details: %w", err)

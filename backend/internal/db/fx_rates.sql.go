@@ -7,11 +7,10 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createFxRate = `-- name: CreateFxRate :one
@@ -19,24 +18,24 @@ const createFxRate = `-- name: CreateFxRate :one
 INSERT INTO fx_rates (
     id, household_id, year_month, currency, rate, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $6, $1, $2, $3, $4, $5, $5, $7, $7
+    ?6, ?1, ?2, ?3, ?4, ?5, ?5, ?7, ?7
 )
 RETURNING id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateFxRateParams struct {
-	HouseholdID uuid.UUID       `json:"household_id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Currency    string          `json:"currency"`
-	Rate        decimal.Decimal `json:"rate"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Currency    string         `json:"currency"`
+	Rate        scaled.Num8    `json:"rate"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // Manual monthly FX rates (ADR-0002). Household-scoped; `rate` is reporting-
 // currency units per 1 unit of `currency`. year_month + currency are the
-// identity (one rate per month per currency) — to change those, delete and
+// identity (one rate per month per currency) - to change those, delete and
 // recreate; UpdateFxRate edits only the rate.
 func (q *Queries) CreateFxRate(ctx context.Context, arg CreateFxRateParams) (FxRate, error) {
 	row := q.db.QueryRowContext(ctx, createFxRate,
@@ -67,7 +66,7 @@ func (q *Queries) CreateFxRate(ctx context.Context, arg CreateFxRateParams) (FxR
 const getFxRateByID = `-- name: GetFxRateByID :one
 SELECT id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 FROM fx_rates
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type GetFxRateByIDParams struct {
@@ -96,7 +95,7 @@ func (q *Queries) GetFxRateByID(ctx context.Context, arg GetFxRateByIDParams) (F
 const listFxRatesByHousehold = `-- name: ListFxRatesByHousehold :many
 SELECT id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 FROM fx_rates
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 ORDER BY year_month DESC, currency ASC
 `
 
@@ -135,24 +134,24 @@ func (q *Queries) ListFxRatesByHousehold(ctx context.Context, householdID uuid.U
 }
 
 const listUsedForeignCurrencies = `-- name: ListUsedForeignCurrencies :many
-SELECT currency::text AS currency FROM (
+SELECT currency FROM (
     SELECT s.currency FROM asset_snapshots s
         JOIN assets a ON a.id = s.asset_id
-        WHERE a.household_id = $1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
+        WHERE a.household_id = ?1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
     UNION
     SELECT s.currency FROM liability_snapshots s
         JOIN liabilities l ON l.id = s.liability_id
-        WHERE l.household_id = $1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
+        WHERE l.household_id = ?1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
     UNION
     SELECT s.currency FROM receivable_snapshots s
         JOIN receivables rc ON rc.id = s.receivable_id
-        WHERE rc.household_id = $1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
+        WHERE rc.household_id = ?1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
     UNION
     SELECT s.currency FROM investment_snapshots s
         JOIN investments i ON i.id = s.investment_id
-        WHERE i.household_id = $1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
+        WHERE i.household_id = ?1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
 ) used
-WHERE currency <> (SELECT h.reporting_currency FROM households h WHERE h.id = $1)
+WHERE currency <> (SELECT h.reporting_currency FROM households h WHERE h.id = ?1)
 ORDER BY currency
 `
 
@@ -187,9 +186,9 @@ func (q *Queries) ListUsedForeignCurrencies(ctx context.Context, householdID uui
 const restoreFxRate = `-- name: RestoreFxRate :execrows
 UPDATE fx_rates
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NOT NULL
 `
 
 type RestoreFxRateParams struct {
@@ -199,7 +198,7 @@ type RestoreFxRateParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// RestoreFxRate undoes a delete (ADR-0058 §2). A unique_violation on the live
+// RestoreFxRate undoes a delete (ADR-0058 section 2). A unique_violation on the live
 // (household, year_month, currency) index means the rate was re-entered meanwhile.
 func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreFxRate,
@@ -216,10 +215,10 @@ func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (i
 
 const softDeleteFxRate = `-- name: SoftDeleteFxRate :execrows
 UPDATE fx_rates
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type SoftDeleteFxRateParams struct {
@@ -244,19 +243,19 @@ func (q *Queries) SoftDeleteFxRate(ctx context.Context, arg SoftDeleteFxRatePara
 
 const updateFxRate = `-- name: UpdateFxRate :one
 UPDATE fx_rates
-SET rate       = $3,
-    updated_by = $4,
-    updated_at = $5
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET rate       = ?3,
+    updated_by = ?4,
+    updated_at = ?5
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateFxRateParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Rate        decimal.Decimal `json:"rate"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	Now         dbtime.Instant  `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Rate        scaled.Num8    `json:"rate"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateFxRate(ctx context.Context, arg UpdateFxRateParams) (FxRate, error) {

@@ -9,20 +9,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/kerti/balances-v2/backend/internal/assets"
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbconn"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
@@ -98,9 +96,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  migrate status     show migration status")
 	fmt.Fprintln(os.Stderr, "  migrate version    show current revision")
 	fmt.Fprintln(os.Stderr, "  reset-password <email>  mint a one-time set-password link for a local account")
-	fmt.Fprintln(os.Stderr, "  seed-e2e           reset the balances_e2e DB with Playwright fixtures")
+	fmt.Fprintln(os.Stderr, "  seed-e2e           reset the balances_e2e.db file with Playwright fixtures")
 	fmt.Fprintln(os.Stderr, "  session-token <email>  mint a session and print its bearer token (dev/curl only)")
-	fmt.Fprintln(os.Stderr, "  healthcheck        probe this host's /healthz on PORT; exit 0 only on 200 (the image's HEALTHCHECK)")
+	fmt.Fprintln(os.Stderr, "  healthcheck        probe this host's /healthz on BALANCES_PORT; exit 0 only on 200 (the image's HEALTHCHECK)")
 	fmt.Fprintln(os.Stderr, "  mock-oidc          run the E2E fake OIDC provider (ADR-0024)")
 }
 
@@ -115,19 +113,15 @@ func serveCmd() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	if err := applyMigrations(ctx, cfg.DatabaseURL); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-
-	pool, err := newPool(cfg)
+	pool, err := openDatabase(ctx, cfg.DatabasePath)
 	if err != nil {
-		return fmt.Errorf("connect db: %w", err)
+		return err
 	}
 	defer func() { _ = pool.Close() }()
 
-	queries := db.New(pool)
+	queries := dbtx.NewQueries(pool)
 
-	// EMAIL_ENABLED=false (ADR-0037, self-host) wires a no-op Mailer and skips
+	// BALANCES_EMAIL_ENABLED=false (ADR-0037, self-host) wires a no-op Mailer and skips
 	// SMTP construction entirely, so the app boots with no SMTP config set.
 	// Invitations fall back to the "copy invite link" UI affordance (the create
 	// endpoint still returns the AcceptURL); welcome/restore mails no-op cleanly.
@@ -145,11 +139,11 @@ func serveCmd() error {
 		}
 		mailer = smtpMailer
 	} else {
-		slog.Info("EMAIL_ENABLED=false: outbound email disabled; invitations rely on the copy-link fallback")
+		slog.Info("BALANCES_EMAIL_ENABLED=false: outbound email disabled; invitations rely on the copy-link fallback")
 		mailer = email.NewNoopMailer()
 	}
 
-	// Google config is only consulted when AUTH_GOOGLE_ENABLED is true; auth.New
+	// Google config is only consulted when BALANCES_AUTH_GOOGLE_ENABLED is true; auth.New
 	// constructs no OAuth client (and makes no OIDC discovery call) otherwise, so
 	// a local-only self-host needs no Google credentials (ADR-0039).
 	authCfg := auth.Config{
@@ -259,40 +253,38 @@ func serveCmd() error {
 // unbounded growth without adding meaningful DB load.
 const sessionHousekeepingInterval = 1 * time.Hour
 
-// newPool builds the serving handle: a database/sql pool over pgx's stdlib
-// driver (ADR-0018, ADR-0060 slice 4) with an explicit size ceiling and a
-// server-side statement timeout (#360). database/sql's own default has no
-// ceiling at all, which a managed Postgres provider's connection limit does
-// not forgive, and an unbounded query has nothing else stopping it from
-// holding a connection (and the request goroutine waiting on it) forever. Idle
-// and lifetime limits keep pgxpool's defaults (30 minutes and 1 hour), so a
-// connection the provider dropped is not reused.
-func newPool(cfg *config.Config) (*sql.DB, error) {
-	connCfg, err := pgx.ParseConfig(cfg.DatabaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse database url: %w", err)
+// openDatabase is the one way every command opens the file (ADR-0060 R4): the
+// directory must be writable, the pragmas ride in the DSN, there is one
+// connection, and every pending migration is applied before anything else
+// touches it (serve's auto-migrate; goose up is idempotent).
+func openDatabase(ctx context.Context, path string) (*sql.DB, error) {
+	if err := dbconn.CheckWritable(path); err != nil {
+		return nil, err
 	}
-	connCfg.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.DBStatementTimeout.Milliseconds(), 10)
-	pool := stdlib.OpenDB(*connCfg)
-	pool.SetMaxOpenConns(int(cfg.DBMaxConns))
-	pool.SetMaxIdleConns(int(cfg.DBMaxConns))
-	pool.SetConnMaxIdleTime(30 * time.Minute)
-	pool.SetConnMaxLifetime(time.Hour)
+	pool, err := dbconn.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrations.Up(ctx, pool); err != nil {
+		_ = pool.Close()
+		return nil, err
+	}
 	return pool, nil
 }
 
-func applyMigrations(ctx context.Context, dsn string) error {
-	dbConn, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return fmt.Errorf("open db: %w", err)
+// openExistingDatabase is for the maintenance commands (reset-password,
+// session-token): they act on a database that a server already created, so a
+// missing file is a wrong path, never a fresh install. It refuses instead of
+// creating and migrating an empty database beside the real one, and it never
+// migrates: a newer CLI binary must not move the schema under a running server.
+func openExistingDatabase(path string) (*sql.DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("no database at %s: check BALANCES_DATABASE_PATH", path)
+		}
+		return nil, fmt.Errorf("database at %s: %w", path, err)
 	}
-	defer func() { _ = dbConn.Close() }()
-
-	goose.SetBaseFS(migrations.FS)
-	if err := goose.SetDialect("postgres"); err != nil {
-		return fmt.Errorf("set dialect: %w", err)
-	}
-	return goose.UpContext(ctx, dbConn, ".")
+	return dbconn.Open(path)
 }
 
 func migrateCmd(args []string) error {
@@ -307,14 +299,17 @@ func migrateCmd(args []string) error {
 		args = []string{"status"}
 	}
 
-	dbConn, err := sql.Open("pgx", cfg.DatabaseURL)
+	if err := dbconn.CheckWritable(cfg.DatabasePath); err != nil {
+		return err
+	}
+	dbConn, err := dbconn.Open(cfg.DatabasePath)
 	if err != nil {
-		return fmt.Errorf("open db: %w", err)
+		return err
 	}
 	defer func() { _ = dbConn.Close() }()
 
 	goose.SetBaseFS(migrations.FS)
-	if err := goose.SetDialect("postgres"); err != nil {
+	if err := goose.SetDialect("sqlite3"); err != nil {
 		return fmt.Errorf("set dialect: %w", err)
 	}
 
@@ -327,10 +322,12 @@ func migrateCmd(args []string) error {
 	return goose.RunContext(context.Background(), cmd, dbConn, ".", rest...)
 }
 
-// e2eDatabaseName is the only database seed-e2e will touch. The seed
-// truncates every application table, so a guard against running it anywhere
-// else (notably the dev database) is load-bearing, not cosmetic. See ADR-0024.
-const e2eDatabaseName = "balances_e2e"
+// e2eDatabaseFile is the only database file seed-e2e will touch. The seed
+// empties every application table, so a guard against running it anywhere else
+// (notably the dev database) is load-bearing, not cosmetic. The guard is the
+// file's name: a path whose last element is anything else is refused. See
+// ADR-0024.
+const e2eDatabaseFile = "balances_e2e.db"
 
 // e2eSessionID is the fixed session cookie value Playwright injects via
 // context.addCookies({name:'session', value:e2eSessionID}). It is deterministic
@@ -359,7 +356,7 @@ const (
 	e2eAlicePictureURL = "http://localhost:16718/avatar.png"
 )
 
-// seedE2ECmd resets the dedicated balances_e2e database to a known fixture:
+// seedE2ECmd resets the dedicated balances_e2e.db file to a known fixture:
 // one household with two users (Alice + Bob) and an active session for Alice.
 // It bypasses Google OAuth entirely — the resulting session is a real session
 // row that SessionMiddleware will accept, so Playwright authenticates by
@@ -370,29 +367,25 @@ func seedE2ECmd() error {
 		return fmt.Errorf("config: %w", err)
 	}
 
+	if err := checkE2EPath(cfg.DatabasePath); err != nil {
+		return err
+	}
+
 	ctx := context.Background()
 
-	// Apply migrations first so an empty balances_e2e self-populates,
-	// mirroring serve's auto-migrate behaviour. goose up is idempotent.
-	if err := applyMigrations(ctx, cfg.DatabaseURL); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-
-	connCfg, err := pgx.ParseConfig(cfg.DatabaseURL)
+	// Migrating first lets an empty file self-populate, mirroring serve's
+	// auto-migrate behaviour.
+	pool, err := openDatabase(ctx, cfg.DatabasePath)
 	if err != nil {
-		return fmt.Errorf("parse database url: %w", err)
+		return err
 	}
-	if name := connCfg.Database; name != e2eDatabaseName {
-		return fmt.Errorf("refusing to seed: DATABASE_URL points at %q, expected %q", name, e2eDatabaseName)
-	}
-	pool := stdlib.OpenDB(*connCfg)
 	defer func() { _ = pool.Close() }()
 
 	if err := truncateAppTables(ctx, pool); err != nil {
 		return fmt.Errorf("truncate: %w", err)
 	}
 
-	q := db.New(pool)
+	q := dbtx.NewQueries(pool)
 	now := dbtx.Timestamp(time.Now())
 
 	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
@@ -468,20 +461,29 @@ func seedE2ECmd() error {
 	}
 
 	fmt.Fprintf(os.Stderr, "seeded %s: household=%s, users Alice (%s) + Bob + Carol (dormant), active session for Alice\n",
-		e2eDatabaseName, household.ID, alice.ID)
+		e2eDatabaseFile, household.ID, alice.ID)
 	// Sole stdout line, machine-readable for Playwright global-setup.
 	fmt.Printf("SESSION_ID=%s\n", e2eSessionID)
 	return nil
 }
 
-// truncateAppTables empties every public table except goose's bookkeeping,
-// resetting identity sequences. The table list comes from the catalog so new
-// migrations are covered automatically. Mirrors testutil.truncateAll, kept
-// separate because that helper is test-only (takes *testing.T).
+// checkE2EPath refuses any database path that is not the end-to-end file.
+func checkE2EPath(path string) error {
+	if base := filepath.Base(path); base != e2eDatabaseFile {
+		return fmt.Errorf("refusing to seed: BALANCES_DATABASE_PATH names %q, expected a file called %q", base, e2eDatabaseFile)
+	}
+	return nil
+}
+
+// truncateAppTables empties every application table except goose's bookkeeping.
+// The table list comes from sqlite_schema so new migrations are covered
+// automatically. Foreign keys are checked at COMMIT (defer_foreign_keys), because
+// the households<->users cycle has no delete order that satisfies it row by row;
+// once every table is empty the commit is clean.
 func truncateAppTables(ctx context.Context, pool *sql.DB) error {
 	rows, err := pool.QueryContext(ctx, `
-		SELECT tablename FROM pg_tables
-		WHERE schemaname = 'public' AND tablename <> 'goose_db_version'`)
+		SELECT name FROM sqlite_schema
+		WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name <> 'goose_db_version'`)
 	if err != nil {
 		return fmt.Errorf("list tables: %w", err)
 	}
@@ -492,21 +494,27 @@ func truncateAppTables(ctx context.Context, pool *sql.DB) error {
 			_ = rows.Close()
 			return fmt.Errorf("scan table name: %w", err)
 		}
-		tables = append(tables, `"`+name+`"`)
+		tables = append(tables, name)
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate tables: %w", err)
 	}
-	if len(tables) == 0 {
-		return nil
-	}
 
-	stmt := "TRUNCATE " + strings.Join(tables, ", ") + " RESTART IDENTITY CASCADE"
-	if _, err := pool.ExecContext(ctx, stmt); err != nil {
-		return fmt.Errorf("truncate: %w", err)
+	_, tx, err := dbtx.Begin(ctx, pool, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
 	}
-	return nil
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys = ON"); err != nil {
+		return fmt.Errorf("defer foreign keys: %w", err)
+	}
+	for _, name := range tables {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM "`+name+`"`); err != nil {
+			return fmt.Errorf("empty %s: %w", name, err)
+		}
+	}
+	return tx.Commit()
 }
 
 func newLogger(cfg *config.Config) *slog.Logger {

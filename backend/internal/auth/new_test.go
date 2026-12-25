@@ -53,7 +53,7 @@ func TestNew_RejectsNoProviderEnabled(t *testing.T) {
 }
 
 // TestNew_LocalOnlyMakesNoOIDCDiscoveryCall is the local-only-no-OIDC invariant
-// (INV-AUTH-16, ADR-0039): a self-host with AUTH_LOCAL_ENABLED and Google off
+// (INV-AUTH-16, ADR-0039): a self-host with BALANCES_AUTH_LOCAL_ENABLED and Google off
 // must construct no OAuth client and make no outbound OIDC discovery call. We
 // point the Google issuer at a counting test server and assert it is never hit
 // even though a (would-be valid) Google config is present.

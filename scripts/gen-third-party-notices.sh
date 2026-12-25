@@ -69,10 +69,20 @@ emit() {
 
   # CSV (module,url,license) for the license-type label; save tree for the
   # full text. Both walk the local module cache — no network once cached.
+  # EXTRA_LICENSED modules carry a license go-licenses cannot classify: its
+  # classifier fails the whole run on them ("cannot find a known open source
+  # license"), so they are ignored there and their LICENSE file is read from the
+  # module cache and added by hand, labelled with the license it is.
+  # modernc.org/mathutil (a modernc.org/sqlite dependency): BSD-3-Clause with the
+  # clause-3 names reworded, so the text does not match the stock one.
   ( cd "$ROOT/backend" && go run github.com/google/go-licenses@"$GO_LICENSES_VERSION" \
-      report ./cmd/balances --ignore "$SELF_MODULE" ) >"$tmp/go.csv" 2>/dev/null
+      report ./cmd/balances --ignore "$SELF_MODULE" --ignore modernc.org/mathutil ) >"$tmp/go.csv" 2>/dev/null
   ( cd "$ROOT/backend" && go run github.com/google/go-licenses@"$GO_LICENSES_VERSION" \
-      save ./cmd/balances --save_path="$tmp/golic" --ignore "$SELF_MODULE" --force ) 2>/dev/null
+      save ./cmd/balances --save_path="$tmp/golic" --ignore "$SELF_MODULE" --ignore modernc.org/mathutil --force ) 2>/dev/null
+  mathutil_dir="$(cd "$ROOT/backend" && go list -m -f '{{.Dir}}' modernc.org/mathutil)"
+  mkdir -p "$tmp/golic/modernc.org/mathutil"
+  cp "$mathutil_dir/LICENSE" "$tmp/golic/modernc.org/mathutil/LICENSE"
+  echo "modernc.org/mathutil,https://gitlab.com/cznic/mathutil/blob/$(basename "$mathutil_dir" | sed 's/.*@//')/LICENSE,BSD-3-Clause" >>"$tmp/go.csv"
 
   ( cd "$tmp/golic" && find . -type f | LC_ALL=C sort ) | while read -r rel; do
     rel="${rel#./}"

@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 // Drives the local email+password identity provider end-to-end (ADR-0039, #280):
 // register a founder through the onboarding gate, land in the authenticated app,
 // sign out, and sign back in with the same credentials. The e2e backend runs with
-// AUTH_LOCAL_ENABLED=true (Google also on — a both-providers deployment), so the
+// BALANCES_AUTH_LOCAL_ENABLED=true (Google also on — a both-providers deployment), so the
 // sign-in screen renders the local form beside the Google button.
 //
 // Start unauthenticated by overriding the project's injected storageState.

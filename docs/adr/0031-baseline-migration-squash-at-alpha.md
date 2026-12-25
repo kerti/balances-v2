@@ -81,3 +81,10 @@ bookkeeping on rollback.
   any live database, so goose sees no conflict.
 - `go run … serve` recompiles from source on restart, so a restarted dev server embeds the baseline
   and no-ops — there is no stale-binary collision window.
+
+## Amendment (2026-12-26): the `pg_dump` procedure is superseded (ADR-0060 R8, slice 6, #1076)
+
+The pre-1.0 squash that ADR-0060 R8 performs is a hand-written SQLite baseline, not a `pg_dump` of the
+migrated chain, and it is the move to SQLite itself (data crosses by Backup and Restore, not by marker
+collapse). The `pg_dump` procedure and the "collapse markers in place" step do not apply to it. The
+immutability rules of ADR-0033 stand for the SQLite baseline from `v0.11.0-alpha.1`.

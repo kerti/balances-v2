@@ -88,7 +88,7 @@ Prerequisites: Docker (OrbStack recommended on macOS), Go 1.27.4+, Node 26+ (`.n
 
 ```sh
 make setup                    # first clone only: git hooks + frontend deps + seed .env
-make up                       # starts Postgres + Mailpit (docker-compose.dev.yml)
+make up                       # starts Mailpit (docker-compose.dev.yml); the database is ./balances.db
 make backend-migrate-up       # applies pending migrations
 make backend-run              # API on :16711            (terminal 1)
 make frontend-dev             # http://localhost:16710  (terminal 2)

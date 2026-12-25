@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // The Write-Off section is the PDF's answer to "our net worth moved and nothing
@@ -21,7 +22,7 @@ func TestBuildWriteOffs(t *testing.T) {
 	})
 
 	t.Run("zero with no constituents collapses", func(t *testing.T) {
-		row := &db.MonthlyReport{WriteOffs: decp("0"), WriteOffPositions: []byte(`[]`)}
+		row := &db.MonthlyReport{WriteOffs: scaled.N4Ptr(decp("0")), WriteOffPositions: []byte(`[]`)}
 		if got := buildWriteOffs(row); got != nil {
 			t.Errorf("got %+v, want nil — an empty section is noise on a normal month", got)
 		}
@@ -29,7 +30,7 @@ func TestBuildWriteOffs(t *testing.T) {
 
 	t.Run("nets to zero but still itemises, largest movement first", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			WriteOffs: decp("0"),
+			WriteOffs: scaled.N4Ptr(decp("0")),
 			WriteOffPositions: []byte(`[
 				{"position_id":"11111111-1111-1111-1111-111111111111","name":"Old bike","group":"asset","subtype":"vehicle","amount":"-50"},
 				{"position_id":"22222222-2222-2222-2222-222222222222","name":"Family loan","group":"liability","subtype":"personal","amount":"200"},

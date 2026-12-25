@@ -17,14 +17,14 @@ const findAssetImportMatches = `-- name: FindAssetImportMatches :many
 SELECT a.id, a.display_name, a.status, a.subtype, a.created_at
 FROM assets a
 LEFT JOIN bank_account_details b ON b.asset_id = a.id
-WHERE a.household_id = $1
-  AND a.subtype = $2::text
+WHERE a.household_id = ?1
+  AND a.subtype = ?2
   AND a.deleted_at IS NULL
-  AND lower(btrim(a.display_name)) = lower(btrim($3::text))
+  AND lower(trim(a.display_name)) = lower(trim(?3))
   -- NULL for subtypes with no identifier; for a bank account the (possibly
   -- blank) number must equal the stored one.
-  AND ($4::text IS NULL
-       OR btrim(b.account_number) = btrim($4::text))
+  AND (CAST(?4 AS TEXT) IS NULL
+       OR trim(b.account_number) = trim(?4))
 ORDER BY a.created_at, a.id
 `
 
@@ -85,10 +85,10 @@ func (q *Queries) FindAssetImportMatches(ctx context.Context, arg FindAssetImpor
 const findInvestmentImportMatches = `-- name: FindInvestmentImportMatches :many
 SELECT id, display_name, status, subtype, created_at
 FROM investments
-WHERE household_id = $1
-  AND subtype = $2::text
+WHERE household_id = ?1
+  AND subtype = ?2
   AND deleted_at IS NULL
-  AND lower(btrim(display_name)) = lower(btrim($3::text))
+  AND lower(trim(display_name)) = lower(trim(?3))
 ORDER BY created_at, id
 `
 
@@ -138,10 +138,10 @@ func (q *Queries) FindInvestmentImportMatches(ctx context.Context, arg FindInves
 const findLiabilityImportMatches = `-- name: FindLiabilityImportMatches :many
 SELECT id, display_name, status, subtype, created_at
 FROM liabilities
-WHERE household_id = $1
-  AND subtype = $2::text
+WHERE household_id = ?1
+  AND subtype = ?2
   AND deleted_at IS NULL
-  AND lower(btrim(display_name)) = lower(btrim($3::text))
+  AND lower(trim(display_name)) = lower(trim(?3))
 ORDER BY created_at, id
 `
 
@@ -191,9 +191,9 @@ func (q *Queries) FindLiabilityImportMatches(ctx context.Context, arg FindLiabil
 const findReceivableImportMatches = `-- name: FindReceivableImportMatches :many
 SELECT id, display_name, status, created_at
 FROM receivables
-WHERE household_id = $1
+WHERE household_id = ?1
   AND deleted_at IS NULL
-  AND lower(btrim(display_name)) = lower(btrim($2::text))
+  AND lower(trim(display_name)) = lower(trim(?2))
 ORDER BY created_at, id
 `
 
