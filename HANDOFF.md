@@ -29,11 +29,11 @@ Read these first, in order:
 
 ## Where we are now
 
-**M1–M8 closed; M10 is the active milestone** (M9 skipped to realign milestone = minor), opened 2026-12-23. CI is green.
+**M1–M10 closed; M11 (SQLite, ADR-0060) is the active milestone** (M9 skipped to realign milestone = minor). CI is green.
 
-- **Latest release:** `v0.9.0` (closes M8), on `demo`. The next milestone's tags start at
-  `v0.10.0-alpha.1`.
-- **Unreleased on `main`:** `git log v0.9.0..main` — the merged PRs and their closed issues
+- **Latest release:** `v0.10.0` (closes M10), on `demo`. The next milestone's tags start at
+  `v0.11.0-alpha.1`.
+- **Unreleased on `main`:** `git log v0.10.0..main` — the merged PRs and their closed issues
   are the record. Highlights carry into the next tag's release notes, not into this file.
 - **Deployment shape:** single-origin. One Fly app, `balances-demo` (region `sin`), serves the SPA +
   `/api`; Neon Postgres, Resend mail, Google + optional local OAuth. Custom domain on Cloudflare
@@ -45,10 +45,9 @@ Per-milestone history — what each tag contained — is in the GitHub Releases,
 
 ## What's next
 
-**No named next slice.** The mobile line (epics #428/#503, ADR-0050/0051) closed at
-`v0.9.0-alpha.3`; the lifecycle/integrity line (#576, ADR-0052) and its sibling the Tracking Changes
-epic (#591, ADR-0053) shipped in `v0.9.0-alpha.4`. Ask the user for direction rather than picking the
-next item off the backlog — they pause between items to direct.
+**Next: the SQLite swap (M11, epic #1069, ADR-0060).** The Postgres groundwork (slices 0–5) shipped in
+`v0.10.0`; slices 6–10 (#1076–#1080) are the swap, its dev loop/CI, self-host, demo and cutover.
+Slices 6 and 7 ship as one PR. Ask the user before starting each.
 
 **Both demo UI/UX audits are built.** The 2026-11-04 audit (#779–#853) shipped through alpha.10; the
 2026-11-16 audit shipped in alpha.12 (through #994). Still open: #936 (one monthly check-in flow;
