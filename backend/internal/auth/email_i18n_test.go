@@ -6,9 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // covers: INV-NOTIFICATIONS-06
@@ -56,7 +55,7 @@ func TestInvitationEmail_LocalizedByInviterLocale(t *testing.T) {
 	household := db.Household{DisplayName: "Rumah Budi"}
 	invite := db.HouseholdInvitation{
 		InvitedEmail: "guest@example.com",
-		ExpiresAt:    pgtype.Timestamptz{Time: time.Now().Add(72 * time.Hour), Valid: true},
+		ExpiresAt:    dbtime.NewInstant(time.Now().Add(72 * time.Hour)),
 	}
 	err := h.h.sendInvitationEmail(context.Background(), inviter, household, invite,
 		"http://localhost:5173/accept?invite=tok")

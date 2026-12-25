@@ -211,7 +211,7 @@ queries and Go SQL contain no enums, sequences, triggers, functions, extensions,
   CTE-fed `INSERT ... SELECT` (9). Spellings that compile exist; slice 0 proves each against the
   matching tenancy suite before anything else is built on the claim.
 - **goose** stays ([ADR-0019](0019-goose-for-migrations-embedded-in-the-app-binary.md)), dialect `sqlite3`, same `balances migrate` surface. `pgx`,
-  `pgconn`, `pgxpool` and `testcontainers-go` leave `go.mod`. **82 Go files import pgx** (45 non-test
+  `pgconn`, `pgxpool`, `testcontainers-go` and `lib/pq` (slice 4's generated `pq.Array`, which `sqlc.slice` replaces) leave `go.mod`. **82 Go files import pgx** (45 non-test
   outside `internal/db`, 9 generated, 28 tests); the sweep is mechanical (slice 4): `pgxpool` (39
   files) and `pgx.Tx` to `*sql.DB`/`*sql.Tx`, `pgx.ErrNoRows` (107 non-test uses) to `sql.ErrNoRows`,
   `pgtype.Timestamptz` (59 model fields, 14 non-test files) to `Instant`.

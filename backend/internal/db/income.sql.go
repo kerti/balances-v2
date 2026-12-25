@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/shopspring/decimal"
 )
 
@@ -26,22 +26,22 @@ RETURNING id, household_id, date, amount, currency, category, description, owner
 `
 
 type CreateIncomeParams struct {
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Date            time.Time          `json:"date"`
-	Amount          decimal.Decimal    `json:"amount"`
-	Currency        string             `json:"currency"`
-	Category        string             `json:"category"`
-	Description     *string            `json:"description"`
-	OwnershipType   string             `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
-	Regularity      string             `json:"regularity"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
-	NewID           uuid.UUID          `json:"new_id"`
-	Now             pgtype.Timestamptz `json:"now"`
+	HouseholdID     uuid.UUID       `json:"household_id"`
+	Date            time.Time       `json:"date"`
+	Amount          decimal.Decimal `json:"amount"`
+	Currency        string          `json:"currency"`
+	Category        string          `json:"category"`
+	Description     *string         `json:"description"`
+	OwnershipType   string          `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID      `json:"sole_owner_user_id"`
+	Regularity      string          `json:"regularity"`
+	CreatedBy       *uuid.UUID      `json:"created_by"`
+	NewID           uuid.UUID       `json:"new_id"`
+	Now             dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) CreateIncome(ctx context.Context, arg CreateIncomeParams) (Income, error) {
-	row := q.db.QueryRow(ctx, createIncome,
+	row := q.db.QueryRowContext(ctx, createIncome,
 		arg.HouseholdID,
 		arg.Date,
 		arg.Amount,
@@ -88,7 +88,7 @@ type GetIncomeByIDParams struct {
 }
 
 func (q *Queries) GetIncomeByID(ctx context.Context, arg GetIncomeByIDParams) (Income, error) {
-	row := q.db.QueryRow(ctx, getIncomeByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getIncomeByID, arg.ID, arg.HouseholdID)
 	var i Income
 	err := row.Scan(
 		&i.ID,
@@ -119,7 +119,7 @@ ORDER BY date DESC, created_at DESC, id
 `
 
 func (q *Queries) ListIncomeByHousehold(ctx context.Context, householdID uuid.UUID) ([]Income, error) {
-	rows, err := q.db.Query(ctx, listIncomeByHousehold, householdID)
+	rows, err := q.db.QueryContext(ctx, listIncomeByHousehold, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -148,6 +148,9 @@ func (q *Queries) ListIncomeByHousehold(ctx context.Context, householdID uuid.UU
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -163,16 +166,16 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreIncomeParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreIncome undoes a single-row delete (ADR-0058 §2). `updated_at` moves so
 // the report watermark picks the restore up.
 func (q *Queries) RestoreIncome(ctx context.Context, arg RestoreIncomeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreIncome,
+	result, err := q.db.ExecContext(ctx, restoreIncome,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -181,7 +184,7 @@ func (q *Queries) RestoreIncome(ctx context.Context, arg RestoreIncomeParams) (i
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteIncome = `-- name: SoftDeleteIncome :execrows
@@ -193,14 +196,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteIncomeParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteIncome(ctx context.Context, arg SoftDeleteIncomeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteIncome,
+	result, err := q.db.ExecContext(ctx, softDeleteIncome,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -209,7 +212,7 @@ func (q *Queries) SoftDeleteIncome(ctx context.Context, arg SoftDeleteIncomePara
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateIncome = `-- name: UpdateIncome :one
@@ -229,22 +232,22 @@ RETURNING id, household_id, date, amount, currency, category, description, owner
 `
 
 type UpdateIncomeParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Date            time.Time          `json:"date"`
-	Amount          decimal.Decimal    `json:"amount"`
-	Currency        string             `json:"currency"`
-	Category        string             `json:"category"`
-	Description     *string            `json:"description"`
-	OwnershipType   string             `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
-	Regularity      string             `json:"regularity"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID       `json:"id"`
+	HouseholdID     uuid.UUID       `json:"household_id"`
+	Date            time.Time       `json:"date"`
+	Amount          decimal.Decimal `json:"amount"`
+	Currency        string          `json:"currency"`
+	Category        string          `json:"category"`
+	Description     *string         `json:"description"`
+	OwnershipType   string          `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID      `json:"sole_owner_user_id"`
+	Regularity      string          `json:"regularity"`
+	UpdatedBy       *uuid.UUID      `json:"updated_by"`
+	Now             dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Income, error) {
-	row := q.db.QueryRow(ctx, updateIncome,
+	row := q.db.QueryRowContext(ctx, updateIncome,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Date,

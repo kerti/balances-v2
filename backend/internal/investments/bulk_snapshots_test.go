@@ -20,7 +20,7 @@ import (
 func (h *handlerHarness) rawInvSnapshotCount(t *testing.T, investmentID uuid.UUID) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM investment_snapshots WHERE investment_id = $1 AND deleted_at IS NULL`,
 		investmentID).Scan(&n)
 	if err != nil {
@@ -33,7 +33,7 @@ func (h *handlerHarness) rawInvSnapshotCount(t *testing.T, investmentID uuid.UUI
 // accrued_interest) of the single live snapshot for an investment in a month.
 func (h *handlerHarness) rawInvSnapshotShape(t *testing.T, investmentID uuid.UUID, yearMonth string) (amount decimal.Decimal, qty, price, accrued *decimal.Decimal) {
 	t.Helper()
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount, quantity, price_per_unit, accrued_interest FROM investment_snapshots
 		 WHERE investment_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		investmentID, yearMonth+"-01").Scan(&amount, &qty, &price, &accrued)

@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const consumePasswordResetToken = `-- name: ConsumePasswordResetToken :one
@@ -22,16 +22,16 @@ RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
 
 type ConsumePasswordResetTokenParams struct {
-	TokenHash string             `json:"token_hash"`
-	Now       pgtype.Timestamptz `json:"now"`
+	TokenHash string         `json:"token_hash"`
+	Now       dbtime.Instant `json:"now"`
 }
 
 // Single-use atomic consume for the emailed reset (#282): marks the token used
 // iff it is still unused AND unexpired, returning the row. A consumed / expired
-// token matches zero rows (pgx.ErrNoRows), so a reset link works exactly once —
+// token matches zero rows (sql.ErrNoRows), so a reset link works exactly once —
 // the guard is the WHERE, not a prior read. Mirrors ConsumeInvitationByTokenHash.
 func (q *Queries) ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error) {
-	row := q.db.QueryRow(ctx, consumePasswordResetToken, arg.TokenHash, arg.Now)
+	row := q.db.QueryRowContext(ctx, consumePasswordResetToken, arg.TokenHash, arg.Now)
 	var i PasswordResetToken
 	err := row.Scan(
 		&i.TokenHash,
@@ -53,16 +53,16 @@ RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
 
 type CreatePasswordResetTokenParams struct {
-	TokenHash string             `json:"token_hash"`
-	UserID    uuid.UUID          `json:"user_id"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-	Now       pgtype.Timestamptz `json:"now"`
+	TokenHash string         `json:"token_hash"`
+	UserID    uuid.UUID      `json:"user_id"`
+	ExpiresAt dbtime.Instant `json:"expires_at"`
+	Now       dbtime.Instant `json:"now"`
 }
 
 // token_hash is the SHA-256 of a ≥256-bit random token (#281/#282, ADR-0039);
 // the plaintext lives only in the emailed link, never at rest.
 func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error) {
-	row := q.db.QueryRow(ctx, createPasswordResetToken,
+	row := q.db.QueryRowContext(ctx, createPasswordResetToken,
 		arg.TokenHash,
 		arg.UserID,
 		arg.ExpiresAt,
@@ -85,8 +85,8 @@ DELETE FROM password_reset_tokens WHERE expires_at <= $1
 
 // Housekeeping sweep of spent windows, mirroring DeleteExpiredSessions /
 // DeleteExpiredOnboardingHandshakes.
-func (q *Queries) DeleteExpiredPasswordResetTokens(ctx context.Context, now pgtype.Timestamptz) error {
-	_, err := q.db.Exec(ctx, deleteExpiredPasswordResetTokens, now)
+func (q *Queries) DeleteExpiredPasswordResetTokens(ctx context.Context, now dbtime.Instant) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredPasswordResetTokens, now)
 	return err
 }
 
@@ -98,7 +98,7 @@ DELETE FROM password_reset_tokens WHERE user_id = $1
 // so a second still-valid link (e.g. a double request) can't be replayed once
 // one has set the password.
 func (q *Queries) DeletePasswordResetTokensForUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePasswordResetTokensForUser, userID)
+	_, err := q.db.ExecContext(ctx, deletePasswordResetTokensForUser, userID)
 	return err
 }
 
@@ -112,7 +112,7 @@ WHERE token_hash = $1
 // validates the link without consuming it (so a reload doesn't burn the
 // single-use token). The atomic consume is ConsumePasswordResetToken.
 func (q *Queries) GetPasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error) {
-	row := q.db.QueryRow(ctx, getPasswordResetToken, tokenHash)
+	row := q.db.QueryRowContext(ctx, getPasswordResetToken, tokenHash)
 	var i PasswordResetToken
 	err := row.Scan(
 		&i.TokenHash,

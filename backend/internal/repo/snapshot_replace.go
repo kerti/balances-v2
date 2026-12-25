@@ -2,12 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -149,14 +149,12 @@ func investmentSnapshotUnchanged(cur db.InvestmentSnapshot, p db.CreateInvestmen
 		sameOptDate(cur.AsOfDate, p.AsOfDate) && sameOptString(cur.Description, p.Description)
 }
 
+// mapSnapshotWriteErr folds a Snapshot insert's error into the repo's
+// vocabulary. A constraint violation is not mapped: the as-of and one-per-month
+// rules are checked before the write (snapshot_check.go), so one that still
+// fires is a bug or a race and stays a wrapped, unclassified 500 (ADR-0060 R5).
 func mapSnapshotWriteErr(op string, err error) error {
-	if asOfMonthViolation(err) {
-		return ErrSnapshotDateOutsideMonth
-	}
-	if snapshotMonthViolation(err) {
-		return ErrSnapshotMonthExists
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	return fmt.Errorf("%s: %w", op, err)
@@ -191,6 +189,9 @@ func replaceAssetSnapshot(ctx context.Context, qtx *db.Queries, user uuid.UUID, 
 		if assetSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.AssetSnapshot{}, nil, 0, err
+		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
@@ -203,8 +204,11 @@ func replaceAssetSnapshot(ctx context.Context, qtx *db.Queries, user uuid.UUID, 
 		}
 		id := cur.ID
 		replacedID = &id
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		// No live row: a plain insert.
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.AssetSnapshot{}, nil, 0, err
+		}
 	default:
 		return db.AssetSnapshot{}, nil, 0, fmt.Errorf("get asset snapshot at month: %w", err)
 	}
@@ -228,6 +232,9 @@ func replaceLiabilitySnapshot(ctx context.Context, qtx *db.Queries, user uuid.UU
 		if liabilitySnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.LiabilitySnapshot{}, nil, 0, err
+		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
@@ -240,7 +247,10 @@ func replaceLiabilitySnapshot(ctx context.Context, qtx *db.Queries, user uuid.UU
 		}
 		id := cur.ID
 		replacedID = &id
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.LiabilitySnapshot{}, nil, 0, err
+		}
 	default:
 		return db.LiabilitySnapshot{}, nil, 0, fmt.Errorf("get liability snapshot at month: %w", err)
 	}
@@ -264,6 +274,9 @@ func replaceReceivableSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		if receivableSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.ReceivableSnapshot{}, nil, 0, err
+		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
@@ -276,7 +289,10 @@ func replaceReceivableSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		}
 		id := cur.ID
 		replacedID = &id
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.ReceivableSnapshot{}, nil, 0, err
+		}
 	default:
 		return db.ReceivableSnapshot{}, nil, 0, fmt.Errorf("get receivable snapshot at month: %w", err)
 	}
@@ -300,6 +316,9 @@ func replaceInvestmentSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		if investmentSnapshotUnchanged(cur, p) {
 			return cur, nil, replaceUnchanged, nil
 		}
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.InvestmentSnapshot{}, nil, 0, err
+		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{
 			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
@@ -312,7 +331,10 @@ func replaceInvestmentSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		}
 		id := cur.ID
 		replacedID = &id
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
+		if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+			return db.InvestmentSnapshot{}, nil, 0, err
+		}
 	default:
 		return db.InvestmentSnapshot{}, nil, 0, fmt.Errorf("get investment snapshot at month: %w", err)
 	}

@@ -11,10 +11,10 @@ package dbtx
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // Clock is the application's clock. A nil Clock is the wall clock; tests
@@ -30,34 +30,34 @@ func (c Clock) Time() time.Time {
 }
 
 // Now is Time as a query parameter.
-func (c Clock) Now() pgtype.Timestamptz {
+func (c Clock) Now() dbtime.Instant {
 	return Timestamp(c.Time())
 }
 
 // Timestamp wraps an instant for a query parameter.
-func Timestamp(t time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: t, Valid: true}
+func Timestamp(t time.Time) dbtime.Instant {
+	return dbtime.NewInstant(t)
 }
 
-// Beginner is what Begin needs of a pool.
+// Beginner is what Begin needs of a handle: a *sql.DB.
 type Beginner interface {
-	Begin(ctx context.Context) (pgx.Tx, error)
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
 }
 
 // Tx is a transaction that carries the unit of work's single clock reading.
 type Tx struct {
-	pgx.Tx
+	*sql.Tx
 	// Now is the instant every statement in this transaction is given.
-	Now pgtype.Timestamptz
+	Now dbtime.Instant
 }
 
 // Begin opens the transaction and only then reads the clock. The order is the
 // point: once the write lock is held no other writer can commit between the
 // reading and this transaction's first statement, so instant order agrees with
 // commit order (ADR-0060 R2). On Postgres the "lock" is simply the transaction
-// begin; SQLite's BEGIN IMMEDIATE takes its place in the swap.
+// begin; SQLite's BEGIN IMMEDIATE (the DSN's _txlock) takes its place in the swap.
 func Begin(ctx context.Context, pool Beginner, clock Clock) (*Tx, error) {
-	tx, err := pool.Begin(ctx)
+	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

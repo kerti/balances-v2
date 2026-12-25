@@ -2,13 +2,12 @@ package httpserver_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
@@ -98,11 +97,11 @@ func TestServer_Healthz_DeployEnvFromRuntime(t *testing.T) {
 func TestServer_Healthz_DBError(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
 
-	deadPool, err := pgxpool.New(context.Background(), tdb.Pool.Config().ConnString())
+	deadPool, err := sql.Open("pgx", tdb.DSN)
 	if err != nil {
 		t.Fatalf("build private pool: %v", err)
 	}
-	deadPool.Close()
+	_ = deadPool.Close()
 
 	s := httpserver.New(deadPool, &config.Config{}, httpserver.Handlers{Auth: localOnlyAuth(t, tdb.Pool)})
 
@@ -113,7 +112,7 @@ func TestServer_Healthz_DBError(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusServiceUnavailable, rec.Body.String())
 	}
-	if body := rec.Body.String(); strings.Contains(body, "pgx") || strings.Contains(body, "closed pool") {
+	if body := rec.Body.String(); strings.Contains(body, "pgx") || strings.Contains(body, "database is closed") {
 		t.Errorf("body leaks raw driver error: %q", body)
 	}
 }
@@ -121,7 +120,7 @@ func TestServer_Healthz_DBError(t *testing.T) {
 // localOnlyAuth builds a real but offline auth handler for router-wiring tests:
 // local-only (Google off) means auth.New constructs no OAuth client and makes no
 // OIDC discovery call, so the router mounts intact without touching the network.
-func localOnlyAuth(t *testing.T, pool *pgxpool.Pool) *auth.Handlers {
+func localOnlyAuth(t *testing.T, pool *sql.DB) *auth.Handlers {
 	t.Helper()
 	authH, err := auth.New(context.Background(), db.New(pool), auth.Config{
 		LocalEnabled: true,

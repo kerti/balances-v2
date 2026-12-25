@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -33,7 +34,7 @@ type CreatePropertyDetailsParams struct {
 }
 
 func (q *Queries) CreatePropertyDetails(ctx context.Context, arg CreatePropertyDetailsParams) (PropertyDetail, error) {
-	row := q.db.QueryRow(ctx, createPropertyDetails,
+	row := q.db.QueryRowContext(ctx, createPropertyDetails,
 		arg.AssetID,
 		arg.PropertyType,
 		arg.Address,
@@ -60,7 +61,7 @@ WHERE asset_id = $1
 `
 
 func (q *Queries) GetPropertyDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (PropertyDetail, error) {
-	row := q.db.QueryRow(ctx, getPropertyDetailsByAssetID, assetID)
+	row := q.db.QueryRowContext(ctx, getPropertyDetailsByAssetID, assetID)
 	var i PropertyDetail
 	err := row.Scan(
 		&i.AssetID,
@@ -89,7 +90,7 @@ type ListPropertyDetailsByAssetIDsParams struct {
 // Batch fetch — used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing properties for a household).
 func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, arg ListPropertyDetailsByAssetIDsParams) ([]PropertyDetail, error) {
-	rows, err := q.db.Query(ctx, listPropertyDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listPropertyDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +109,9 @@ func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, arg ListPro
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -136,7 +140,7 @@ type UpdatePropertyDetailsParams struct {
 }
 
 func (q *Queries) UpdatePropertyDetails(ctx context.Context, arg UpdatePropertyDetailsParams) (PropertyDetail, error) {
-	row := q.db.QueryRow(ctx, updatePropertyDetails,
+	row := q.db.QueryRowContext(ctx, updatePropertyDetails,
 		arg.AssetID,
 		arg.PropertyType,
 		arg.Address,

@@ -2,12 +2,12 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -25,7 +25,7 @@ import (
 type undoPair struct {
 	alice, bob context.Context
 	aliceUser  db.User
-	pool       *pgxpool.Pool
+	pool       *sql.DB
 }
 
 func newUndoPair(t *testing.T) undoPair {
@@ -211,7 +211,7 @@ func TestUndoDeleteFxRate(t *testing.T) {
 	fr := repo.NewFxRateRepo(p.pool)
 	ar := repo.NewAssetRepo(p.pool)
 
-	if _, err := p.pool.Exec(context.Background(), "UPDATE households SET multi_currency_enabled = true WHERE id = $1", p.aliceUser.HouseholdID); err != nil {
+	if _, err := p.pool.ExecContext(context.Background(), "UPDATE households SET multi_currency_enabled = true WHERE id = $1", p.aliceUser.HouseholdID); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
 	acct, err := ar.CreateBankAccount(p.alice, repo.CreateBankAccountParams{

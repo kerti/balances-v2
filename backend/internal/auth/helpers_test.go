@@ -10,6 +10,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,8 +24,6 @@ import (
 	"github.com/go-playground/validator/v10"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/email"
@@ -56,7 +55,7 @@ func (m *stubMailer) sent() []email.Message {
 }
 
 type authHarness struct {
-	pool   *pgxpool.Pool
+	pool   *sql.DB
 	q      *db.Queries
 	h      *Handlers
 	user   db.User

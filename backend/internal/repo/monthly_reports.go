@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,12 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
@@ -58,12 +57,12 @@ var ErrReportFigureOverflow = errors.New("repo: a monthly report figure overflow
 // The compute itself lives in the pure engine (monthly_reports_engine.go); this
 // type only fetches inputs, decides staleness, and upserts.
 type MonthlyReportRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewMonthlyReportRepo(pool *pgxpool.Pool, opts ...Option) *MonthlyReportRepo {
+func NewMonthlyReportRepo(pool *sql.DB, opts ...Option) *MonthlyReportRepo {
 	return &MonthlyReportRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -116,7 +115,7 @@ func (r *MonthlyReportRepo) GetReport(ctx context.Context, yearMonth time.Time) 
 		YearMonth:   monthFromIndex(monthIndex(yearMonth)),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get monthly report: %w", err)
@@ -171,7 +170,7 @@ func (r *MonthlyReportRepo) GetPositionDetail(ctx context.Context, yearMonth tim
 	}
 	target := monthFromIndex(monthIndex(yearMonth))
 	if _, err := r.q.GetMonthlyReport(ctx, db.GetMonthlyReportParams{HouseholdID: hid, YearMonth: target}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get monthly report for position detail: %w", err)
@@ -233,9 +232,9 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 // turn the whole answer NULL, which is why the maximum is taken here, ADR-0060
 // R5). A household with no inputs at all reads as the epoch, so no stored
 // report is stale on that account.
-func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) pgtype.Timestamptz {
-	newest := pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true}
-	for _, at := range []pgtype.Timestamptz{
+func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) dbtime.Instant {
+	newest := dbtime.Instant{Time: time.Unix(0, 0).UTC(), Valid: true}
+	for _, at := range []dbtime.Instant{
 		in.AssetSnapshotsAt, in.LiabilitySnapshotsAt, in.ReceivableSnapshotsAt, in.InvestmentSnapshotsAt,
 		in.IncomeAt, in.InvestmentTransactionsAt, in.FxRatesAt,
 		in.AssetsAt, in.LiabilitiesAt, in.ReceivablesAt, in.InvestmentsAt, in.HouseholdsAt,
@@ -255,11 +254,11 @@ func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) pgtype.Timestamptz {
 // counts as stale: instants are coarse (ADR-0060 R3) and a regeneration and an
 // input write in the same instant must not read as fresh, at worst one extra
 // regeneration.
-func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, watermark pgtype.Timestamptz) bool {
+func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, watermark dbtime.Instant) bool {
 	if len(existing) != len(reports) {
 		return true
 	}
-	have := make(map[int]pgtype.Timestamptz, len(existing))
+	have := make(map[int]dbtime.Instant, len(existing))
 	for _, e := range existing {
 		if e.EngineVersion == nil || *e.EngineVersion != reportEngineVersion {
 			return true
@@ -285,8 +284,8 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 	if err != nil {
 		return fmt.Errorf("begin report write: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if err := qtx.DeleteMonthlyReportsOutsideRange(ctx, db.DeleteMonthlyReportsOutsideRangeParams{
 		HouseholdID: hid,
@@ -304,7 +303,7 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 			return fmt.Errorf("upsert monthly report: %w", err)
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit report write: %w", err)
 	}
 	return nil
@@ -327,7 +326,7 @@ func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep 
 // income-statement columns are always-computed except on the first-month
 // baseline, where investment_return/asset_value_change/living_expenses stay nil
 // (ADR-0006).
-func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now pgtype.Timestamptz) (db.UpsertMonthlyReportParams, error) {
+func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now dbtime.Instant) (db.UpsertMonthlyReportParams, error) {
 	ub, err := json.Marshal(rep.userBreakdowns)
 	if err != nil {
 		return db.UpsertMonthlyReportParams{}, fmt.Errorf("marshal user breakdowns: %w", err)

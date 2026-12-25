@@ -2,12 +2,12 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -23,11 +23,11 @@ import (
 // children would merely be *hidden*, which is the exact confusion #575 exists
 // to end. Only a query with no parent join can tell "tombstoned" from
 // "invisible".
-func countLiveChildren(t *testing.T, pool *pgxpool.Pool, table, fkCol string, parentID uuid.UUID) int {
+func countLiveChildren(t *testing.T, pool *sql.DB, table, fkCol string, parentID uuid.UUID) int {
 	t.Helper()
 	var n int
-	sql := "SELECT count(*) FROM " + table + " WHERE " + fkCol + " = $1 AND deleted_at IS NULL"
-	if err := pool.QueryRow(context.Background(), sql, parentID).Scan(&n); err != nil {
+	stmt := "SELECT count(*) FROM " + table + " WHERE " + fkCol + " = $1 AND deleted_at IS NULL"
+	if err := pool.QueryRowContext(context.Background(), stmt, parentID).Scan(&n); err != nil {
 		t.Fatalf("count live %s: %v", table, err)
 	}
 	return n
@@ -36,11 +36,11 @@ func countLiveChildren(t *testing.T, pool *pgxpool.Pool, table, fkCol string, pa
 // deletedAtOf returns one row's deleted_at by raw SQL — used both to assert an
 // already-tombstoned child was not re-stamped, and to assert a parent was not
 // tombstoned by a delete that failed partway.
-func deletedAtOf(t *testing.T, pool *pgxpool.Pool, table string, id uuid.UUID) *time.Time {
+func deletedAtOf(t *testing.T, pool *sql.DB, table string, id uuid.UUID) *time.Time {
 	t.Helper()
 	var ts *time.Time
-	sql := "SELECT deleted_at FROM " + table + " WHERE id = $1"
-	if err := pool.QueryRow(context.Background(), sql, id).Scan(&ts); err != nil {
+	stmt := "SELECT deleted_at FROM " + table + " WHERE id = $1"
+	if err := pool.QueryRowContext(context.Background(), stmt, id).Scan(&ts); err != nil {
 		t.Fatalf("read deleted_at from %s: %v", table, err)
 	}
 	return ts
@@ -48,11 +48,11 @@ func deletedAtOf(t *testing.T, pool *pgxpool.Pool, table string, id uuid.UUID) *
 
 // anyRowID returns some row id from a child table for one parent, so a test can
 // lock it and make the cascade that touches it block.
-func anyRowID(t *testing.T, pool *pgxpool.Pool, table, fkCol string, parentID uuid.UUID) uuid.UUID {
+func anyRowID(t *testing.T, pool *sql.DB, table, fkCol string, parentID uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	sql := "SELECT id FROM " + table + " WHERE " + fkCol + " = $1 LIMIT 1"
-	if err := pool.QueryRow(context.Background(), sql, parentID).Scan(&id); err != nil {
+	stmt := "SELECT id FROM " + table + " WHERE " + fkCol + " = $1 LIMIT 1"
+	if err := pool.QueryRowContext(context.Background(), stmt, parentID).Scan(&id); err != nil {
 		t.Fatalf("pick a row from %s: %v", table, err)
 	}
 	return id
@@ -64,20 +64,20 @@ func anyRowID(t *testing.T, pool *pgxpool.Pool, table, fkCol string, parentID uu
 // is how both failure-injection tests below reach an error branch that is
 // otherwise unreachable from outside the package: nothing about a well-formed
 // delete can be made to fail on demand, but anything can be made to *wait*.
-func lockRow(t *testing.T, pool *pgxpool.Pool, table string, id uuid.UUID) (release func()) {
+func lockRow(t *testing.T, pool *sql.DB, table string, id uuid.UUID) (release func()) {
 	t.Helper()
-	tx, err := pool.Begin(context.Background())
+	tx, err := pool.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin blocker tx: %v", err)
 	}
 	var locked uuid.UUID
-	sql := "SELECT id FROM " + table + " WHERE id = $1 FOR UPDATE"
-	if err := tx.QueryRow(context.Background(), sql, id).Scan(&locked); err != nil {
-		_ = tx.Rollback(context.Background())
+	stmt := "SELECT id FROM " + table + " WHERE id = $1 FOR UPDATE"
+	if err := tx.QueryRowContext(context.Background(), stmt, id).Scan(&locked); err != nil {
+		_ = tx.Rollback()
 		t.Fatalf("lock %s row: %v", table, err)
 	}
 	return func() {
-		if err := tx.Rollback(context.Background()); err != nil {
+		if err := tx.Rollback(); err != nil {
 			t.Errorf("rollback blocker tx: %v", err)
 		}
 	}
@@ -95,7 +95,7 @@ type cascadeGroup struct {
 	children []childRef
 	// build creates a position carrying one row in each of its child tables and
 	// returns its id plus the delete call under test.
-	build func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error)
+	build func(ctx context.Context, t *testing.T, pool *sql.DB, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error)
 }
 
 func cascadeGroups() []cascadeGroup {
@@ -104,7 +104,7 @@ func cascadeGroups() []cascadeGroup {
 			name:     "asset",
 			parent:   "assets",
 			children: []childRef{{"asset_snapshots", "asset_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+			build: func(ctx context.Context, t *testing.T, pool *sql.DB, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
 				r := repo.NewAssetRepo(pool, opts...)
 				acct := newBankAccount(ctx, t, r, name)
 				if _, err := r.CreateAssetSnapshot(ctx, repo.CreateAssetSnapshotParams{
@@ -122,7 +122,7 @@ func cascadeGroups() []cascadeGroup {
 			name:     "liability",
 			parent:   "liabilities",
 			children: []childRef{{"liability_snapshots", "liability_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+			build: func(ctx context.Context, t *testing.T, pool *sql.DB, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
 				r := repo.NewLiabilityRepo(pool, opts...)
 				liab, err := r.CreateLiability(ctx, repo.CreateLiabilityParams{
 					DisplayName:      name,
@@ -149,7 +149,7 @@ func cascadeGroups() []cascadeGroup {
 			name:     "receivable",
 			parent:   "receivables",
 			children: []childRef{{"receivable_snapshots", "receivable_id"}},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+			build: func(ctx context.Context, t *testing.T, pool *sql.DB, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
 				r := repo.NewReceivableRepo(pool, opts...)
 				recv, err := r.CreateReceivable(ctx, repo.CreateReceivableParams{
 					DisplayName:      name,
@@ -181,7 +181,7 @@ func cascadeGroups() []cascadeGroup {
 				{"investment_snapshots", "investment_id"},
 				{"investment_transactions", "investment_id"},
 			},
-			build: func(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
+			build: func(ctx context.Context, t *testing.T, pool *sql.DB, name string, opts ...repo.Option) (uuid.UUID, func(context.Context) error) {
 				r := repo.NewInvestmentRepo(pool, opts...)
 				stock := newCascadeStock(ctx, t, r, name)
 				return stock.Investment.ID, func(c context.Context) error { return r.DeleteStock(c, stock.Investment.ID) }
@@ -194,7 +194,7 @@ func cascadeGroups() []cascadeGroup {
 // tests: an aborted delete leaves the position exactly as it was — parent live,
 // every child live. A half-applied delete is the failure mode, in either
 // direction (children tombstoned under a live parent, or the reverse).
-func assertNothingDeleted(t *testing.T, pool *pgxpool.Pool, g cascadeGroup, parentID uuid.UUID) {
+func assertNothingDeleted(t *testing.T, pool *sql.DB, g cascadeGroup, parentID uuid.UUID) {
 	t.Helper()
 	if ts := deletedAtOf(t, pool, g.parent, parentID); ts != nil {
 		t.Errorf("%s: parent tombstoned despite the aborted delete: %v", g.name, ts)

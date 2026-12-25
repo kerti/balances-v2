@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,10 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
@@ -53,7 +53,7 @@ func (h *Handlers) beginOnboarding(ctx context.Context, w http.ResponseWriter, c
 		PictureUrl:       nullableString(c.Picture),
 		SeedLocale:       seedLocale,
 		HintInvitationID: hintInvitationID,
-		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt:        dbtime.NewInstant(expiresAt),
 		Now:              dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return err
@@ -92,7 +92,7 @@ func (h *Handlers) onboardingHandshake(w http.ResponseWriter, r *http.Request) (
 	}
 	hs, err := h.q.GetOnboardingHandshake(r.Context(), db.GetOnboardingHandshakeParams{ID: cookie.Value, Now: dbtx.Timestamp(h.now())})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			h.clearOnboardingCookie(w)
 		} else {
 			slog.Error("get onboarding handshake", "err", err)
@@ -326,7 +326,7 @@ func (h *Handlers) commitJoin(w http.ResponseWriter, r *http.Request, hs db.Onbo
 		Now:          dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			// Stale/used/expired or wrong email — bounce to a refreshed gate.
 			httperr.Write(w, http.StatusConflict, httperr.CodeInvitationNoLongerValid, nil)
 			return

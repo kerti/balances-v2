@@ -5,9 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -21,7 +20,7 @@ func countRows(t *testing.T, h *authHarness, table, whereCol string, whereVal an
 	t.Helper()
 	var count int
 	query := "SELECT count(*) FROM " + table + " WHERE " + whereCol + " = $1"
-	if err := h.pool.QueryRow(context.Background(), query, whereVal).Scan(&count); err != nil {
+	if err := h.pool.QueryRowContext(context.Background(), query, whereVal).Scan(&count); err != nil {
 		t.Fatalf("count %s: %v", table, err)
 	}
 	return count
@@ -43,7 +42,7 @@ func TestSweep_DeletesExpiredRowsAndEvictsLimiter(t *testing.T) {
 	if _, err := h.q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        HashToken(sessionID),
 		UserID:    h.user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: past, Valid: true},
+		ExpiresAt: dbtime.NewInstant(past),
 		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired session: %v", err)
@@ -55,7 +54,7 @@ func TestSweep_DeletesExpiredRowsAndEvictsLimiter(t *testing.T) {
 	if _, err := h.q.CreatePasswordResetToken(ctx, db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    h.user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: past, Valid: true},
+		ExpiresAt: dbtime.NewInstant(past),
 		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired password reset token: %v", err)
@@ -133,7 +132,7 @@ func TestStartHousekeeping_SweepsOnTick(t *testing.T) {
 	if _, err := h.q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        HashToken(sessionID),
 		UserID:    h.user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true},
+		ExpiresAt: dbtime.NewInstant(time.Now().Add(-time.Hour)),
 		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired session: %v", err)

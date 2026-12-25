@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -130,7 +130,7 @@ func writeSettlement(
 	p LifecycleParams,
 	s InvestmentSettlement,
 	user, hid uuid.UUID,
-	now pgtype.Timestamptz,
+	now dbtime.Instant,
 ) error {
 	if inv.Status != StatusActive || p.Status == StatusActive || p.TerminatedAt == nil {
 		return fmt.Errorf("%w: only an active position can be settled on termination", ErrPositionNotActive)

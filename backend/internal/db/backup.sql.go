@@ -34,7 +34,7 @@ SELECT id, display_name, reporting_currency, created_by, created_at, updated_by,
 // compacted backup never carries orphaned history of a deleted position.
 // Deterministic ORDER BY keeps exports stable (round-trip + test friendliness).
 func (q *Queries) GetHouseholdForExport(ctx context.Context, householdID uuid.UUID) (Household, error) {
-	row := q.db.QueryRow(ctx, getHouseholdForExport, householdID)
+	row := q.db.QueryRowContext(ctx, getHouseholdForExport, householdID)
 	var i Household
 	err := row.Scan(
 		&i.ID,
@@ -76,7 +76,7 @@ type ListAssetSnapshotsForExportParams struct {
 // exception. This also keeps the file's foreign keys closed: every carried close
 // row's `supersedes` target is carried with it.
 func (q *Queries) ListAssetSnapshotsForExport(ctx context.Context, arg ListAssetSnapshotsForExportParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listAssetSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listAssetSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +103,9 @@ func (q *Queries) ListAssetSnapshotsForExport(ctx context.Context, arg ListAsset
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -122,7 +125,7 @@ type ListAssetsForExportParams struct {
 }
 
 func (q *Queries) ListAssetsForExport(ctx context.Context, arg ListAssetsForExportParams) ([]Asset, error) {
-	rows, err := q.db.Query(ctx, listAssetsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listAssetsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +157,9 @@ func (q *Queries) ListAssetsForExport(ctx context.Context, arg ListAssetsForExpo
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -176,7 +182,7 @@ type ListBankAccountsForExportParams struct {
 
 // ----- Asset detail tables (scoped via assets) ----------------------------
 func (q *Queries) ListBankAccountsForExport(ctx context.Context, arg ListBankAccountsForExportParams) ([]BankAccountDetail, error) {
-	rows, err := q.db.Query(ctx, listBankAccountsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listBankAccountsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +199,9 @@ func (q *Queries) ListBankAccountsForExport(ctx context.Context, arg ListBankAcc
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -214,7 +223,7 @@ type ListBondsForExportParams struct {
 }
 
 func (q *Queries) ListBondsForExport(ctx context.Context, arg ListBondsForExportParams) ([]BondDetail, error) {
-	rows, err := q.db.Query(ctx, listBondsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listBondsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +245,9 @@ func (q *Queries) ListBondsForExport(ctx context.Context, arg ListBondsForExport
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -255,7 +267,7 @@ type ListFxRatesForExportParams struct {
 }
 
 func (q *Queries) ListFxRatesForExport(ctx context.Context, arg ListFxRatesForExportParams) ([]FxRate, error) {
-	rows, err := q.db.Query(ctx, listFxRatesForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listFxRatesForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +291,9 @@ func (q *Queries) ListFxRatesForExport(ctx context.Context, arg ListFxRatesForEx
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -299,7 +314,7 @@ type ListGoldsForExportParams struct {
 }
 
 func (q *Queries) ListGoldsForExport(ctx context.Context, arg ListGoldsForExportParams) ([]GoldDetail, error) {
-	rows, err := q.db.Query(ctx, listGoldsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listGoldsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +326,9 @@ func (q *Queries) ListGoldsForExport(ctx context.Context, arg ListGoldsForExport
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -331,7 +349,7 @@ type ListIncomeForExportParams struct {
 }
 
 func (q *Queries) ListIncomeForExport(ctx context.Context, arg ListIncomeForExportParams) ([]Income, error) {
-	rows, err := q.db.Query(ctx, listIncomeForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listIncomeForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +378,9 @@ func (q *Queries) ListIncomeForExport(ctx context.Context, arg ListIncomeForExpo
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -383,7 +404,7 @@ type ListInvestmentSnapshotsForExportParams struct {
 }
 
 func (q *Queries) ListInvestmentSnapshotsForExport(ctx context.Context, arg ListInvestmentSnapshotsForExportParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listInvestmentSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listInvestmentSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -413,6 +434,9 @@ func (q *Queries) ListInvestmentSnapshotsForExport(ctx context.Context, arg List
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -433,7 +457,7 @@ type ListInvestmentTransactionsForExportParams struct {
 }
 
 func (q *Queries) ListInvestmentTransactionsForExport(ctx context.Context, arg ListInvestmentTransactionsForExportParams) ([]InvestmentTransaction, error) {
-	rows, err := q.db.Query(ctx, listInvestmentTransactionsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -465,6 +489,9 @@ func (q *Queries) ListInvestmentTransactionsForExport(ctx context.Context, arg L
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -484,7 +511,7 @@ type ListInvestmentsForExportParams struct {
 }
 
 func (q *Queries) ListInvestmentsForExport(ctx context.Context, arg ListInvestmentsForExportParams) ([]Investment, error) {
-	rows, err := q.db.Query(ctx, listInvestmentsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listInvestmentsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -518,6 +545,9 @@ func (q *Queries) ListInvestmentsForExport(ctx context.Context, arg ListInvestme
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -537,7 +567,7 @@ type ListLiabilitiesForExportParams struct {
 }
 
 func (q *Queries) ListLiabilitiesForExport(ctx context.Context, arg ListLiabilitiesForExportParams) ([]Liability, error) {
-	rows, err := q.db.Query(ctx, listLiabilitiesForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listLiabilitiesForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -575,6 +605,9 @@ func (q *Queries) ListLiabilitiesForExport(ctx context.Context, arg ListLiabilit
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -598,7 +631,7 @@ type ListLiabilitySnapshotsForExportParams struct {
 }
 
 func (q *Queries) ListLiabilitySnapshotsForExport(ctx context.Context, arg ListLiabilitySnapshotsForExportParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLiabilitySnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listLiabilitySnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -625,6 +658,9 @@ func (q *Queries) ListLiabilitySnapshotsForExport(ctx context.Context, arg ListL
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -645,7 +681,7 @@ type ListMutualFundsForExportParams struct {
 }
 
 func (q *Queries) ListMutualFundsForExport(ctx context.Context, arg ListMutualFundsForExportParams) ([]MutualFundDetail, error) {
-	rows, err := q.db.Query(ctx, listMutualFundsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listMutualFundsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -662,6 +698,9 @@ func (q *Queries) ListMutualFundsForExport(ctx context.Context, arg ListMutualFu
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -683,7 +722,7 @@ type ListPropertiesForExportParams struct {
 }
 
 func (q *Queries) ListPropertiesForExport(ctx context.Context, arg ListPropertiesForExportParams) ([]PropertyDetail, error) {
-	rows, err := q.db.Query(ctx, listPropertiesForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listPropertiesForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -702,6 +741,9 @@ func (q *Queries) ListPropertiesForExport(ctx context.Context, arg ListPropertie
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -726,7 +768,7 @@ type ListReceivableSnapshotsForExportParams struct {
 }
 
 func (q *Queries) ListReceivableSnapshotsForExport(ctx context.Context, arg ListReceivableSnapshotsForExportParams) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listReceivableSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listReceivableSnapshotsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -753,6 +795,9 @@ func (q *Queries) ListReceivableSnapshotsForExport(ctx context.Context, arg List
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -772,7 +817,7 @@ type ListReceivablesForExportParams struct {
 }
 
 func (q *Queries) ListReceivablesForExport(ctx context.Context, arg ListReceivablesForExportParams) ([]Receivable, error) {
-	rows, err := q.db.Query(ctx, listReceivablesForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listReceivablesForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -805,6 +850,9 @@ func (q *Queries) ListReceivablesForExport(ctx context.Context, arg ListReceivab
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -827,7 +875,7 @@ type ListStocksForExportParams struct {
 
 // ----- Investment detail tables (scoped via investments) ------------------
 func (q *Queries) ListStocksForExport(ctx context.Context, arg ListStocksForExportParams) ([]StockDetail, error) {
-	rows, err := q.db.Query(ctx, listStocksForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listStocksForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -839,6 +887,9 @@ func (q *Queries) ListStocksForExport(ctx context.Context, arg ListStocksForExpo
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -859,7 +910,7 @@ type ListTagsForExportParams struct {
 }
 
 func (q *Queries) ListTagsForExport(ctx context.Context, arg ListTagsForExportParams) ([]Tag, error) {
-	rows, err := q.db.Query(ctx, listTagsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listTagsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -882,6 +933,9 @@ func (q *Queries) ListTagsForExport(ctx context.Context, arg ListTagsForExportPa
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -902,7 +956,7 @@ type ListTimeDepositsForExportParams struct {
 }
 
 func (q *Queries) ListTimeDepositsForExport(ctx context.Context, arg ListTimeDepositsForExportParams) ([]TimeDepositDetail, error) {
-	rows, err := q.db.Query(ctx, listTimeDepositsForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listTimeDepositsForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -924,6 +978,9 @@ func (q *Queries) ListTimeDepositsForExport(ctx context.Context, arg ListTimeDep
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -943,7 +1000,7 @@ type ListUsersForExportParams struct {
 }
 
 func (q *Queries) ListUsersForExport(ctx context.Context, arg ListUsersForExportParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listUsersForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -972,6 +1029,9 @@ func (q *Queries) ListUsersForExport(ctx context.Context, arg ListUsersForExport
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -992,7 +1052,7 @@ type ListVehiclesForExportParams struct {
 }
 
 func (q *Queries) ListVehiclesForExport(ctx context.Context, arg ListVehiclesForExportParams) ([]VehicleDetail, error) {
-	rows, err := q.db.Query(ctx, listVehiclesForExport, arg.HouseholdID, arg.IncludeDeleted)
+	rows, err := q.db.QueryContext(ctx, listVehiclesForExport, arg.HouseholdID, arg.IncludeDeleted)
 	if err != nil {
 		return nil, err
 	}
@@ -1012,6 +1072,9 @@ func (q *Queries) ListVehiclesForExport(ctx context.Context, arg ListVehiclesFor
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

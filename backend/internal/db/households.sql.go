@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/shopspring/decimal"
 )
 
@@ -30,7 +30,7 @@ type CountForeignCurrencyPositionsParams struct {
 // Count of positions denominated in a currency other than $2 across the four
 // groups — guards turning multi-currency off while foreign positions exist.
 func (q *Queries) CountForeignCurrencyPositions(ctx context.Context, arg CountForeignCurrencyPositionsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countForeignCurrencyPositions, arg.HouseholdID, arg.NativeCurrency)
+	row := q.db.QueryRowContext(ctx, countForeignCurrencyPositions, arg.HouseholdID, arg.NativeCurrency)
 	var foreign_count int32
 	err := row.Scan(&foreign_count)
 	return foreign_count, err
@@ -46,14 +46,14 @@ RETURNING id, display_name, reporting_currency, created_by, created_at, updated_
 `
 
 type CreateHouseholdParams struct {
-	DisplayName       string             `json:"display_name"`
-	ReportingCurrency string             `json:"reporting_currency"`
-	NewID             uuid.UUID          `json:"new_id"`
-	Now               pgtype.Timestamptz `json:"now"`
+	DisplayName       string         `json:"display_name"`
+	ReportingCurrency string         `json:"reporting_currency"`
+	NewID             uuid.UUID      `json:"new_id"`
+	Now               dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams) (Household, error) {
-	row := q.db.QueryRow(ctx, createHousehold,
+	row := q.db.QueryRowContext(ctx, createHousehold,
 		arg.DisplayName,
 		arg.ReportingCurrency,
 		arg.NewID,
@@ -82,7 +82,7 @@ WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetHouseholdByID(ctx context.Context, id uuid.UUID) (Household, error) {
-	row := q.db.QueryRow(ctx, getHouseholdByID, id)
+	row := q.db.QueryRowContext(ctx, getHouseholdByID, id)
 	var i Household
 	err := row.Scan(
 		&i.ID,
@@ -112,17 +112,17 @@ RETURNING id, display_name, reporting_currency, created_by, created_at, updated_
 `
 
 type UpdateHouseholdSettingsParams struct {
-	ID                     uuid.UUID          `json:"id"`
-	DisplayName            string             `json:"display_name"`
-	ReportingCurrency      string             `json:"reporting_currency"`
-	MultiCurrencyEnabled   bool               `json:"multi_currency_enabled"`
-	AssumedAnnualInflation decimal.Decimal    `json:"assumed_annual_inflation"`
-	UpdatedBy              *uuid.UUID         `json:"updated_by"`
-	Now                    pgtype.Timestamptz `json:"now"`
+	ID                     uuid.UUID       `json:"id"`
+	DisplayName            string          `json:"display_name"`
+	ReportingCurrency      string          `json:"reporting_currency"`
+	MultiCurrencyEnabled   bool            `json:"multi_currency_enabled"`
+	AssumedAnnualInflation decimal.Decimal `json:"assumed_annual_inflation"`
+	UpdatedBy              *uuid.UUID      `json:"updated_by"`
+	Now                    dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateHouseholdSettings(ctx context.Context, arg UpdateHouseholdSettingsParams) (Household, error) {
-	row := q.db.QueryRow(ctx, updateHouseholdSettings,
+	row := q.db.QueryRowContext(ctx, updateHouseholdSettings,
 		arg.ID,
 		arg.DisplayName,
 		arg.ReportingCurrency,

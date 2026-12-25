@@ -2,18 +2,17 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dberr"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -23,12 +22,12 @@ import (
 // through the position's own create/update (tag_id, same transaction; issue
 // #839) or in bulk from the Tags page (AssignTagBatch).
 type TagRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewTagRepo(pool *pgxpool.Pool, opts ...Option) *TagRepo {
+func NewTagRepo(pool *sql.DB, opts ...Option) *TagRepo {
 	return &TagRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -65,7 +64,7 @@ func (r *TagRepo) CreateTag(ctx context.Context, name, color string) (*db.Tag, e
 		Now:         r.clock.Now(),
 	})
 	if err != nil {
-		if isUniqueViolation(err) {
+		if dberr.IsUnique(err) {
 			return nil, ErrTagNameExists
 		}
 		return nil, fmt.Errorf("create tag: %w", err)
@@ -80,7 +79,7 @@ func (r *TagRepo) GetTag(ctx context.Context, id uuid.UUID) (*db.Tag, error) {
 	}
 	row, err := r.q.GetTagByID(ctx, db.GetTagByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -117,10 +116,10 @@ func (r *TagRepo) UpdateTag(ctx context.Context, id uuid.UUID, name, color strin
 		Now:         r.clock.Now(),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
-		if isUniqueViolation(err) {
+		if dberr.IsUnique(err) {
 			return nil, ErrTagNameExists
 		}
 		return nil, fmt.Errorf("update tag: %w", err)
@@ -141,8 +140,8 @@ func (r *TagRepo) DeleteTag(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	rows, err := qtx.SoftDeleteTag(ctx, db.SoftDeleteTagParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err != nil {
@@ -165,7 +164,7 @@ func (r *TagRepo) DeleteTag(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("clear investment tag: %w", err)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
@@ -205,13 +204,13 @@ func (t *TagChange) UnmarshalJSON(b []byte) error {
 // never a silent cross-tenant link and never an existence leak. The per-group
 // UPDATE filters the Position by household_id too (belt + suspenders); zero rows
 // affected means the Position isn't in this household -> ErrNotFound.
-func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, tagID *uuid.UUID, now pgtype.Timestamptz) error {
+func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, tagID *uuid.UUID, now dbtime.Instant) error {
 	if !group.valid() {
 		return ErrNotFound
 	}
 	if tagID != nil {
 		if _, err := q.GetTagByID(ctx, db.GetTagByIDParams{ID: *tagID, HouseholdID: hid}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return fmt.Errorf("get tag: %w", err)
@@ -244,7 +243,7 @@ func assignTag(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group Ta
 // applyTagChange runs an update's TagChange inside its transaction: unset does
 // nothing, otherwise it assigns or clears. It returns the tag_id the row now
 // carries so the caller can reflect it in the aggregate it returns.
-func applyTagChange(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, c TagChange, current *uuid.UUID, now pgtype.Timestamptz) (*uuid.UUID, error) {
+func applyTagChange(ctx context.Context, q *db.Queries, hid, user uuid.UUID, group TagGroup, positionID uuid.UUID, c TagChange, current *uuid.UUID, now dbtime.Instant) (*uuid.UUID, error) {
 	if !c.Set {
 		return current, nil
 	}
@@ -306,8 +305,8 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	for group, ids := range byGroup {
 		var rows int64
@@ -329,7 +328,7 @@ func (r *TagRepo) AssignTagBatch(ctx context.Context, tagID *uuid.UUID, items []
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
@@ -381,9 +380,4 @@ func (r *TagRepo) ListTaggableItems(ctx context.Context) ([]TaggableItem, error)
 		out[i] = it
 	}
 	return out, nil
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

@@ -87,3 +87,31 @@ method takes `household_id` from the request context). Handlers call repositorie
   generated query). Generated code itself is tenancy-agnostic.
 - The query layer has no runtime SQL parsing — queries are validated at codegen time, executed as
   prepared statements at runtime.
+
+## Amendment (2026-12-25): `database/sql` replaces pgx's native API (ADR-0060 R4, slice 4, #1074)
+
+[ADR-0060](0060-sqlite-replaces-postgres.md) moves the data layer to `database/sql` so the swap to
+SQLite changes a driver and a schema rather than every file. This amends the "Why pgx" section's
+"we'll use the native API"; the engine and the type mapping below are untouched until slice 6.
+
+- **The handle is `*sql.DB` and `*sql.Tx`** (was `pgxpool.Pool` and `pgx.Tx`), reached through pgx's
+  stdlib driver (`github.com/jackc/pgx/v5/stdlib`), so Postgres is still the engine and pgx is still in
+  `go.mod`. sqlc's `sql_package` is `database/sql`; `internal/db` is regenerated. `pgx.ErrNoRows` is
+  `sql.ErrNoRows` everywhere.
+- **Two repo-owned column types**, `Instant` and `Date` (`internal/dbtime`), replace
+  `pgtype.Timestamptz` and carry the ADR-0060 R3 forms. `database/sql` cannot scan text into
+  `time.Time`, and SQLite's `STRICT` tables forbid the declared types that make a driver do it. On
+  Postgres `Instant` normalises to UTC and keeps full precision; the millisecond truncation starts
+  with the swap.
+- **Database errors are read in one place**, `internal/dberr`, as four kinds (unique, primary key,
+  check, foreign key). No caller matches a SQLSTATE, a constraint's name or a message; the two
+  constraint-name helpers are gone (the as-of-in-month rule and the one-Snapshot-per-month rule are
+  checked in Go, and the constraints stay as the backstop).
+- **A transitional dependency:** sqlc's `database/sql` output wraps an array parameter in
+  `lib/pq`'s `pq.Array`, so `github.com/lib/pq` joins `go.mod` for the 27 `= ANY(...)` queries. It leaves
+  with them: slice 6 turns those into `sqlc.slice`.
+- **Unchanged:** the SQL-first approach, sqlc's role, the repository layer and its tenancy rules, the
+  generated code being committed. The "Generated code is plain pgx" line is now "plain `database/sql`".
+
+The engine and mapping parts of this ADR (Postgres, `DECIMAL`, `JSONB`) are superseded by ADR-0060 at the
+swap (slice 6).

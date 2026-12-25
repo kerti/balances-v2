@@ -21,7 +21,7 @@ func TestFxRatesHandlers_ValueOutOfRange(t *testing.T) {
 	count := func(t *testing.T) int {
 		t.Helper()
 		var n int
-		if err := h.pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM fx_rates`).Scan(&n); err != nil {
+		if err := h.pool.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM fx_rates`).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n

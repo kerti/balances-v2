@@ -172,7 +172,7 @@ func TestRestoreEndpoints_refusesAnOutOfRangeDecimalBeforeAnyWipe(t *testing.T) 
 	count := func(query string) int {
 		t.Helper()
 		var n int
-		if err := tdb.Pool.QueryRow(context.Background(), query).Scan(&n); err != nil {
+		if err := tdb.Pool.QueryRowContext(context.Background(), query).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n

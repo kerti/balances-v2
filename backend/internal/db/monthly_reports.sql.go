@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/shopspring/decimal"
 )
 
@@ -29,7 +29,7 @@ type DeleteMonthlyReportsOutsideRangeParams struct {
 // were deleted, shrinking the report window). Keeps the materialized set in
 // sync with the engine's month range on regeneration.
 func (q *Queries) DeleteMonthlyReportsOutsideRange(ctx context.Context, arg DeleteMonthlyReportsOutsideRangeParams) error {
-	_, err := q.db.Exec(ctx, deleteMonthlyReportsOutsideRange, arg.HouseholdID, arg.YearMonth, arg.YearMonth_2)
+	_, err := q.db.ExecContext(ctx, deleteMonthlyReportsOutsideRange, arg.HouseholdID, arg.YearMonth, arg.YearMonth_2)
 	return err
 }
 
@@ -45,7 +45,7 @@ type GetMonthlyReportParams struct {
 }
 
 func (q *Queries) GetMonthlyReport(ctx context.Context, arg GetMonthlyReportParams) (MonthlyReport, error) {
-	row := q.db.QueryRow(ctx, getMonthlyReport, arg.HouseholdID, arg.YearMonth)
+	row := q.db.QueryRowContext(ctx, getMonthlyReport, arg.HouseholdID, arg.YearMonth)
 	var i MonthlyReport
 	err := row.Scan(
 		&i.ID,
@@ -126,7 +126,7 @@ type ListAssetSnapshotsForReportRow struct {
 // All non-deleted snapshots for the household, ordered for the engine's
 // per-position carry-forward scan.
 func (q *Queries) ListAssetSnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListAssetSnapshotsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listAssetSnapshotsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listAssetSnapshotsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +143,9 @@ func (q *Queries) ListAssetSnapshotsForReport(ctx context.Context, householdID u
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -182,7 +185,7 @@ type ListAssetsForReportRow struct {
 // render a label and deep-link to the position's detail page. tag_id feeds the
 // Tags report's converted breakdown (#937), cut in the same net-worth pass.
 func (q *Queries) ListAssetsForReport(ctx context.Context, householdID uuid.UUID) ([]ListAssetsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listAssetsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listAssetsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +207,9 @@ func (q *Queries) ListAssetsForReport(ctx context.Context, householdID uuid.UUID
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -227,7 +233,7 @@ type ListFxRatesForReportRow struct {
 // All non-deleted FX rates for the household; the engine indexes them by
 // currency and applies the latest with year_month <= M (carry-forward).
 func (q *Queries) ListFxRatesForReport(ctx context.Context, householdID uuid.UUID) ([]ListFxRatesForReportRow, error) {
-	rows, err := q.db.Query(ctx, listFxRatesForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listFxRatesForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +245,9 @@ func (q *Queries) ListFxRatesForReport(ctx context.Context, householdID uuid.UUI
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -265,7 +274,7 @@ type ListIncomeForReportRow struct {
 
 // ----- engine inputs: income + investment transactions (slice 2) ----------
 func (q *Queries) ListIncomeForReport(ctx context.Context, householdID uuid.UUID) ([]ListIncomeForReportRow, error) {
-	rows, err := q.db.Query(ctx, listIncomeForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listIncomeForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +294,9 @@ func (q *Queries) ListIncomeForReport(ctx context.Context, householdID uuid.UUID
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -308,7 +320,7 @@ type ListInvestmentSnapshotsForReportRow struct {
 }
 
 func (q *Queries) ListInvestmentSnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentSnapshotsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listInvestmentSnapshotsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listInvestmentSnapshotsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +337,9 @@ func (q *Queries) ListInvestmentSnapshotsForReport(ctx context.Context, househol
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -359,7 +374,7 @@ type ListInvestmentTransactionsForReportRow struct {
 // Transaction cash-flow fields the engine maps to cash_in/cash_out (ADR-0008).
 // price_per_unit is omitted — it doesn't enter the return formula.
 func (q *Queries) ListInvestmentTransactionsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentTransactionsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listInvestmentTransactionsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -382,6 +397,9 @@ func (q *Queries) ListInvestmentTransactionsForReport(ctx context.Context, house
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -424,7 +442,7 @@ type ListInvestmentsForReportRow struct {
 // the placement-month snapshot 0→principal reads as pure return. td.principal /
 // td.placement_date are NULL for non-TD subtypes.
 func (q *Queries) ListInvestmentsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listInvestmentsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listInvestmentsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -453,6 +471,9 @@ func (q *Queries) ListInvestmentsForReport(ctx context.Context, householdID uuid
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -478,7 +499,7 @@ type ListLiabilitiesForReportRow struct {
 }
 
 func (q *Queries) ListLiabilitiesForReport(ctx context.Context, householdID uuid.UUID) ([]ListLiabilitiesForReportRow, error) {
-	rows, err := q.db.Query(ctx, listLiabilitiesForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listLiabilitiesForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -500,6 +521,9 @@ func (q *Queries) ListLiabilitiesForReport(ctx context.Context, householdID uuid
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -523,7 +547,7 @@ type ListLiabilitySnapshotsForReportRow struct {
 }
 
 func (q *Queries) ListLiabilitySnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListLiabilitySnapshotsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listLiabilitySnapshotsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listLiabilitySnapshotsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -540,6 +564,9 @@ func (q *Queries) ListLiabilitySnapshotsForReport(ctx context.Context, household
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -566,7 +593,7 @@ ORDER BY year_month
 // Slice-1 scope: only the net-worth columns + user_breakdowns + stale_positions
 // are written; the income-statement columns and fx JSON land in M5 slices 2-3.
 func (q *Queries) ListMonthlyReports(ctx context.Context, householdID uuid.UUID) ([]MonthlyReport, error) {
-	rows, err := q.db.Query(ctx, listMonthlyReports, householdID)
+	rows, err := q.db.QueryContext(ctx, listMonthlyReports, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -634,6 +661,9 @@ func (q *Queries) ListMonthlyReports(ctx context.Context, householdID uuid.UUID)
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -656,7 +686,7 @@ type ListReceivableSnapshotsForReportRow struct {
 }
 
 func (q *Queries) ListReceivableSnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListReceivableSnapshotsForReportRow, error) {
-	rows, err := q.db.Query(ctx, listReceivableSnapshotsForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listReceivableSnapshotsForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -673,6 +703,9 @@ func (q *Queries) ListReceivableSnapshotsForReport(ctx context.Context, househol
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -698,7 +731,7 @@ type ListReceivablesForReportRow struct {
 }
 
 func (q *Queries) ListReceivablesForReport(ctx context.Context, householdID uuid.UUID) ([]ListReceivablesForReportRow, error) {
-	rows, err := q.db.Query(ctx, listReceivablesForReport, householdID)
+	rows, err := q.db.QueryContext(ctx, listReceivablesForReport, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -719,6 +752,9 @@ func (q *Queries) ListReceivablesForReport(ctx context.Context, householdID uuid
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -760,18 +796,18 @@ type MaxReportInputUpdatedAtParams struct {
 }
 
 type MaxReportInputUpdatedAtRow struct {
-	AssetSnapshotsAt         pgtype.Timestamptz `json:"asset_snapshots_at"`
-	LiabilitySnapshotsAt     pgtype.Timestamptz `json:"liability_snapshots_at"`
-	ReceivableSnapshotsAt    pgtype.Timestamptz `json:"receivable_snapshots_at"`
-	InvestmentSnapshotsAt    pgtype.Timestamptz `json:"investment_snapshots_at"`
-	IncomeAt                 pgtype.Timestamptz `json:"income_at"`
-	InvestmentTransactionsAt pgtype.Timestamptz `json:"investment_transactions_at"`
-	FxRatesAt                pgtype.Timestamptz `json:"fx_rates_at"`
-	AssetsAt                 pgtype.Timestamptz `json:"assets_at"`
-	LiabilitiesAt            pgtype.Timestamptz `json:"liabilities_at"`
-	ReceivablesAt            pgtype.Timestamptz `json:"receivables_at"`
-	InvestmentsAt            pgtype.Timestamptz `json:"investments_at"`
-	HouseholdsAt             pgtype.Timestamptz `json:"households_at"`
+	AssetSnapshotsAt         dbtime.Instant `json:"asset_snapshots_at"`
+	LiabilitySnapshotsAt     dbtime.Instant `json:"liability_snapshots_at"`
+	ReceivableSnapshotsAt    dbtime.Instant `json:"receivable_snapshots_at"`
+	InvestmentSnapshotsAt    dbtime.Instant `json:"investment_snapshots_at"`
+	IncomeAt                 dbtime.Instant `json:"income_at"`
+	InvestmentTransactionsAt dbtime.Instant `json:"investment_transactions_at"`
+	FxRatesAt                dbtime.Instant `json:"fx_rates_at"`
+	AssetsAt                 dbtime.Instant `json:"assets_at"`
+	LiabilitiesAt            dbtime.Instant `json:"liabilities_at"`
+	ReceivablesAt            dbtime.Instant `json:"receivables_at"`
+	InvestmentsAt            dbtime.Instant `json:"investments_at"`
+	HouseholdsAt             dbtime.Instant `json:"households_at"`
 }
 
 // Staleness watermark inputs: the newest updated_at of each input that feeds
@@ -785,7 +821,7 @@ type MaxReportInputUpdatedAtRow struct {
 // (ADR-0006). Income + investment_transactions joined the set in slice 2;
 // fx_rates in slice 3.
 func (q *Queries) MaxReportInputUpdatedAt(ctx context.Context, arg MaxReportInputUpdatedAtParams) (MaxReportInputUpdatedAtRow, error) {
-	row := q.db.QueryRow(ctx, maxReportInputUpdatedAt, arg.HouseholdID, arg.YearMonth)
+	row := q.db.QueryRowContext(ctx, maxReportInputUpdatedAt, arg.HouseholdID, arg.YearMonth)
 	var i MaxReportInputUpdatedAtRow
 	err := row.Scan(
 		&i.AssetSnapshotsAt,
@@ -902,64 +938,64 @@ RETURNING id, household_id, year_month, generated_at, nw_total, nw_assets, nw_li
 `
 
 type UpsertMonthlyReportParams struct {
-	HouseholdID                 uuid.UUID          `json:"household_id"`
-	YearMonth                   time.Time          `json:"year_month"`
-	NwTotal                     decimal.Decimal    `json:"nw_total"`
-	NwAssets                    decimal.Decimal    `json:"nw_assets"`
-	NwLiabilities               decimal.Decimal    `json:"nw_liabilities"`
-	NwReceivables               decimal.Decimal    `json:"nw_receivables"`
-	NwInvestments               decimal.Decimal    `json:"nw_investments"`
-	EarnedIncomeTotal           *decimal.Decimal   `json:"earned_income_total"`
-	EarnedIncomeSalary          *decimal.Decimal   `json:"earned_income_salary"`
-	EarnedIncomeBusiness        *decimal.Decimal   `json:"earned_income_business"`
-	EarnedIncomeRental          *decimal.Decimal   `json:"earned_income_rental"`
-	EarnedIncomePension         *decimal.Decimal   `json:"earned_income_pension"`
-	EarnedIncomeGift            *decimal.Decimal   `json:"earned_income_gift"`
-	EarnedIncomeTaxRefund       *decimal.Decimal   `json:"earned_income_tax_refund"`
-	EarnedIncomeInsurance       *decimal.Decimal   `json:"earned_income_insurance"`
-	EarnedIncomeOther           *decimal.Decimal   `json:"earned_income_other"`
-	InvestmentReturnTotal       *decimal.Decimal   `json:"investment_return_total"`
-	InvestmentReturnStock       *decimal.Decimal   `json:"investment_return_stock"`
-	InvestmentReturnMutualFund  *decimal.Decimal   `json:"investment_return_mutual_fund"`
-	InvestmentReturnBond        *decimal.Decimal   `json:"investment_return_bond"`
-	InvestmentReturnGold        *decimal.Decimal   `json:"investment_return_gold"`
-	InvestmentReturnTimeDeposit *decimal.Decimal   `json:"investment_return_time_deposit"`
-	AssetValueChange            *decimal.Decimal   `json:"asset_value_change"`
-	DerivedLivingExpenses       *decimal.Decimal   `json:"derived_living_expenses"`
-	UserBreakdowns              []byte             `json:"user_breakdowns"`
-	StalePositions              []byte             `json:"stale_positions"`
-	FxRatesUsed                 []byte             `json:"fx_rates_used"`
-	MissingFx                   []byte             `json:"missing_fx"`
-	EarnedIncomeInterest        *decimal.Decimal   `json:"earned_income_interest"`
-	EarnedIncomeTotalRoutine    *decimal.Decimal   `json:"earned_income_total_routine"`
-	EarnedIncomeRentalRoutine   *decimal.Decimal   `json:"earned_income_rental_routine"`
-	EarnedIncomePensionRoutine  *decimal.Decimal   `json:"earned_income_pension_routine"`
-	EarnedIncomeInterestRoutine *decimal.Decimal   `json:"earned_income_interest_routine"`
-	PassiveCouponCash           *decimal.Decimal   `json:"passive_coupon_cash"`
-	EngineVersion               *int32             `json:"engine_version"`
-	InvestmentReturnLow         *decimal.Decimal   `json:"investment_return_low"`
-	InvestmentReturnMedium      *decimal.Decimal   `json:"investment_return_medium"`
-	InvestmentReturnHigh        *decimal.Decimal   `json:"investment_return_high"`
-	InvestmentValueStock        *decimal.Decimal   `json:"investment_value_stock"`
-	InvestmentValueMutualFund   *decimal.Decimal   `json:"investment_value_mutual_fund"`
-	InvestmentValueBond         *decimal.Decimal   `json:"investment_value_bond"`
-	InvestmentValueGold         *decimal.Decimal   `json:"investment_value_gold"`
-	InvestmentValueTimeDeposit  *decimal.Decimal   `json:"investment_value_time_deposit"`
-	InvestmentValueLow          *decimal.Decimal   `json:"investment_value_low"`
-	InvestmentValueMedium       *decimal.Decimal   `json:"investment_value_medium"`
-	InvestmentValueHigh         *decimal.Decimal   `json:"investment_value_high"`
-	InvestmentPlacement         *decimal.Decimal   `json:"investment_placement"`
-	WriteOffs                   *decimal.Decimal   `json:"write_offs"`
-	WriteOffPositions           []byte             `json:"write_off_positions"`
-	UnsettledTerminations       []byte             `json:"unsettled_terminations"`
-	TrackingChanges             *decimal.Decimal   `json:"tracking_changes"`
-	TrackingChangePositions     []byte             `json:"tracking_change_positions"`
-	NewID                       uuid.UUID          `json:"new_id"`
-	Now                         pgtype.Timestamptz `json:"now"`
+	HouseholdID                 uuid.UUID        `json:"household_id"`
+	YearMonth                   time.Time        `json:"year_month"`
+	NwTotal                     decimal.Decimal  `json:"nw_total"`
+	NwAssets                    decimal.Decimal  `json:"nw_assets"`
+	NwLiabilities               decimal.Decimal  `json:"nw_liabilities"`
+	NwReceivables               decimal.Decimal  `json:"nw_receivables"`
+	NwInvestments               decimal.Decimal  `json:"nw_investments"`
+	EarnedIncomeTotal           *decimal.Decimal `json:"earned_income_total"`
+	EarnedIncomeSalary          *decimal.Decimal `json:"earned_income_salary"`
+	EarnedIncomeBusiness        *decimal.Decimal `json:"earned_income_business"`
+	EarnedIncomeRental          *decimal.Decimal `json:"earned_income_rental"`
+	EarnedIncomePension         *decimal.Decimal `json:"earned_income_pension"`
+	EarnedIncomeGift            *decimal.Decimal `json:"earned_income_gift"`
+	EarnedIncomeTaxRefund       *decimal.Decimal `json:"earned_income_tax_refund"`
+	EarnedIncomeInsurance       *decimal.Decimal `json:"earned_income_insurance"`
+	EarnedIncomeOther           *decimal.Decimal `json:"earned_income_other"`
+	InvestmentReturnTotal       *decimal.Decimal `json:"investment_return_total"`
+	InvestmentReturnStock       *decimal.Decimal `json:"investment_return_stock"`
+	InvestmentReturnMutualFund  *decimal.Decimal `json:"investment_return_mutual_fund"`
+	InvestmentReturnBond        *decimal.Decimal `json:"investment_return_bond"`
+	InvestmentReturnGold        *decimal.Decimal `json:"investment_return_gold"`
+	InvestmentReturnTimeDeposit *decimal.Decimal `json:"investment_return_time_deposit"`
+	AssetValueChange            *decimal.Decimal `json:"asset_value_change"`
+	DerivedLivingExpenses       *decimal.Decimal `json:"derived_living_expenses"`
+	UserBreakdowns              []byte           `json:"user_breakdowns"`
+	StalePositions              []byte           `json:"stale_positions"`
+	FxRatesUsed                 []byte           `json:"fx_rates_used"`
+	MissingFx                   []byte           `json:"missing_fx"`
+	EarnedIncomeInterest        *decimal.Decimal `json:"earned_income_interest"`
+	EarnedIncomeTotalRoutine    *decimal.Decimal `json:"earned_income_total_routine"`
+	EarnedIncomeRentalRoutine   *decimal.Decimal `json:"earned_income_rental_routine"`
+	EarnedIncomePensionRoutine  *decimal.Decimal `json:"earned_income_pension_routine"`
+	EarnedIncomeInterestRoutine *decimal.Decimal `json:"earned_income_interest_routine"`
+	PassiveCouponCash           *decimal.Decimal `json:"passive_coupon_cash"`
+	EngineVersion               *int32           `json:"engine_version"`
+	InvestmentReturnLow         *decimal.Decimal `json:"investment_return_low"`
+	InvestmentReturnMedium      *decimal.Decimal `json:"investment_return_medium"`
+	InvestmentReturnHigh        *decimal.Decimal `json:"investment_return_high"`
+	InvestmentValueStock        *decimal.Decimal `json:"investment_value_stock"`
+	InvestmentValueMutualFund   *decimal.Decimal `json:"investment_value_mutual_fund"`
+	InvestmentValueBond         *decimal.Decimal `json:"investment_value_bond"`
+	InvestmentValueGold         *decimal.Decimal `json:"investment_value_gold"`
+	InvestmentValueTimeDeposit  *decimal.Decimal `json:"investment_value_time_deposit"`
+	InvestmentValueLow          *decimal.Decimal `json:"investment_value_low"`
+	InvestmentValueMedium       *decimal.Decimal `json:"investment_value_medium"`
+	InvestmentValueHigh         *decimal.Decimal `json:"investment_value_high"`
+	InvestmentPlacement         *decimal.Decimal `json:"investment_placement"`
+	WriteOffs                   *decimal.Decimal `json:"write_offs"`
+	WriteOffPositions           []byte           `json:"write_off_positions"`
+	UnsettledTerminations       []byte           `json:"unsettled_terminations"`
+	TrackingChanges             *decimal.Decimal `json:"tracking_changes"`
+	TrackingChangePositions     []byte           `json:"tracking_change_positions"`
+	NewID                       uuid.UUID        `json:"new_id"`
+	Now                         dbtime.Instant   `json:"now"`
 }
 
 func (q *Queries) UpsertMonthlyReport(ctx context.Context, arg UpsertMonthlyReportParams) (MonthlyReport, error) {
-	row := q.db.QueryRow(ctx, upsertMonthlyReport,
+	row := q.db.QueryRowContext(ctx, upsertMonthlyReport,
 		arg.HouseholdID,
 		arg.YearMonth,
 		arg.NwTotal,

@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const findAssetImportMatches = `-- name: FindAssetImportMatches :many
@@ -36,11 +36,11 @@ type FindAssetImportMatchesParams struct {
 }
 
 type FindAssetImportMatchesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	DisplayName string             `json:"display_name"`
-	Status      string             `json:"status"`
-	Subtype     string             `json:"subtype"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID          uuid.UUID      `json:"id"`
+	DisplayName string         `json:"display_name"`
+	Status      string         `json:"status"`
+	Subtype     string         `json:"subtype"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
 }
 
 // Create-from-file import (issue #828): the positions a workbook's Detail sheet
@@ -49,7 +49,7 @@ type FindAssetImportMatchesRow struct {
 // also carry the same account number. Terminated positions are included (a
 // closed account is still the same account); soft-deleted rows are not.
 func (q *Queries) FindAssetImportMatches(ctx context.Context, arg FindAssetImportMatchesParams) ([]FindAssetImportMatchesRow, error) {
-	rows, err := q.db.Query(ctx, findAssetImportMatches,
+	rows, err := q.db.QueryContext(ctx, findAssetImportMatches,
 		arg.HouseholdID,
 		arg.Subtype,
 		arg.DisplayName,
@@ -72,6 +72,9 @@ func (q *Queries) FindAssetImportMatches(ctx context.Context, arg FindAssetImpor
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -96,15 +99,15 @@ type FindInvestmentImportMatchesParams struct {
 }
 
 type FindInvestmentImportMatchesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	DisplayName string             `json:"display_name"`
-	Status      string             `json:"status"`
-	Subtype     string             `json:"subtype"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID          uuid.UUID      `json:"id"`
+	DisplayName string         `json:"display_name"`
+	Status      string         `json:"status"`
+	Subtype     string         `json:"subtype"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
 }
 
 func (q *Queries) FindInvestmentImportMatches(ctx context.Context, arg FindInvestmentImportMatchesParams) ([]FindInvestmentImportMatchesRow, error) {
-	rows, err := q.db.Query(ctx, findInvestmentImportMatches, arg.HouseholdID, arg.Subtype, arg.DisplayName)
+	rows, err := q.db.QueryContext(ctx, findInvestmentImportMatches, arg.HouseholdID, arg.Subtype, arg.DisplayName)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +125,9 @@ func (q *Queries) FindInvestmentImportMatches(ctx context.Context, arg FindInves
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -146,15 +152,15 @@ type FindLiabilityImportMatchesParams struct {
 }
 
 type FindLiabilityImportMatchesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	DisplayName string             `json:"display_name"`
-	Status      string             `json:"status"`
-	Subtype     string             `json:"subtype"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID          uuid.UUID      `json:"id"`
+	DisplayName string         `json:"display_name"`
+	Status      string         `json:"status"`
+	Subtype     string         `json:"subtype"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
 }
 
 func (q *Queries) FindLiabilityImportMatches(ctx context.Context, arg FindLiabilityImportMatchesParams) ([]FindLiabilityImportMatchesRow, error) {
-	rows, err := q.db.Query(ctx, findLiabilityImportMatches, arg.HouseholdID, arg.Subtype, arg.DisplayName)
+	rows, err := q.db.QueryContext(ctx, findLiabilityImportMatches, arg.HouseholdID, arg.Subtype, arg.DisplayName)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +178,9 @@ func (q *Queries) FindLiabilityImportMatches(ctx context.Context, arg FindLiabil
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -194,14 +203,14 @@ type FindReceivableImportMatchesParams struct {
 }
 
 type FindReceivableImportMatchesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	DisplayName string             `json:"display_name"`
-	Status      string             `json:"status"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID          uuid.UUID      `json:"id"`
+	DisplayName string         `json:"display_name"`
+	Status      string         `json:"status"`
+	CreatedAt   dbtime.Instant `json:"created_at"`
 }
 
 func (q *Queries) FindReceivableImportMatches(ctx context.Context, arg FindReceivableImportMatchesParams) ([]FindReceivableImportMatchesRow, error) {
-	rows, err := q.db.Query(ctx, findReceivableImportMatches, arg.HouseholdID, arg.DisplayName)
+	rows, err := q.db.QueryContext(ctx, findReceivableImportMatches, arg.HouseholdID, arg.DisplayName)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +227,9 @@ func (q *Queries) FindReceivableImportMatches(ctx context.Context, arg FindRecei
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

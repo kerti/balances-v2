@@ -66,7 +66,7 @@ func TestUpdateAssetLifecycle_RejectsStatusMismatchedWithSubtype(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBankAccount: %v", err)
 	}
-	if _, err := tdb.Pool.Exec(ctx, "UPDATE assets SET status = 'sold', terminated_at = $2 WHERE id = $1", legacy.Asset.ID, termDate); err != nil {
+	if _, err := tdb.Pool.ExecContext(ctx, "UPDATE assets SET status = 'sold', terminated_at = $2 WHERE id = $1", legacy.Asset.ID, termDate); err != nil {
 		t.Fatalf("seed legacy sold: %v", err)
 	}
 	note := "fixed the note"

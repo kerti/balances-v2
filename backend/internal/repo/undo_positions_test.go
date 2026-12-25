@@ -2,12 +2,12 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/repo"
 )
@@ -22,15 +22,15 @@ import (
 // the id (nil where the table holds a single subtype).
 type undoPositionKind struct {
 	name, table string
-	create      func(t *testing.T, ctx context.Context, pool *pgxpool.Pool) uuid.UUID
-	del         func(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID) error
-	undo        func(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID) error
-	wrongUndo   func(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID) error
+	create      func(t *testing.T, ctx context.Context, pool *sql.DB) uuid.UUID
+	del         func(ctx context.Context, pool *sql.DB, id uuid.UUID) error
+	undo        func(ctx context.Context, pool *sql.DB, id uuid.UUID) error
+	wrongUndo   func(ctx context.Context, pool *sql.DB, id uuid.UUID) error
 }
 
 func undoPositionKinds() []undoPositionKind {
-	ar := func(p *pgxpool.Pool) *repo.AssetRepo { return repo.NewAssetRepo(p) }
-	ir := func(p *pgxpool.Pool) *repo.InvestmentRepo { return repo.NewInvestmentRepo(p) }
+	ar := func(p *sql.DB) *repo.AssetRepo { return repo.NewAssetRepo(p) }
+	ir := func(p *sql.DB) *repo.InvestmentRepo { return repo.NewInvestmentRepo(p) }
 	must := func(t *testing.T, name string, err error) {
 		t.Helper()
 		if err != nil {
@@ -40,121 +40,121 @@ func undoPositionKinds() []undoPositionKind {
 	return []undoPositionKind{
 		{
 			name: "bank account", table: "assets",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				return newBankAccount(ctx, t, ar(p), "Checking").Asset.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).DeleteBankAccount(ctx, id)
 			},
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteBankAccount(ctx, id)
 			},
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteVehicle(ctx, id)
 			},
 		},
 		{
 			name: "property", table: "assets",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				v, err := ar(p).CreateProperty(ctx, repo.CreatePropertyParams{DisplayName: "House", OwnershipType: "joint", NativeCurrency: "IDR", PropertyType: "house"})
 				must(t, "CreateProperty", err)
 				return v.Asset.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ar(p).DeleteProperty(ctx, id) },
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ar(p).DeleteProperty(ctx, id) },
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteProperty(ctx, id)
 			},
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteBankAccount(ctx, id)
 			},
 		},
 		{
 			name: "vehicle", table: "assets",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				v, err := ar(p).CreateVehicle(ctx, repo.CreateVehicleParams{DisplayName: "Car", OwnershipType: "joint", NativeCurrency: "IDR", VehicleType: "car"})
 				must(t, "CreateVehicle", err)
 				return v.Asset.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ar(p).DeleteVehicle(ctx, id) },
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ar(p).DeleteVehicle(ctx, id) },
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteVehicle(ctx, id)
 			},
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ar(p).UndoDeleteProperty(ctx, id)
 			},
 		},
 		{
 			name: "liability", table: "liabilities",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				l, err := repo.NewLiabilityRepo(p).CreateLiability(ctx, repo.CreateLiabilityParams{
 					DisplayName: "Mortgage", Subtype: "institutional", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Bank",
 				})
 				must(t, "CreateLiability", err)
 				return l.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return repo.NewLiabilityRepo(p).DeleteLiability(ctx, id)
 			},
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return repo.NewLiabilityRepo(p).UndoDeleteLiability(ctx, id)
 			},
 		},
 		{
 			name: "receivable", table: "receivables",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				r, err := repo.NewReceivableRepo(p).CreateReceivable(ctx, repo.CreateReceivableParams{
 					DisplayName: "Loan", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Bob",
 				})
 				must(t, "CreateReceivable", err)
 				return r.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return repo.NewReceivableRepo(p).DeleteReceivable(ctx, id)
 			},
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return repo.NewReceivableRepo(p).UndoDeleteReceivable(ctx, id)
 			},
 		},
 		{
 			name: "stock", table: "investments",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				s, err := ir(p).CreateStock(ctx, repo.CreateStockParams{DisplayName: "BBCA", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "medium", Ticker: "BBCA", Exchange: "IDX"})
 				must(t, "CreateStock", err)
 				return s.Investment.ID
 			},
-			del:       func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).DeleteStock(ctx, id) },
-			undo:      func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteStock(ctx, id) },
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteGold(ctx, id) },
+			del:       func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).DeleteStock(ctx, id) },
+			undo:      func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteStock(ctx, id) },
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteGold(ctx, id) },
 		},
 		{
 			name: "mutual fund", table: "investments",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				m, err := ir(p).CreateMutualFund(ctx, repo.CreateMutualFundParams{DisplayName: "MF", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "medium", FundCode: "BNI-AM", FundType: "money_market"})
 				must(t, "CreateMutualFund", err)
 				return m.Investment.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).DeleteMutualFund(ctx, id) },
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).DeleteMutualFund(ctx, id) },
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ir(p).UndoDeleteMutualFund(ctx, id)
 			},
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteStock(ctx, id) },
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteStock(ctx, id) },
 		},
 		{
 			name: "gold", table: "investments",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				g, err := ir(p).CreateGold(ctx, repo.CreateGoldParams{DisplayName: "Gold", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "low", Form: "bar", Purity: rd("0.9999")})
 				must(t, "CreateGold", err)
 				return g.Investment.ID
 			},
-			del:  func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).DeleteGold(ctx, id) },
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteGold(ctx, id) },
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del:  func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).DeleteGold(ctx, id) },
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteGold(ctx, id) },
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ir(p).UndoDeleteMutualFund(ctx, id)
 			},
 		},
 		{
 			name: "bond", table: "investments",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				b, err := ir(p).CreateBond(ctx, repo.CreateBondParams{
 					DisplayName: "ORI024", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "low", BondType: "secondary_market",
 					Issuer: "Govt", CouponRate: rd("6.25"), CouponFrequency: "monthly", CouponDisposition: "accrues",
@@ -163,15 +163,15 @@ func undoPositionKinds() []undoPositionKind {
 				must(t, "CreateBond", err)
 				return b.Investment.ID
 			},
-			del:  func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).DeleteBond(ctx, id) },
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteBond(ctx, id) },
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del:  func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).DeleteBond(ctx, id) },
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteBond(ctx, id) },
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ir(p).UndoDeleteTimeDeposit(ctx, id)
 			},
 		},
 		{
 			name: "time deposit", table: "investments",
-			create: func(t *testing.T, ctx context.Context, p *pgxpool.Pool) uuid.UUID {
+			create: func(t *testing.T, ctx context.Context, p *sql.DB) uuid.UUID {
 				d, err := ir(p).CreateTimeDeposit(ctx, repo.CreateTimeDepositParams{
 					DisplayName: "BCA TD", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "medium", BankName: "BCA",
 					Principal: rd("50000000"), InterestRate: rd("5.5"), TermMonths: 12,
@@ -181,13 +181,13 @@ func undoPositionKinds() []undoPositionKind {
 				must(t, "CreateTimeDeposit", err)
 				return d.Investment.ID
 			},
-			del: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			del: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ir(p).DeleteTimeDeposit(ctx, id)
 			},
-			undo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error {
+			undo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error {
 				return ir(p).UndoDeleteTimeDeposit(ctx, id)
 			},
-			wrongUndo: func(ctx context.Context, p *pgxpool.Pool, id uuid.UUID) error { return ir(p).UndoDeleteBond(ctx, id) },
+			wrongUndo: func(ctx context.Context, p *sql.DB, id uuid.UUID) error { return ir(p).UndoDeleteBond(ctx, id) },
 		},
 	}
 }
@@ -294,7 +294,7 @@ func TestUndoDeletePosition_RestoresCascadedChildren(t *testing.T) {
 		for i, early := range g.children {
 			t.Run(g.name+" earlier-archived "+early.table, func(t *testing.T) {
 				id, del := g.build(p.alice, t, p.pool, "Early "+g.name+early.table)
-				if _, err := p.pool.Exec(context.Background(),
+				if _, err := p.pool.ExecContext(context.Background(),
 					"UPDATE "+early.table+" SET deleted_at = now() - interval '1 day' WHERE "+early.fkCol+" = $1", id); err != nil {
 					t.Fatalf("pre-archive %s: %v", early.table, err)
 				}

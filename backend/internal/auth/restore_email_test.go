@@ -51,7 +51,7 @@ func addMember(t *testing.T, q *db.Queries, householdID uuid.UUID, name, locale 
 // softDeleteUser marks a user deleted in place (no dedicated query exists).
 func softDeleteUser(t *testing.T, h *authHarness, id uuid.UUID) {
 	t.Helper()
-	if _, err := h.pool.Exec(context.Background(),
+	if _, err := h.pool.ExecContext(context.Background(),
 		`UPDATE users SET deleted_at = now() WHERE id = $1`, id); err != nil {
 		t.Fatalf("soft-delete user: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestNotifyRestore_LocaleRenderedPerRecipient(t *testing.T) {
 	h := newAuthHarness(t)
 	hid := h.user.HouseholdID
 	// Restorer renders in en-GB; members render independently.
-	if _, err := h.pool.Exec(context.Background(),
+	if _, err := h.pool.ExecContext(context.Background(),
 		`UPDATE users SET locale = 'en-GB' WHERE id = $1`, h.user.ID); err != nil {
 		t.Fatalf("set restorer locale: %v", err)
 	}

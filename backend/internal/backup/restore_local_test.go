@@ -3,13 +3,13 @@ package backup
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -56,18 +56,18 @@ func createLocalHouseholdWithUser(t *testing.T, q *db.Queries, displayName, emai
 // wipeInTx removes a household outright, simulating the old box being gone before
 // a restore onto a fresh instance (the backup's original UUID must be free to
 // land verbatim). Reuses the package wipe so it stays in lockstep with the schema.
-func wipeInTx(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID) {
+func wipeInTx(t *testing.T, pool *sql.DB, hid uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := pool.Begin(ctx)
+	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin wipe tx: %v", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 	if err := wipeHousehold(ctx, tx, hid); err != nil {
 		t.Fatalf("wipeHousehold: %v", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit wipe: %v", err)
 	}
 }

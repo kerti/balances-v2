@@ -2,13 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -19,12 +18,12 @@ import (
 // Per ADR-0008, Income is a flat flow event — no subtype, no snapshots, no
 // transactions, no extension tables — so this repo is small.
 type IncomeRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewIncomeRepo(pool *pgxpool.Pool, opts ...Option) *IncomeRepo {
+func NewIncomeRepo(pool *sql.DB, opts ...Option) *IncomeRepo {
 	return &IncomeRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -87,8 +86,8 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 	if err != nil {
 		return nil, fmt.Errorf("create income bulk: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 	out := make([]db.Income, 0, len(ps))
 	for _, p := range ps {
 		row, err := qtx.CreateIncome(ctx, db.CreateIncomeParams{
@@ -110,7 +109,7 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 		}
 		out = append(out, row)
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("create income bulk: commit: %w", err)
 	}
 	return out, nil
@@ -123,7 +122,7 @@ func (r *IncomeRepo) GetIncome(ctx context.Context, id uuid.UUID) (*db.Income, e
 	}
 	row, err := r.q.GetIncomeByID(ctx, db.GetIncomeByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -166,7 +165,7 @@ func (r *IncomeRepo) UpdateIncome(ctx context.Context, id uuid.UUID, p UpdateInc
 		Now:             r.clock.Now(),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update income: %w", err)

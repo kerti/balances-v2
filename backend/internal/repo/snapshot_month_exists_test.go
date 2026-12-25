@@ -256,7 +256,7 @@ func TestAssetSnapshot_ReplaceThenCreateStillRefused(t *testing.T) {
 
 	// The displaced value is archived, not gone (raw count, not an expiry-gated getter).
 	var archived int
-	if err := tdb.Pool.QueryRow(ctx,
+	if err := tdb.Pool.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM asset_snapshots WHERE asset_id = $1 AND deleted_at IS NOT NULL`,
 		account.Asset.ID).Scan(&archived); err != nil {
 		t.Fatalf("count archived: %v", err)

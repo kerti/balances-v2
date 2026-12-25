@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,10 +29,10 @@ WHERE s.investment_id = $1
 `
 
 type CascadeRestoreInvestmentSnapshotsParams struct {
-	InvestmentID uuid.UUID          `json:"investment_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	InvestmentID uuid.UUID      `json:"investment_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeRestoreInvestmentSnapshots is the child half of a position undo-delete. It
@@ -41,7 +42,7 @@ type CascadeRestoreInvestmentSnapshotsParams struct {
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteInvestmentSnapshots.
 func (q *Queries) CascadeRestoreInvestmentSnapshots(ctx context.Context, arg CascadeRestoreInvestmentSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeRestoreInvestmentSnapshots,
 		arg.InvestmentID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -50,7 +51,7 @@ func (q *Queries) CascadeRestoreInvestmentSnapshots(ctx context.Context, arg Cas
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const cascadeSoftDeleteInvestmentSnapshots = `-- name: CascadeSoftDeleteInvestmentSnapshots :execrows
@@ -67,10 +68,10 @@ WHERE s.investment_id = $1
 `
 
 type CascadeSoftDeleteInvestmentSnapshotsParams struct {
-	InvestmentID uuid.UUID          `json:"investment_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	InvestmentID uuid.UUID      `json:"investment_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeSoftDeleteInvestmentSnapshots tombstones every live snapshot of one
@@ -79,7 +80,7 @@ type CascadeSoftDeleteInvestmentSnapshotsParams struct {
 // Investment is the one group with a second child table; the cascade is only
 // complete alongside CascadeSoftDeleteInvestmentTransactions.
 func (q *Queries) CascadeSoftDeleteInvestmentSnapshots(ctx context.Context, arg CascadeSoftDeleteInvestmentSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteInvestmentSnapshots,
 		arg.InvestmentID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -88,7 +89,7 @@ func (q *Queries) CascadeSoftDeleteInvestmentSnapshots(ctx context.Context, arg 
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const createInvestmentSnapshot = `-- name: CreateInvestmentSnapshot :one
@@ -110,20 +111,20 @@ RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_u
 `
 
 type CreateInvestmentSnapshotParams struct {
-	ID              uuid.UUID          `json:"id"`
-	YearMonth       time.Time          `json:"year_month"`
-	Amount          decimal.Decimal    `json:"amount"`
-	Currency        string             `json:"currency"`
-	Quantity        *decimal.Decimal   `json:"quantity"`
-	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
-	AsOfDate        *time.Time         `json:"as_of_date"`
-	Description     *string            `json:"description"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
-	NewID           uuid.UUID          `json:"new_id"`
-	Supersedes      *uuid.UUID         `json:"supersedes"`
-	Now             pgtype.Timestamptz `json:"now"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
+	ID              uuid.UUID        `json:"id"`
+	YearMonth       time.Time        `json:"year_month"`
+	Amount          decimal.Decimal  `json:"amount"`
+	Currency        string           `json:"currency"`
+	Quantity        *decimal.Decimal `json:"quantity"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	AsOfDate        *time.Time       `json:"as_of_date"`
+	Description     *string          `json:"description"`
+	CreatedBy       *uuid.UUID       `json:"created_by"`
+	NewID           uuid.UUID        `json:"new_id"`
+	Supersedes      *uuid.UUID       `json:"supersedes"`
+	Now             dbtime.Instant   `json:"now"`
+	HouseholdID     uuid.UUID        `json:"household_id"`
 }
 
 // All snapshot queries verify the parent investment belongs to the requesting
@@ -134,7 +135,7 @@ type CreateInvestmentSnapshotParams struct {
 // the table's CHECK constraint and at the subtype level by the repository
 // (per ADR-0022).
 func (q *Queries) CreateInvestmentSnapshot(ctx context.Context, arg CreateInvestmentSnapshotParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, createInvestmentSnapshot,
+	row := q.db.QueryRowContext(ctx, createInvestmentSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,
@@ -189,7 +190,7 @@ type GetInvestmentSnapshotAnyStateParams struct {
 // through its parent. The undo-replace path needs it to tell "no such row in this
 // household" (not found) from "exists but is no longer live" (conflict).
 func (q *Queries) GetInvestmentSnapshotAnyState(ctx context.Context, arg GetInvestmentSnapshotAnyStateParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, getInvestmentSnapshotAnyState, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getInvestmentSnapshotAnyState, arg.ID, arg.HouseholdID)
 	var i InvestmentSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -235,7 +236,7 @@ type GetInvestmentSnapshotAtMonthParams struct {
 // it: #25 wrote its close via UpsertInvestmentSnapshot, which overwrote the
 // user's termination-month row in place.
 func (q *Queries) GetInvestmentSnapshotAtMonth(ctx context.Context, arg GetInvestmentSnapshotAtMonthParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, getInvestmentSnapshotAtMonth, arg.InvestmentID, arg.YearMonth, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getInvestmentSnapshotAtMonth, arg.InvestmentID, arg.YearMonth, arg.HouseholdID)
 	var i InvestmentSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -274,7 +275,7 @@ type GetInvestmentSnapshotByIDParams struct {
 }
 
 func (q *Queries) GetInvestmentSnapshotByID(ctx context.Context, arg GetInvestmentSnapshotByIDParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, getInvestmentSnapshotByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getInvestmentSnapshotByID, arg.ID, arg.HouseholdID)
 	var i InvestmentSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -351,7 +352,7 @@ type ListEligibleAccruedInvestmentIDsForMonthParams struct {
 // default (empty vs 0), so it is joined in for the list; time deposits have no
 // bond_details row and default to 0.
 func (q *Queries) ListEligibleAccruedInvestmentIDsForMonth(ctx context.Context, arg ListEligibleAccruedInvestmentIDsForMonthParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listEligibleAccruedInvestmentIDsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleAccruedInvestmentIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -363,6 +364,9 @@ func (q *Queries) ListEligibleAccruedInvestmentIDsForMonth(ctx context.Context, 
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -426,7 +430,7 @@ type ListEligibleAccruedInvestmentsForMonthRow struct {
 // window (same predicates as the ID query). Ordered by subtype then name so rows
 // arrive pre-grouped.
 func (q *Queries) ListEligibleAccruedInvestmentsForMonth(ctx context.Context, arg ListEligibleAccruedInvestmentsForMonthParams) ([]ListEligibleAccruedInvestmentsForMonthRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleAccruedInvestmentsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleAccruedInvestmentsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +451,9 @@ func (q *Queries) ListEligibleAccruedInvestmentsForMonth(ctx context.Context, ar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -478,7 +485,7 @@ type ListEligibleQtyPriceInvestmentIDsForMonthParams struct {
 // active or terminated in the target month or later. created_at is deliberately
 // not gated (a record timestamp, not economic existence — see the asset notes).
 func (q *Queries) ListEligibleQtyPriceInvestmentIDsForMonth(ctx context.Context, arg ListEligibleQtyPriceInvestmentIDsForMonthParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listEligibleQtyPriceInvestmentIDsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleQtyPriceInvestmentIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -490,6 +497,9 @@ func (q *Queries) ListEligibleQtyPriceInvestmentIDsForMonth(ctx context.Context,
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -526,7 +536,7 @@ type ListEligibleQtyPriceInvestmentsForMonthRow struct {
 // the entry view groups by type. Ordered by subtype then name so rows arrive
 // pre-grouped; the entry view re-orders subtypes to its own preference.
 func (q *Queries) ListEligibleQtyPriceInvestmentsForMonth(ctx context.Context, arg ListEligibleQtyPriceInvestmentsForMonthParams) ([]ListEligibleQtyPriceInvestmentsForMonthRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleQtyPriceInvestmentsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleQtyPriceInvestmentsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +555,9 @@ func (q *Queries) ListEligibleQtyPriceInvestmentsForMonth(ctx context.Context, a
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -572,7 +585,7 @@ type ListInvestmentSnapshotsByInvestmentIDsParams struct {
 // supplied by the caller (mirrors ListLatestInvestmentSnapshotsByInvestmentIDs).
 // Ascending by year_month so the repo can build each series in order.
 func (q *Queries) ListInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -601,6 +614,9 @@ func (q *Queries) ListInvestmentSnapshotsByInvestmentIDs(ctx context.Context, ar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -625,7 +641,7 @@ type ListInvestmentSnapshotsForInvestmentParams struct {
 }
 
 func (q *Queries) ListInvestmentSnapshotsForInvestment(ctx context.Context, arg ListInvestmentSnapshotsForInvestmentParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listInvestmentSnapshotsForInvestment, arg.InvestmentID, arg.HouseholdID)
+	rows, err := q.db.QueryContext(ctx, listInvestmentSnapshotsForInvestment, arg.InvestmentID, arg.HouseholdID)
 	if err != nil {
 		return nil, err
 	}
@@ -654,6 +670,9 @@ func (q *Queries) ListInvestmentSnapshotsForInvestment(ctx context.Context, arg 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -696,7 +715,7 @@ type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow struct {
 // and accrued_interest (the second tab-stop), month-bounded so a value entered
 // ahead of the target does not leak backwards as the prefill.
 func (q *Queries) ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -713,6 +732,9 @@ func (q *Queries) ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx context
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -743,7 +765,7 @@ type ListLatestInvestmentSnapshotsByInvestmentIDsParams struct {
 // household filter is in SQL even though callers pass ids from a
 // household-scoped list (ADR-0060 R5).
 func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListLatestInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listLatestInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -772,6 +794,9 @@ func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Conte
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -814,7 +839,7 @@ type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow struct {
 // tab-stops), month-bounded so a value entered ahead of the target does not leak
 // backwards as the prefill.
 func (q *Queries) ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -831,6 +856,9 @@ func (q *Queries) ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx contex
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -863,7 +891,7 @@ type ListTimeDepositPrincipalsByInvestmentIDsRow struct {
 // through the parent so a foreign id yields nothing; a bond has no
 // time_deposit_details row and is simply absent from the result.
 func (q *Queries) ListTimeDepositPrincipalsByInvestmentIDs(ctx context.Context, arg ListTimeDepositPrincipalsByInvestmentIDsParams) ([]ListTimeDepositPrincipalsByInvestmentIDsRow, error) {
-	rows, err := q.db.Query(ctx, listTimeDepositPrincipalsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listTimeDepositPrincipalsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -875,6 +903,9 @@ func (q *Queries) ListTimeDepositPrincipalsByInvestmentIDs(ctx context.Context, 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -896,14 +927,14 @@ WHERE s.id = $3
 `
 
 type RestoreInvestmentSnapshotParams struct {
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 func (q *Queries) RestoreInvestmentSnapshot(ctx context.Context, arg RestoreInvestmentSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInvestmentSnapshot,
+	result, err := q.db.ExecContext(ctx, restoreInvestmentSnapshot,
 		arg.UpdatedBy,
 		arg.Now,
 		arg.ID,
@@ -912,7 +943,7 @@ func (q *Queries) RestoreInvestmentSnapshot(ctx context.Context, arg RestoreInve
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteInvestmentSnapshot = `-- name: SoftDeleteInvestmentSnapshot :execrows
@@ -929,14 +960,14 @@ WHERE s.id = $1
 `
 
 type SoftDeleteInvestmentSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestmentSnapshot(ctx context.Context, arg SoftDeleteInvestmentSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestmentSnapshot,
+	result, err := q.db.ExecContext(ctx, softDeleteInvestmentSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -945,7 +976,7 @@ func (q *Queries) SoftDeleteInvestmentSnapshot(ctx context.Context, arg SoftDele
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateInvestmentSnapshot = `-- name: UpdateInvestmentSnapshot :one
@@ -969,21 +1000,21 @@ RETURNING s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity,
 `
 
 type UpdateInvestmentSnapshotParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Amount          decimal.Decimal    `json:"amount"`
-	Currency        string             `json:"currency"`
-	Quantity        *decimal.Decimal   `json:"quantity"`
-	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
-	AsOfDate        *time.Time         `json:"as_of_date"`
-	Description     *string            `json:"description"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID        `json:"id"`
+	HouseholdID     uuid.UUID        `json:"household_id"`
+	Amount          decimal.Decimal  `json:"amount"`
+	Currency        string           `json:"currency"`
+	Quantity        *decimal.Decimal `json:"quantity"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	AsOfDate        *time.Time       `json:"as_of_date"`
+	Description     *string          `json:"description"`
+	UpdatedBy       *uuid.UUID       `json:"updated_by"`
+	Now             dbtime.Instant   `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentSnapshot(ctx context.Context, arg UpdateInvestmentSnapshotParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, updateInvestmentSnapshot,
+	row := q.db.QueryRowContext(ctx, updateInvestmentSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Amount,
@@ -1047,19 +1078,19 @@ RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_u
 `
 
 type UpsertInvestmentSnapshotParams struct {
-	ID              uuid.UUID          `json:"id"`
-	YearMonth       time.Time          `json:"year_month"`
-	Amount          decimal.Decimal    `json:"amount"`
-	Currency        string             `json:"currency"`
-	Quantity        *decimal.Decimal   `json:"quantity"`
-	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
-	AsOfDate        *time.Time         `json:"as_of_date"`
-	Description     *string            `json:"description"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
-	NewID           uuid.UUID          `json:"new_id"`
-	Now             pgtype.Timestamptz `json:"now"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
+	ID              uuid.UUID        `json:"id"`
+	YearMonth       time.Time        `json:"year_month"`
+	Amount          decimal.Decimal  `json:"amount"`
+	Currency        string           `json:"currency"`
+	Quantity        *decimal.Decimal `json:"quantity"`
+	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
+	AsOfDate        *time.Time       `json:"as_of_date"`
+	Description     *string          `json:"description"`
+	CreatedBy       *uuid.UUID       `json:"created_by"`
+	NewID           uuid.UUID        `json:"new_id"`
+	Now             dbtime.Instant   `json:"now"`
+	HouseholdID     uuid.UUID        `json:"household_id"`
 }
 
 // UpsertInvestmentSnapshot inserts a snapshot or, when one already exists for
@@ -1070,7 +1101,7 @@ type UpsertInvestmentSnapshotParams struct {
 // subtype before calling this; the DB CHECK is the final backstop.
 // created_by is only set on insert; updated_by always.
 func (q *Queries) UpsertInvestmentSnapshot(ctx context.Context, arg UpsertInvestmentSnapshotParams) (InvestmentSnapshot, error) {
-	row := q.db.QueryRow(ctx, upsertInvestmentSnapshot,
+	row := q.db.QueryRowContext(ctx, upsertInvestmentSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,

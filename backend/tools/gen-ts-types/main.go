@@ -48,7 +48,7 @@ type target struct {
 	// nullableFields lists json field names (not Go names) whose TS type
 	// should be forced nullable regardless of the Go field's own
 	// pointer-ness — currently only Tag's deleted_at, a soft-delete column
-	// stored as a non-pointer pgtype.Timestamptz that IS exposed on the
+	// stored as a non-pointer dbtime.Instant that IS exposed on the
 	// wire (unlike every other table's deleted_at, see skip below).
 	nullableFields map[string]bool
 }
@@ -274,7 +274,7 @@ func resolveType(expr ast.Expr) (resolvedType, error) {
 			return resolvedType{}, fmt.Errorf("unmapped selector expression %v", t)
 		}
 		switch fmt.Sprintf("%s.%s", pkgIdent.Name, t.Sel.Name) {
-		case "uuid.UUID", "decimal.Decimal", "time.Time", "pgtype.Timestamptz":
+		case "uuid.UUID", "decimal.Decimal", "time.Time", "dbtime.Instant":
 			return resolvedType{base: "string"}, nil
 		default:
 			return resolvedType{}, fmt.Errorf("unmapped type %q — add it to resolveType or exclude the field", pkgIdent.Name+"."+t.Sel.Name)

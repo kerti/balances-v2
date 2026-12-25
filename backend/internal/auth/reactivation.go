@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -8,10 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -136,7 +136,7 @@ func (h *Handlers) handleReactivateMember(w http.ResponseWriter, r *http.Request
 
 	target, err := h.q.GetUserByID(ctx, req.UserID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			httperr.Write(w, http.StatusNotFound, httperr.CodeNotFound, nil)
 			return
 		}
@@ -165,7 +165,7 @@ func (h *Handlers) handleReactivateMember(w http.ResponseWriter, r *http.Request
 	if _, err := h.q.GetLocalCredentialByUserID(ctx, target.ID); err == nil {
 		httperr.Write(w, http.StatusConflict, httperr.CodeMemberNotDormant, nil)
 		return
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		slog.Error("reactivation: lookup credential", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return
@@ -185,7 +185,7 @@ func (h *Handlers) handleReactivateMember(w http.ResponseWriter, r *http.Request
 	if _, err := h.q.CreatePasswordResetToken(ctx, db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    target.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt: dbtime.NewInstant(expiresAt),
 		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {
 		slog.Error("reactivation: create token", "err", err)

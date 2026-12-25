@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const createInvestment = `-- name: CreateInvestment :one
@@ -25,23 +25,23 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type CreateInvestmentParams struct {
-	HouseholdID            uuid.UUID          `json:"household_id"`
-	DisplayName            string             `json:"display_name"`
-	Description            *string            `json:"description"`
-	Subtype                string             `json:"subtype"`
-	OwnershipType          string             `json:"ownership_type"`
-	SoleOwnerUserID        *uuid.UUID         `json:"sole_owner_user_id"`
-	NativeCurrency         string             `json:"native_currency"`
-	RiskProfile            string             `json:"risk_profile"`
-	RolledFromInvestmentID *uuid.UUID         `json:"rolled_from_investment_id"`
-	CreatedBy              *uuid.UUID         `json:"created_by"`
-	EntryType              string             `json:"entry_type"`
-	NewID                  uuid.UUID          `json:"new_id"`
-	Now                    pgtype.Timestamptz `json:"now"`
+	HouseholdID            uuid.UUID      `json:"household_id"`
+	DisplayName            string         `json:"display_name"`
+	Description            *string        `json:"description"`
+	Subtype                string         `json:"subtype"`
+	OwnershipType          string         `json:"ownership_type"`
+	SoleOwnerUserID        *uuid.UUID     `json:"sole_owner_user_id"`
+	NativeCurrency         string         `json:"native_currency"`
+	RiskProfile            string         `json:"risk_profile"`
+	RolledFromInvestmentID *uuid.UUID     `json:"rolled_from_investment_id"`
+	CreatedBy              *uuid.UUID     `json:"created_by"`
+	EntryType              string         `json:"entry_type"`
+	NewID                  uuid.UUID      `json:"new_id"`
+	Now                    dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateInvestment(ctx context.Context, arg CreateInvestmentParams) (Investment, error) {
-	row := q.db.QueryRow(ctx, createInvestment,
+	row := q.db.QueryRowContext(ctx, createInvestment,
 		arg.HouseholdID,
 		arg.DisplayName,
 		arg.Description,
@@ -94,7 +94,7 @@ type GetInvestmentByIDParams struct {
 }
 
 func (q *Queries) GetInvestmentByID(ctx context.Context, arg GetInvestmentByIDParams) (Investment, error) {
-	row := q.db.QueryRow(ctx, getInvestmentByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getInvestmentByID, arg.ID, arg.HouseholdID)
 	var i Investment
 	err := row.Scan(
 		&i.ID,
@@ -145,7 +145,7 @@ type GetRolloverSuccessorRow struct {
 // the rollover callout when present (issue #29). 1:1 by concept; LIMIT 1 guards
 // against accidental multiples.
 func (q *Queries) GetRolloverSuccessor(ctx context.Context, arg GetRolloverSuccessorParams) (GetRolloverSuccessorRow, error) {
-	row := q.db.QueryRow(ctx, getRolloverSuccessor, arg.RolledFromInvestmentID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getRolloverSuccessor, arg.RolledFromInvestmentID, arg.HouseholdID)
 	var i GetRolloverSuccessorRow
 	err := row.Scan(&i.ID, &i.DisplayName)
 	return i, err
@@ -166,7 +166,7 @@ type ListInvestmentsByHouseholdParams struct {
 }
 
 func (q *Queries) ListInvestmentsByHousehold(ctx context.Context, arg ListInvestmentsByHouseholdParams) ([]Investment, error) {
-	rows, err := q.db.Query(ctx, listInvestmentsByHousehold, arg.HouseholdID, arg.Subtype)
+	rows, err := q.db.QueryContext(ctx, listInvestmentsByHousehold, arg.HouseholdID, arg.Subtype)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +200,9 @@ func (q *Queries) ListInvestmentsByHousehold(ctx context.Context, arg ListInvest
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -215,11 +218,11 @@ WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL
 `
 
 type RestoreInvestmentParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Subtype     string             `json:"subtype"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Subtype     string         `json:"subtype"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreInvestment undoes a position delete (ADR-0058 §2). The subtype is part
@@ -227,7 +230,7 @@ type RestoreInvestmentParams struct {
 // The cascaded snapshots and transactions are restored first, in the same
 // transaction.
 func (q *Queries) RestoreInvestment(ctx context.Context, arg RestoreInvestmentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInvestment,
+	result, err := q.db.ExecContext(ctx, restoreInvestment,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -237,7 +240,7 @@ func (q *Queries) RestoreInvestment(ctx context.Context, arg RestoreInvestmentPa
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const setRolloverSource = `-- name: SetRolloverSource :one
@@ -250,11 +253,11 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type SetRolloverSourceParams struct {
-	ID                     uuid.UUID          `json:"id"`
-	HouseholdID            uuid.UUID          `json:"household_id"`
-	RolledFromInvestmentID *uuid.UUID         `json:"rolled_from_investment_id"`
-	UpdatedBy              *uuid.UUID         `json:"updated_by"`
-	Now                    pgtype.Timestamptz `json:"now"`
+	ID                     uuid.UUID      `json:"id"`
+	HouseholdID            uuid.UUID      `json:"household_id"`
+	RolledFromInvestmentID *uuid.UUID     `json:"rolled_from_investment_id"`
+	UpdatedBy              *uuid.UUID     `json:"updated_by"`
+	Now                    dbtime.Instant `json:"now"`
 }
 
 // Stamps an existing investment's rolled_from_investment_id, the manual
@@ -263,7 +266,7 @@ type SetRolloverSourceParams struct {
 // source's rollover callout clears. Household-scoped; the repo guards chain
 // legality (no self-link / cycle / double-link) before calling this.
 func (q *Queries) SetRolloverSource(ctx context.Context, arg SetRolloverSourceParams) (Investment, error) {
-	row := q.db.QueryRow(ctx, setRolloverSource,
+	row := q.db.QueryRowContext(ctx, setRolloverSource,
 		arg.ID,
 		arg.HouseholdID,
 		arg.RolledFromInvestmentID,
@@ -305,14 +308,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteInvestmentParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestment(ctx context.Context, arg SoftDeleteInvestmentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestment,
+	result, err := q.db.ExecContext(ctx, softDeleteInvestment,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -321,7 +324,7 @@ func (q *Queries) SoftDeleteInvestment(ctx context.Context, arg SoftDeleteInvest
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateInvestment = `-- name: UpdateInvestment :one
@@ -341,20 +344,20 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateInvestmentParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	DisplayName     string             `json:"display_name"`
-	Description     *string            `json:"description"`
-	OwnershipType   string             `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
-	RiskProfile     string             `json:"risk_profile"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	EntryType       *string            `json:"entry_type"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	DisplayName     string         `json:"display_name"`
+	Description     *string        `json:"description"`
+	OwnershipType   string         `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID     `json:"sole_owner_user_id"`
+	RiskProfile     string         `json:"risk_profile"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	EntryType       *string        `json:"entry_type"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateInvestment(ctx context.Context, arg UpdateInvestmentParams) (Investment, error) {
-	row := q.db.QueryRow(ctx, updateInvestment,
+	row := q.db.QueryRowContext(ctx, updateInvestment,
 		arg.ID,
 		arg.HouseholdID,
 		arg.DisplayName,
@@ -404,17 +407,17 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateInvestmentLifecycleParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Status          string             `json:"status"`
-	TerminatedAt    *time.Time         `json:"terminated_at"`
-	TerminationNote *string            `json:"termination_note"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Status          string         `json:"status"`
+	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminationNote *string        `json:"termination_note"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentLifecycle(ctx context.Context, arg UpdateInvestmentLifecycleParams) (Investment, error) {
-	row := q.db.QueryRow(ctx, updateInvestmentLifecycle,
+	row := q.db.QueryRowContext(ctx, updateInvestmentLifecycle,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Status,

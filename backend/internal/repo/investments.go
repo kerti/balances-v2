@@ -2,13 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -23,12 +22,12 @@ import (
 // since the snapshot CRUD is not subtype-specific apart from the
 // value-column XOR shape validated against the parent's subtype.
 type InvestmentRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewInvestmentRepo(pool *pgxpool.Pool, opts ...Option) *InvestmentRepo {
+func NewInvestmentRepo(pool *sql.DB, opts ...Option) *InvestmentRepo {
 	return &InvestmentRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -63,18 +62,25 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		return nil, err
 	}
 
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	if err != nil {
+		return nil, fmt.Errorf("create investment snapshot: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
+
 	// Look up parent's subtype so we can enforce the shape rule the DB CHECK
 	// can't see ("stock => quantity+price; bond => accrued_interest").
-	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: p.InvestmentID, HouseholdID: hid})
+	inv, err := qtx.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: p.InvestmentID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get investment for snapshot: %w", err)
 	}
 	// A time deposit's snapshots are confined to its term window (issue #62);
 	// other subtypes are unbounded, so this is a no-op for them.
-	bounds, err := positionBounds(ctx, r.q, inv)
+	bounds, err := positionBounds(ctx, qtx, inv)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +99,17 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		return nil, err
 	}
 
-	snap, err := r.q.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
+	if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		return nil, err
+	}
+	_, err = qtx.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{
+		InvestmentID: p.InvestmentID, YearMonth: p.YearMonth, HouseholdID: hid,
+	})
+	if err := monthTaken("create investment snapshot: read month", err); err != nil {
+		return nil, err
+	}
+
+	snap, err := qtx.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
 		ID:              p.InvestmentID,
 		YearMonth:       p.YearMonth,
 		Amount:          p.Amount,
@@ -106,19 +122,16 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		CreatedBy:       &user,
 		HouseholdID:     hid,
 		NewID:           uuid.New(),
-		Now:             r.clock.Now(),
+		Now:             tx.Now,
 	})
 	if err != nil {
-		if asOfMonthViolation(err) {
-			return nil, ErrSnapshotDateOutsideMonth
-		}
-		if snapshotMonthViolation(err) {
-			return nil, ErrSnapshotMonthExists
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("create investment snapshot: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("create investment snapshot: commit: %w", err)
 	}
 	return &snap, nil
 }
@@ -150,14 +163,14 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	// first ErrNotFound here.
 	existing, err := r.q.GetInvestmentSnapshotByID(ctx, db.GetInvestmentSnapshotByIDParams{ID: p.SnapshotID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get investment snapshot: %w", err)
 	}
 	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: existing.InvestmentID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get parent investment: %w", err)
@@ -186,8 +199,8 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	if err != nil {
 		return nil, fmt.Errorf("update investment snapshot: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	snap, replacedID, _, err := replaceInvestmentSnapshot(ctx, r.q.WithTx(tx), user, db.CreateInvestmentSnapshotParams{
+	defer func() { _ = tx.Rollback() }()
+	snap, replacedID, _, err := replaceInvestmentSnapshot(ctx, r.q.WithTx(tx.Tx), user, db.CreateInvestmentSnapshotParams{
 		ID:              existing.InvestmentID,
 		YearMonth:       existing.YearMonth,
 		Amount:          p.Amount,
@@ -205,7 +218,7 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("update investment snapshot: commit: %w", err)
 	}
 	return &InvestmentSnapshotWrite{InvestmentSnapshot: snap, ReplacedID: replacedID}, nil
@@ -249,8 +262,8 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeSoftDeleteInvestmentSnapshots(ctx, db.CascadeSoftDeleteInvestmentSnapshotsParams{
 		InvestmentID: id,
@@ -282,7 +295,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		return ErrNotFound
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit soft delete investment: %w", err)
 	}
 	return nil

@@ -2,12 +2,12 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -56,7 +56,7 @@ type replaceImportRow struct {
 	asOf  *time.Time
 }
 
-func replaceGroups(pool *pgxpool.Pool, opts ...repo.Option) []replaceGroup {
+func replaceGroups(pool *sql.DB, opts ...repo.Option) []replaceGroup {
 	ar := repo.NewAssetRepo(pool, opts...)
 	lr := repo.NewLiabilityRepo(pool, opts...)
 	rr := repo.NewReceivableRepo(pool, opts...)
@@ -292,15 +292,15 @@ type snapRow struct {
 	Supersedes *uuid.UUID
 }
 
-func readMonth(t *testing.T, pool *pgxpool.Pool, g replaceGroup, pos uuid.UUID, month time.Time) []snapRow {
+func readMonth(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, month time.Time) []snapRow {
 	t.Helper()
-	rows, err := pool.Query(context.Background(),
+	rows, err := pool.QueryContext(context.Background(),
 		"SELECT id, amount, currency, deleted_at IS NOT NULL, supersedes FROM "+g.table+
 			" WHERE "+g.fkCol+" = $1 AND year_month = $2 ORDER BY created_at, id", pos, month)
 	if err != nil {
 		t.Fatalf("read %s: %v", g.table, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []snapRow
 	for rows.Next() {
 		var r snapRow
@@ -312,10 +312,10 @@ func readMonth(t *testing.T, pool *pgxpool.Pool, g replaceGroup, pos uuid.UUID, 
 	return out
 }
 
-func rawCount(t *testing.T, pool *pgxpool.Pool, g replaceGroup, pos uuid.UUID, where string) int {
+func rawCount(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, where string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(),
+	if err := pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM "+g.table+" WHERE "+g.fkCol+" = $1 AND "+where, pos).Scan(&n); err != nil {
 		t.Fatalf("count %s: %v", g.table, err)
 	}
@@ -324,7 +324,7 @@ func rawCount(t *testing.T, pool *pgxpool.Pool, g replaceGroup, pos uuid.UUID, w
 
 // requireOneLive pins the month's exact state: one live row with the given id
 // and amount, `archived` soft-deleted rows, and `supersedes` null on all of them.
-func requireOneLive(t *testing.T, pool *pgxpool.Pool, g replaceGroup, pos uuid.UUID, month time.Time, wantID *uuid.UUID, wantAmt string, archived int) snapRow {
+func requireOneLive(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, month time.Time, wantID *uuid.UUID, wantAmt string, archived int) snapRow {
 	t.Helper()
 	rows := readMonth(t, pool, g, pos, month)
 	var live []snapRow
@@ -463,7 +463,7 @@ func TestSnapshotReplace_Edit_AllGroups(t *testing.T) {
 			t.Run("a soft-deleted snapshot cannot be edited", func(t *testing.T) {
 				pos := g.newPosition(t, aliceCtx)
 				orig := g.create(t, aliceCtx, pos, replOct, rd("100"))
-				if _, err := tdb.Pool.Exec(context.Background(),
+				if _, err := tdb.Pool.ExecContext(context.Background(),
 					"UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", orig); err != nil {
 					t.Fatalf("soft delete: %v", err)
 				}
@@ -536,7 +536,7 @@ func TestSnapshotReplace_Bulk_AllGroups(t *testing.T) {
 			t.Run("a month that only has a soft-deleted row is inserted, not replaced", func(t *testing.T) {
 				pos := g.newPosition(t, aliceCtx)
 				gone := g.create(t, aliceCtx, pos, replOct, rd("100"))
-				if _, err := tdb.Pool.Exec(context.Background(),
+				if _, err := tdb.Pool.ExecContext(context.Background(),
 					"UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", gone); err != nil {
 					t.Fatalf("soft delete: %v", err)
 				}

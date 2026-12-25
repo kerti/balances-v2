@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/shopspring/decimal"
 )
 
@@ -25,13 +25,13 @@ RETURNING id, household_id, year_month, currency, rate, created_by, created_at, 
 `
 
 type CreateFxRateParams struct {
-	HouseholdID uuid.UUID          `json:"household_id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Currency    string             `json:"currency"`
-	Rate        decimal.Decimal    `json:"rate"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Now         pgtype.Timestamptz `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Currency    string          `json:"currency"`
+	Rate        decimal.Decimal `json:"rate"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Now         dbtime.Instant  `json:"now"`
 }
 
 // Manual monthly FX rates (ADR-0002). Household-scoped; `rate` is reporting-
@@ -39,7 +39,7 @@ type CreateFxRateParams struct {
 // identity (one rate per month per currency) — to change those, delete and
 // recreate; UpdateFxRate edits only the rate.
 func (q *Queries) CreateFxRate(ctx context.Context, arg CreateFxRateParams) (FxRate, error) {
-	row := q.db.QueryRow(ctx, createFxRate,
+	row := q.db.QueryRowContext(ctx, createFxRate,
 		arg.HouseholdID,
 		arg.YearMonth,
 		arg.Currency,
@@ -76,7 +76,7 @@ type GetFxRateByIDParams struct {
 }
 
 func (q *Queries) GetFxRateByID(ctx context.Context, arg GetFxRateByIDParams) (FxRate, error) {
-	row := q.db.QueryRow(ctx, getFxRateByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getFxRateByID, arg.ID, arg.HouseholdID)
 	var i FxRate
 	err := row.Scan(
 		&i.ID,
@@ -101,7 +101,7 @@ ORDER BY year_month DESC, currency ASC
 `
 
 func (q *Queries) ListFxRatesByHousehold(ctx context.Context, householdID uuid.UUID) ([]FxRate, error) {
-	rows, err := q.db.Query(ctx, listFxRatesByHousehold, householdID)
+	rows, err := q.db.QueryContext(ctx, listFxRatesByHousehold, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +124,9 @@ func (q *Queries) ListFxRatesByHousehold(ctx context.Context, householdID uuid.U
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -159,7 +162,7 @@ ORDER BY currency
 // full set a rate can apply to - not only those currently missing one
 // (a user adds a rate for another month). Feeds the New-rate currency select.
 func (q *Queries) ListUsedForeignCurrencies(ctx context.Context, householdID uuid.UUID) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUsedForeignCurrencies, householdID)
+	rows, err := q.db.QueryContext(ctx, listUsedForeignCurrencies, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +174,9 @@ func (q *Queries) ListUsedForeignCurrencies(ctx context.Context, householdID uui
 			return nil, err
 		}
 		items = append(items, currency)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -187,16 +193,16 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreFxRateParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreFxRate undoes a delete (ADR-0058 §2). A unique_violation on the live
 // (household, year_month, currency) index means the rate was re-entered meanwhile.
 func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreFxRate,
+	result, err := q.db.ExecContext(ctx, restoreFxRate,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -205,7 +211,7 @@ func (q *Queries) RestoreFxRate(ctx context.Context, arg RestoreFxRateParams) (i
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteFxRate = `-- name: SoftDeleteFxRate :execrows
@@ -217,14 +223,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteFxRateParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteFxRate(ctx context.Context, arg SoftDeleteFxRateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteFxRate,
+	result, err := q.db.ExecContext(ctx, softDeleteFxRate,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -233,7 +239,7 @@ func (q *Queries) SoftDeleteFxRate(ctx context.Context, arg SoftDeleteFxRatePara
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateFxRate = `-- name: UpdateFxRate :one
@@ -246,15 +252,15 @@ RETURNING id, household_id, year_month, currency, rate, created_by, created_at, 
 `
 
 type UpdateFxRateParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	Rate        decimal.Decimal    `json:"rate"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID       `json:"id"`
+	HouseholdID uuid.UUID       `json:"household_id"`
+	Rate        decimal.Decimal `json:"rate"`
+	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	Now         dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateFxRate(ctx context.Context, arg UpdateFxRateParams) (FxRate, error) {
-	row := q.db.QueryRow(ctx, updateFxRate,
+	row := q.db.QueryRowContext(ctx, updateFxRate,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Rate,

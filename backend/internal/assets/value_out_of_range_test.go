@@ -20,7 +20,7 @@ func TestAssetHandlers_ValueOutOfRange(t *testing.T) {
 	count := func(t *testing.T, query string) int {
 		t.Helper()
 		var n int
-		if err := h.pool.QueryRow(context.Background(), query).Scan(&n); err != nil {
+		if err := h.pool.QueryRowContext(context.Background(), query).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n

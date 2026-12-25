@@ -15,15 +15,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/kerti/balances-v2/backend/internal/assets"
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/fxrates"
@@ -119,11 +119,11 @@ func serveCmd() error {
 		return fmt.Errorf("migrate: %w", err)
 	}
 
-	pool, err := newPool(ctx, cfg)
+	pool, err := newPool(cfg)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
-	defer pool.Close()
+	defer func() { _ = pool.Close() }()
 
 	queries := db.New(pool)
 
@@ -259,19 +259,26 @@ func serveCmd() error {
 // unbounded growth without adding meaningful DB load.
 const sessionHousekeepingInterval = 1 * time.Hour
 
-// newPool builds the serving pool with an explicit size ceiling and a
-// server-side statement timeout (#360) — pgxpool's own default (4x
-// GOMAXPROCS) has no notion of a managed Postgres provider's connection
-// limit, and an unbounded query has nothing else stopping it from holding a
-// connection (and the request goroutine waiting on it) forever.
-func newPool(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, error) {
-	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+// newPool builds the serving handle: a database/sql pool over pgx's stdlib
+// driver (ADR-0018, ADR-0060 slice 4) with an explicit size ceiling and a
+// server-side statement timeout (#360). database/sql's own default has no
+// ceiling at all, which a managed Postgres provider's connection limit does
+// not forgive, and an unbounded query has nothing else stopping it from
+// holding a connection (and the request goroutine waiting on it) forever. Idle
+// and lifetime limits keep pgxpool's defaults (30 minutes and 1 hour), so a
+// connection the provider dropped is not reused.
+func newPool(cfg *config.Config) (*sql.DB, error) {
+	connCfg, err := pgx.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
-	poolCfg.MaxConns = cfg.DBMaxConns
-	poolCfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.DBStatementTimeout.Milliseconds(), 10)
-	return pgxpool.NewWithConfig(ctx, poolCfg)
+	connCfg.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.DBStatementTimeout.Milliseconds(), 10)
+	pool := stdlib.OpenDB(*connCfg)
+	pool.SetMaxOpenConns(int(cfg.DBMaxConns))
+	pool.SetMaxIdleConns(int(cfg.DBMaxConns))
+	pool.SetConnMaxIdleTime(30 * time.Minute)
+	pool.SetConnMaxLifetime(time.Hour)
+	return pool, nil
 }
 
 func applyMigrations(ctx context.Context, dsn string) error {
@@ -371,15 +378,15 @@ func seedE2ECmd() error {
 		return fmt.Errorf("migrate: %w", err)
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	connCfg, err := pgx.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("connect db: %w", err)
+		return fmt.Errorf("parse database url: %w", err)
 	}
-	defer pool.Close()
-
-	if name := pool.Config().ConnConfig.Database; name != e2eDatabaseName {
+	if name := connCfg.Database; name != e2eDatabaseName {
 		return fmt.Errorf("refusing to seed: DATABASE_URL points at %q, expected %q", name, e2eDatabaseName)
 	}
+	pool := stdlib.OpenDB(*connCfg)
+	defer func() { _ = pool.Close() }()
 
 	if err := truncateAppTables(ctx, pool); err != nil {
 		return fmt.Errorf("truncate: %w", err)
@@ -453,7 +460,7 @@ func seedE2ECmd() error {
 	if _, err := q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        auth.HashToken(e2eSessionID),
 		UserID:    alice.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(cfg.SessionTTL), Valid: true},
+		ExpiresAt: dbtime.NewInstant(time.Now().Add(cfg.SessionTTL)),
 		UserAgent: &userAgent,
 		Now:       now,
 	}); err != nil {
@@ -471,8 +478,8 @@ func seedE2ECmd() error {
 // resetting identity sequences. The table list comes from the catalog so new
 // migrations are covered automatically. Mirrors testutil.truncateAll, kept
 // separate because that helper is test-only (takes *testing.T).
-func truncateAppTables(ctx context.Context, pool *pgxpool.Pool) error {
-	rows, err := pool.Query(ctx, `
+func truncateAppTables(ctx context.Context, pool *sql.DB) error {
+	rows, err := pool.QueryContext(ctx, `
 		SELECT tablename FROM pg_tables
 		WHERE schemaname = 'public' AND tablename <> 'goose_db_version'`)
 	if err != nil {
@@ -482,12 +489,12 @@ func truncateAppTables(ctx context.Context, pool *pgxpool.Pool) error {
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return fmt.Errorf("scan table name: %w", err)
 		}
 		tables = append(tables, `"`+name+`"`)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate tables: %w", err)
 	}
@@ -496,7 +503,7 @@ func truncateAppTables(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 
 	stmt := "TRUNCATE " + strings.Join(tables, ", ") + " RESTART IDENTITY CASCADE"
-	if _, err := pool.Exec(ctx, stmt); err != nil {
+	if _, err := pool.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("truncate: %w", err)
 	}
 	return nil

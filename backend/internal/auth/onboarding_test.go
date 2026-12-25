@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -38,7 +38,7 @@ func mustBeginHandshakeWithHint(t *testing.T, h *authHarness, sub, email, name s
 		DisplayName:      name,
 		SeedLocale:       "en-GB",
 		HintInvitationID: hint,
-		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt:        dbtime.NewInstant(expiresAt),
 		Now:              testutil.Now(),
 	})
 	if err != nil {

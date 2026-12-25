@@ -447,7 +447,7 @@ func TestBond_WindowWritePathsTenancy(t *testing.T) {
 	wantErr(t, "bob adds a Buy", err, repo.ErrNotFound)
 
 	var live int
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`,
 		b.Investment.ID).Scan(&live); err != nil || live != 1 {
 		t.Fatalf("alice's ledger must be untouched by bob: live=%d err=%v", live, err)
@@ -460,7 +460,7 @@ func TestBond_WindowWritePathsTenancy(t *testing.T) {
 	if err := r.DeleteInvestmentTransaction(aliceCtx, buy.ID); err != nil {
 		t.Fatalf("alice deletes her Buy: %v", err)
 	}
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`,
 		b.Investment.ID).Scan(&live); err != nil || live != 0 {
 		t.Fatalf("alice's delete must archive the row: live=%d err=%v", live, err)

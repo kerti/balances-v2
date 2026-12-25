@@ -2,6 +2,7 @@ package investments_test
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -28,7 +28,7 @@ var fakeNow = func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.U
 type handlerHarness struct {
 	router *chi.Mux
 	user   db.User
-	pool   *pgxpool.Pool
+	pool   *sql.DB
 }
 
 func newHarness(t *testing.T) *handlerHarness {

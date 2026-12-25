@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,10 +29,10 @@ WHERE s.asset_id = $1
 `
 
 type CascadeRestoreAssetSnapshotsParams struct {
-	AssetID     uuid.UUID          `json:"asset_id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	AssetID     uuid.UUID      `json:"asset_id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // CascadeRestoreAssetSnapshots is the child half of a position undo-delete. It
@@ -41,7 +42,7 @@ type CascadeRestoreAssetSnapshotsParams struct {
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteAssetSnapshots.
 func (q *Queries) CascadeRestoreAssetSnapshots(ctx context.Context, arg CascadeRestoreAssetSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreAssetSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeRestoreAssetSnapshots,
 		arg.AssetID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -50,7 +51,7 @@ func (q *Queries) CascadeRestoreAssetSnapshots(ctx context.Context, arg CascadeR
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const cascadeSoftDeleteAssetSnapshots = `-- name: CascadeSoftDeleteAssetSnapshots :execrows
@@ -67,10 +68,10 @@ WHERE s.asset_id = $1
 `
 
 type CascadeSoftDeleteAssetSnapshotsParams struct {
-	AssetID     uuid.UUID          `json:"asset_id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	AssetID     uuid.UUID      `json:"asset_id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // CascadeSoftDeleteAssetSnapshots tombstones every live snapshot of one asset,
@@ -84,7 +85,7 @@ type CascadeSoftDeleteAssetSnapshotsParams struct {
 // `deleted_at` as the discriminator so it cannot resurrect children the user
 // deleted by hand (INV-SOFT-DELETE-12).
 func (q *Queries) CascadeSoftDeleteAssetSnapshots(ctx context.Context, arg CascadeSoftDeleteAssetSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteAssetSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteAssetSnapshots,
 		arg.AssetID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -93,7 +94,7 @@ func (q *Queries) CascadeSoftDeleteAssetSnapshots(ctx context.Context, arg Casca
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const createAssetSnapshot = `-- name: CreateAssetSnapshot :one
@@ -113,17 +114,17 @@ RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, c
 `
 
 type CreateAssetSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Supersedes  *uuid.UUID         `json:"supersedes"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Supersedes  *uuid.UUID      `json:"supersedes"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // All snapshot queries verify the parent asset belongs to the requesting
@@ -134,7 +135,7 @@ type CreateAssetSnapshotParams struct {
 // on a 0-value close row it names the snapshot that row displaced. Every
 // user-facing create leaves it NULL.
 func (q *Queries) CreateAssetSnapshot(ctx context.Context, arg CreateAssetSnapshotParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, createAssetSnapshot,
+	row := q.db.QueryRowContext(ctx, createAssetSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,
@@ -187,7 +188,7 @@ type GetAssetForImportRow struct {
 // ErrNoRows means the asset doesn't exist in this household (or is deleted),
 // which the repo maps to ErrNotFound -> 404.
 func (q *Queries) GetAssetForImport(ctx context.Context, arg GetAssetForImportParams) (GetAssetForImportRow, error) {
-	row := q.db.QueryRow(ctx, getAssetForImport, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getAssetForImport, arg.ID, arg.HouseholdID)
 	var i GetAssetForImportRow
 	err := row.Scan(&i.DisplayName, &i.NativeCurrency)
 	return i, err
@@ -210,7 +211,7 @@ type GetAssetSnapshotAnyStateParams struct {
 // through its parent. The undo-replace path needs it to tell "no such row in this
 // household" (not found) from "exists but is no longer live" (conflict).
 func (q *Queries) GetAssetSnapshotAnyState(ctx context.Context, arg GetAssetSnapshotAnyStateParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, getAssetSnapshotAnyState, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getAssetSnapshotAnyState, arg.ID, arg.HouseholdID)
 	var i AssetSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -272,7 +273,7 @@ type GetAssetSnapshotAtMonthParams struct {
 // while the Position was terminated, and yields, in `supersedes`, the row to put
 // back.
 func (q *Queries) GetAssetSnapshotAtMonth(ctx context.Context, arg GetAssetSnapshotAtMonthParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, getAssetSnapshotAtMonth, arg.AssetID, arg.YearMonth, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getAssetSnapshotAtMonth, arg.AssetID, arg.YearMonth, arg.HouseholdID)
 	var i AssetSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -308,7 +309,7 @@ type GetAssetSnapshotByIDParams struct {
 }
 
 func (q *Queries) GetAssetSnapshotByID(ctx context.Context, arg GetAssetSnapshotByIDParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, getAssetSnapshotByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getAssetSnapshotByID, arg.ID, arg.HouseholdID)
 	var i AssetSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -347,7 +348,7 @@ type ListAssetSnapshotsByAssetIDsParams struct {
 // (epic #204). Ascending order is what AssetTimeSeries' carry-forward sampling
 // relies on; mirrors ListInvestmentSnapshotsByInvestmentIDs.
 func (q *Queries) ListAssetSnapshotsByAssetIDs(ctx context.Context, arg ListAssetSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listAssetSnapshotsByAssetIDs, arg.HouseholdID, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listAssetSnapshotsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +374,9 @@ func (q *Queries) ListAssetSnapshotsByAssetIDs(ctx context.Context, arg ListAsse
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -397,7 +401,7 @@ type ListAssetSnapshotsForAssetParams struct {
 }
 
 func (q *Queries) ListAssetSnapshotsForAsset(ctx context.Context, arg ListAssetSnapshotsForAssetParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listAssetSnapshotsForAsset, arg.AssetID, arg.HouseholdID)
+	rows, err := q.db.QueryContext(ctx, listAssetSnapshotsForAsset, arg.AssetID, arg.HouseholdID)
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +427,9 @@ func (q *Queries) ListAssetSnapshotsForAsset(ctx context.Context, arg ListAssetS
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -454,7 +461,7 @@ type ListEligibleAssetIDsForMonthParams struct {
 // (enter last month for an account added today) — the per-position dialog has
 // no such guard either.
 func (q *Queries) ListEligibleAssetIDsForMonth(ctx context.Context, arg ListEligibleAssetIDsForMonthParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listEligibleAssetIDsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleAssetIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +473,9 @@ func (q *Queries) ListEligibleAssetIDsForMonth(ctx context.Context, arg ListElig
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -503,7 +513,7 @@ type ListEligibleAssetsForMonthRow struct {
 // the subtype strings sort bank_account < property < vehicle, the order the
 // entry view presents.
 func (q *Queries) ListEligibleAssetsForMonth(ctx context.Context, arg ListEligibleAssetsForMonthParams) ([]ListEligibleAssetsForMonthRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleAssetsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleAssetsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -522,6 +532,9 @@ func (q *Queries) ListEligibleAssetsForMonth(ctx context.Context, arg ListEligib
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -553,7 +566,7 @@ type ListLatestSnapshotsByAssetIDsParams struct {
 // keeps rank 1; it is valid on both engines (ADR-0060 R5). The household filter
 // is in SQL even though callers pass ids from a household-scoped list.
 func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, arg ListLatestSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDs, arg.HouseholdID, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -579,6 +592,9 @@ func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, arg ListLat
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -619,7 +635,7 @@ type ListLatestSnapshotsByAssetIDsAsOfMonthRow struct {
 // entry list. Month-bounded so a value entered ahead of the target does not
 // leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByAssetIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByAssetIDsAsOfMonthParams) ([]ListLatestSnapshotsByAssetIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByAssetIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -631,6 +647,9 @@ func (q *Queries) ListLatestSnapshotsByAssetIDsAsOfMonth(ctx context.Context, ar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -652,10 +671,10 @@ WHERE s.id = $3
 `
 
 type RestoreAssetSnapshotParams struct {
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 // RestoreAssetSnapshot lifts the tombstone off an archived snapshot. Two callers
@@ -666,7 +685,7 @@ type RestoreAssetSnapshotParams struct {
 // the user deleted or replaced, where a violation is the "slot was re-filled"
 // answer and the repo maps it to ErrUndoSlotTaken.
 func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreAssetSnapshot,
+	result, err := q.db.ExecContext(ctx, restoreAssetSnapshot,
 		arg.UpdatedBy,
 		arg.Now,
 		arg.ID,
@@ -675,7 +694,7 @@ func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnap
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteAssetSnapshot = `-- name: SoftDeleteAssetSnapshot :execrows
@@ -692,14 +711,14 @@ WHERE s.id = $1
 `
 
 type SoftDeleteAssetSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteAssetSnapshot(ctx context.Context, arg SoftDeleteAssetSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteAssetSnapshot,
+	result, err := q.db.ExecContext(ctx, softDeleteAssetSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -708,7 +727,7 @@ func (q *Queries) SoftDeleteAssetSnapshot(ctx context.Context, arg SoftDeleteAss
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateAssetSnapshot = `-- name: UpdateAssetSnapshot :one
@@ -729,18 +748,18 @@ RETURNING s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.
 `
 
 type UpdateAssetSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID       `json:"id"`
+	HouseholdID uuid.UUID       `json:"household_id"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	Now         dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateAssetSnapshot(ctx context.Context, arg UpdateAssetSnapshotParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, updateAssetSnapshot,
+	row := q.db.QueryRowContext(ctx, updateAssetSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Amount,
@@ -793,16 +812,16 @@ RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, c
 `
 
 type UpsertAssetSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // UpsertAssetSnapshot inserts a snapshot or, when one already exists for the
@@ -811,7 +830,7 @@ type UpsertAssetSnapshotParams struct {
 // partial unique index, so its predicate (deleted_at IS NULL) is repeated.
 // created_by is only set on insert; updated_by always.
 func (q *Queries) UpsertAssetSnapshot(ctx context.Context, arg UpsertAssetSnapshotParams) (AssetSnapshot, error) {
-	row := q.db.QueryRow(ctx, upsertAssetSnapshot,
+	row := q.db.QueryRowContext(ctx, upsertAssetSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,

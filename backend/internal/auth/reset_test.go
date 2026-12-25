@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
@@ -163,7 +163,7 @@ func TestPasswordReset_Expired(t *testing.T) {
 	if _, err := h.q.CreatePasswordResetToken(context.Background(), db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true},
+		ExpiresAt: dbtime.NewInstant(time.Now().Add(-time.Minute)),
 		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired token: %v", err)
@@ -209,7 +209,7 @@ func TestPasswordReset_RevokesOtherSessions(t *testing.T) {
 	old, err := h.q.CreateSession(context.Background(), db.CreateSessionParams{
 		ID:        HashToken("old-session-id"),
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		ExpiresAt: dbtime.NewInstant(time.Now().Add(time.Hour)),
 		Now:       testutil.Now(),
 	})
 	if err != nil {
@@ -262,7 +262,7 @@ func TestPasswordReset_NoOpWhenEmailDisabled(t *testing.T) {
 	}
 	// No token row was minted.
 	var count int
-	if err := h.pool.QueryRow(context.Background(),
+	if err := h.pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", user.ID).Scan(&count); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
@@ -332,7 +332,7 @@ func TestPasswordReset_RequestInvalidEmailNoOp(t *testing.T) {
 		t.Errorf("invalid email: no mail should be sent, got %d", len(msgs))
 	}
 	var count int
-	if err := h.pool.QueryRow(context.Background(),
+	if err := h.pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM password_reset_tokens").Scan(&count); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
@@ -358,7 +358,7 @@ func TestPasswordReset_RequestEmailFailureStillGeneric(t *testing.T) {
 
 	// The token is still persisted even though delivery failed.
 	var count int
-	if err := h.pool.QueryRow(context.Background(),
+	if err := h.pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", user.ID).Scan(&count); err != nil {
 		t.Fatalf("count tokens: %v", err)
 	}
@@ -394,13 +394,13 @@ func TestPasswordReset_PreviewUsedToken(t *testing.T) {
 	if _, err := h.q.CreatePasswordResetToken(context.Background(), db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		ExpiresAt: dbtime.NewInstant(time.Now().Add(time.Hour)),
 		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed token: %v", err)
 	}
 	// Mark it used without deleting it, so the preview sees a present-but-spent row.
-	if _, err := h.pool.Exec(context.Background(),
+	if _, err := h.pool.ExecContext(context.Background(),
 		"UPDATE password_reset_tokens SET used_at = now() WHERE token_hash = $1", tokenHash); err != nil {
 		t.Fatalf("mark token used: %v", err)
 	}

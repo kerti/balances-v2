@@ -7,7 +7,7 @@ sql:
       go:
         package: "db"
         out: "internal/db"
-        sql_package: "pgx/v5"
+        sql_package: "database/sql"
         emit_pointers_for_null_types: true
         emit_json_tags: true
         overrides:
@@ -41,3 +41,44 @@ sql:
               import: "time"
               type: "Time"
               pointer: true
+          - db_type: "pg_catalog.timestamptz"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          # a ::timestamptz cast (the MAX() watermarks) names the type without the schema
+          - db_type: "timestamptz"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - db_type: "timestamptz"
+            nullable: true
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          # emit_pointers_for_null_types has no effect under database/sql, which
+          # would emit sql.NullString / sql.NullInt32; these keep a nullable
+          # column a pointer, as it was under pgx.
+          - db_type: "text"
+            nullable: true
+            go_type:
+              type: "string"
+              pointer: true
+          - db_type: "pg_catalog.int4"
+            nullable: true
+            go_type:
+              type: "int32"
+              pointer: true
+          # database/sql would emit json.RawMessage, which marshals as raw JSON where
+          # []byte marshals as base64; keep the pgx-era Go type.
+          - db_type: "jsonb"
+            go_type:
+              type: "[]byte"
+          - db_type: "jsonb"
+            nullable: true
+            go_type:
+              type: "[]byte"

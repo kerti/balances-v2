@@ -5,9 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // ref is an arbitrary fixed instant the clock-boundary tests pin against, so
@@ -15,7 +14,7 @@ import (
 // than the wall clock — the whole point of the injectable-now seam (#368).
 var ref = time.Date(2026, 7, 11, 12, 0, 0, 0, time.UTC)
 
-func tsAt(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+func tsAt(t time.Time) dbtime.Instant { return dbtime.NewInstant(t) }
 
 // TestResetTokenUsable_ExpiryBoundary pins the reset-token expiry edge: a token
 // is usable strictly before its expires_at, and the instant it is reached (or

@@ -52,6 +52,25 @@ Not ADRs because they're tactical, but load-bearing:
   every `ORDER BY` on an instant ends in `, id`, and a staleness check counts equality as stale
   (`needsRegen`). "This month" is `currentMonthIn`: the first of the month at the clock in the requesting
   User's `time_zone`, never the database session's.
+- **The data layer is `database/sql`** (ADR-0018 amendment, ADR-0060 slice 4): repos hold a `*sql.DB`,
+  a transaction is `*sql.Tx` (`dbtx.Tx` embeds one: hand `tx.Tx` to `Queries.WithTx`), no-row is
+  `sql.ErrNoRows`. A column that holds an instant is `dbtime.Instant` (`{Time, Valid}`, always UTC, the
+  `Valid` flag is NULL) and the clock hands one over as `dbtx.Timestamp` / `tx.Now`; never a bare
+  `time.Time` for an instant. `dbtime.Date` is the calendar-day type that replaces `time.Time` for date
+  columns at the swap (slice 6); date columns are still `time.Time` until then. `Instant.Truncated()` is the
+  millisecond cut the swap applies on write; on Postgres nothing truncates. An id-array parameter is
+  wrapped in `lib/pq`'s `pq.Array` by the generated code until slice 6's `sqlc.slice`; never hand-wrap one.
+  `sqlc.yaml` overrides keep a nullable `text`/`int4` a pointer and `jsonb` a `[]byte`, because
+  `database/sql` would otherwise emit `sql.NullString` and `json.RawMessage`.
+- **Database errors are read through `internal/dberr`, and nowhere else.** `dberr.Classify(err)` returns
+  unique, primary key, check or foreign key (`dberr.IsUnique` for the common case); never match a SQLSTATE, a
+  constraint's name or the message text, because SQLite's errors carry no constraint name (ADR-0060 R5). A rule
+  that needs to know *which* unique index or CHECK fired is checked in Go before the write (the as-of-in-month
+  rule is `checkAsOfInMonth`, the one-live-Snapshot-per-month rule is a read of `Get*SnapshotAtMonth` in the
+  create's own transaction, both in `repo/snapshot_check.go`); the constraint stays as the backstop, and a
+  violation nobody expected is a wrapped 500, never a guessed 409. A pre-check runs after the ownership read, so
+  a foreign id is a 404 whatever the date or the month say. Mapping a violation to a sentinel is fine only where
+  the table has exactly one constraint of that kind that can fire (a tag's name, an FX rate's month).
 - **Snapshot UI is split by shape (three forks).** Amount-only (asset, liability, receivable) →
   `Create/EditSnapshotDialog` + `SnapshotRow`. Quantity+price (stock, mutual_fund, gold) →
   `Create/EditQuantityPriceSnapshotDialog` + `QuantityPriceSnapshotRow`. Accrued-interest (bond,
@@ -230,8 +249,9 @@ Not ADRs because they're tactical, but load-bearing:
   React remounts on entity switch. Within the same entity, form state persists across
   open/cancel/reopen — by design.
 - **Defer cleanup that returns an error must swallow it explicitly**: `defer func() { _ =
-  tx.Rollback(ctx) }()`. Applies to `pgxpool.Tx.Rollback` and `sql.DB.Close()`. errcheck catches the
-  bare form.
+  tx.Rollback() }()`. Applies to `sql.Tx.Rollback` (which takes no context, unlike pgx's), `sql.DB.Close()`
+  and `sql.Rows.Close()`. errcheck catches the bare form. `Rollback` after a successful `Commit` is a
+  no-op returning `sql.ErrTxDone`, which is why the swallow is safe.
 - **E2E selectors use `data-testid` over structural DOM traversal.** Specs target interacted/asserted
   elements via `page.getByTestId('...')` with a matching `data-testid` on the DOM node, never tag/CSS
   locators or `.filter({hasText})` chains. Test IDs are an explicit component↔spec contract that

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -9,10 +10,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dberr"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
@@ -49,7 +49,7 @@ func (h *Handlers) handleLocalInvitePreview(w http.ResponseWriter, r *http.Reque
 
 	invite, err := h.q.GetInvitationByTokenHash(ctx, HashToken(token))
 	if err != nil || !inviteAcceptable(invite, h.now()) {
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("invite preview: lookup", "err", err)
 			httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 			return
@@ -160,13 +160,13 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 	if err != nil {
 		return db.User{}, err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck // no-op after a successful Commit
+	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
 
-	qtx := h.q.WithTx(tx)
+	qtx := h.q.WithTx(tx.Tx)
 
 	invite, err := qtx.ConsumeInvitationByTokenHash(ctx, db.ConsumeInvitationByTokenHashParams{TokenHash: tokenHash, Now: tx.Now})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return db.User{}, errInviteNotAcceptable
 		}
 		return db.User{}, err
@@ -184,7 +184,7 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 		Now:         tx.Now,
 	})
 	if err != nil {
-		if isUniqueViolation(err) {
+		if dberr.IsUnique(err) {
 			return db.User{}, errInviteEmailTaken
 		}
 		return db.User{}, err
@@ -198,7 +198,7 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 		return db.User{}, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return db.User{}, err
 	}
 	return user, nil
@@ -212,9 +212,4 @@ func inviteAcceptable(inv db.HouseholdInvitation, now time.Time) bool {
 		return false
 	}
 	return inv.ExpiresAt.Valid && inv.ExpiresAt.Time.After(now)
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

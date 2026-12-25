@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -33,7 +34,7 @@ type CreateVehicleDetailsParams struct {
 }
 
 func (q *Queries) CreateVehicleDetails(ctx context.Context, arg CreateVehicleDetailsParams) (VehicleDetail, error) {
-	row := q.db.QueryRow(ctx, createVehicleDetails,
+	row := q.db.QueryRowContext(ctx, createVehicleDetails,
 		arg.AssetID,
 		arg.VehicleType,
 		arg.Make,
@@ -62,7 +63,7 @@ WHERE asset_id = $1
 `
 
 func (q *Queries) GetVehicleDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (VehicleDetail, error) {
-	row := q.db.QueryRow(ctx, getVehicleDetailsByAssetID, assetID)
+	row := q.db.QueryRowContext(ctx, getVehicleDetailsByAssetID, assetID)
 	var i VehicleDetail
 	err := row.Scan(
 		&i.AssetID,
@@ -90,7 +91,7 @@ type ListVehicleDetailsByAssetIDsParams struct {
 }
 
 func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, arg ListVehicleDetailsByAssetIDsParams) ([]VehicleDetail, error) {
-	rows, err := q.db.Query(ctx, listVehicleDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listVehicleDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +111,9 @@ func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, arg ListVehi
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -140,7 +144,7 @@ type UpdateVehicleDetailsParams struct {
 }
 
 func (q *Queries) UpdateVehicleDetails(ctx context.Context, arg UpdateVehicleDetailsParams) (VehicleDetail, error) {
-	row := q.db.QueryRow(ctx, updateVehicleDetails,
+	row := q.db.QueryRowContext(ctx, updateVehicleDetails,
 		arg.AssetID,
 		arg.VehicleType,
 		arg.Make,

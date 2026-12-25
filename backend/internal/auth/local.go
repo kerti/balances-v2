@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -10,10 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
@@ -100,7 +99,7 @@ func (h *Handlers) handleLocalRegister(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.q.GetUserByEmail(ctx, email); err == nil {
 		httperr.Write(w, http.StatusConflict, httperr.CodeEmailTaken, nil)
 		return
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		slog.Error("local register: lookup email", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return
@@ -260,7 +259,7 @@ func (h *Handlers) beginLocalOnboarding(ctx context.Context, w http.ResponseWrit
 		SeedLocale:       seedLocale,
 		HintInvitationID: nil,
 		PasswordHash:     &passwordHash,
-		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt:        dbtime.NewInstant(expiresAt),
 		Now:              dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return err

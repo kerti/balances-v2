@@ -2,11 +2,11 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/repo"
@@ -166,14 +166,14 @@ func demoHoldings(months []time.Time, trades []demoTrade) (held []int64, deals [
 // first-time visitor can see every position type, tag breakdown, income
 // category, a year-over-year comparison and every chart range in action rather
 // than an empty-feeling dashboard.
-func seedDemoData(ctx context.Context, pool *pgxpool.Pool, ownerID, member2ID uuid.UUID) error {
+func seedDemoData(ctx context.Context, pool *sql.DB, ownerID, member2ID uuid.UUID) error {
 	return seedDemoDataAt(ctx, pool, ownerID, member2ID, time.Now())
 }
 
 // seedDemoDataAt is seedDemoData with "now" injected, so tests can seed the
 // window at fixed dates (a January and a December exercise both ends of the
 // table calendar).
-func seedDemoDataAt(ctx context.Context, pool *pgxpool.Pool, ownerID, member2ID uuid.UUID, now time.Time) error {
+func seedDemoDataAt(ctx context.Context, pool *sql.DB, ownerID, member2ID uuid.UUID, now time.Time) error {
 	months := demoMonthsAt(now)
 	tags, err := seedDemoTags(ctx, pool)
 	if err != nil {
@@ -202,7 +202,7 @@ func seedDemoDataAt(ctx context.Context, pool *pgxpool.Pool, ownerID, member2ID 
 // it runs off stored figures rather than only the assumed_annual_inflation
 // fallback. Only the last three years are entered, leaving the older months
 // empty to exercise the fallback too.
-func seedDemoInflation(ctx context.Context, pool *pgxpool.Pool, months []time.Time) error {
+func seedDemoInflation(ctx context.Context, pool *sql.DB, months []time.Time) error {
 	rates := repo.NewInflationRateRepo(pool)
 	for i, ym := range months {
 		hundredths := demoInflation.at(months, i)
@@ -223,7 +223,7 @@ func seedDemoInflation(ctx context.Context, pool *pgxpool.Pool, months []time.Ti
 // spanning the fixed swatch palette, so the Tag-breakdown report has more
 // than one slice to show. Not every seeded Position gets one — a few stay
 // Untagged so that bucket renders too.
-func seedDemoTags(ctx context.Context, pool *pgxpool.Pool) (map[string]uuid.UUID, error) {
+func seedDemoTags(ctx context.Context, pool *sql.DB) (map[string]uuid.UUID, error) {
 	tagRepo := repo.NewTagRepo(pool)
 	defs := []struct{ name, color string }{
 		{"Emergency Fund", "#3b82f6"},
@@ -247,7 +247,7 @@ func seedDemoTags(ctx context.Context, pool *pgxpool.Pool) (map[string]uuid.UUID
 // (flipped on in resetDemoHousehold) needs to convert the few USD-denominated
 // Positions into the IDR-reporting nw_total — one entered rate per month, so the
 // Settings "Exchange rates" card has a real history to show.
-func seedDemoFxRates(ctx context.Context, pool *pgxpool.Pool, months []time.Time) error {
+func seedDemoFxRates(ctx context.Context, pool *sql.DB, months []time.Time) error {
 	fxRates := repo.NewFxRateRepo(pool)
 	for i, ym := range months {
 		if _, err := fxRates.CreateFxRate(ctx, repo.CreateFxRateParams{
@@ -481,7 +481,7 @@ func seedReceivableSnapshots(ctx context.Context, receivables *repo.ReceivableRe
 // January, the Rental Apartment each July); vehicles depreciate a little each
 // month. Property/vehicle purchases are not seeded: both exist when the window
 // opens, so no month's living expenses has to absorb an acquisition.
-func seedDemoAssets(ctx context.Context, pool *pgxpool.Pool, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
+func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
 	assets := repo.NewAssetRepo(pool)
 	tagRepo := repo.NewTagRepo(pool)
 	nowYear := months[len(months)-1].Year()
@@ -661,7 +661,7 @@ func seedDemoAssets(ctx context.Context, pool *pgxpool.Pool, months []time.Time,
 // deposits) and start there. Stock/MutualFund/Gold prices sit at realistic
 // market levels (rescaling a real per-share/per-gram price would look wrong to
 // anyone who knows it) — the modest-household rescale shrinks the quantity held.
-func seedDemoInvestments(ctx context.Context, pool *pgxpool.Pool, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
+func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
 	investments := repo.NewInvestmentRepo(pool)
 	tagRepo := repo.NewTagRepo(pool)
 
@@ -1011,7 +1011,7 @@ func seedDemoInvestments(ctx context.Context, pool *pgxpool.Pool, months []time.
 // institutional) and two Receivables, each with the snapshot trail from its
 // table. The mortgage amortises on a fixed instalment; the personal loan, the
 // loan to a friend and the USD invoice move in sporadic chunks, flat in between.
-func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *pgxpool.Pool, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
+func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *sql.DB, months []time.Time, ownerID, member2ID uuid.UUID, tags map[string]uuid.UUID) error {
 	liabilities := repo.NewLiabilityRepo(pool)
 	receivables := repo.NewReceivableRepo(pool)
 	tagRepo := repo.NewTagRepo(pool)
@@ -1108,7 +1108,7 @@ func (o demoOwner) ownership(ownerID, member2ID uuid.UUID) (string, *uuid.UUID) 
 // history, a monthly bank Interest, and the dated events (THR, year-end bonus
 // and incidental one-offs across every other category — ADR-0008) so the
 // income-statement view has real category variety.
-func seedDemoIncome(ctx context.Context, pool *pgxpool.Pool, months []time.Time, ownerID, member2ID uuid.UUID) error {
+func seedDemoIncome(ctx context.Context, pool *sql.DB, months []time.Time, ownerID, member2ID uuid.UUID) error {
 	income := repo.NewIncomeRepo(pool)
 
 	monthly := []struct {

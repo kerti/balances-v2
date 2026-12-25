@@ -19,7 +19,7 @@ WHERE token_hash = $1;
 -- name: ConsumePasswordResetToken :one
 -- Single-use atomic consume for the emailed reset (#282): marks the token used
 -- iff it is still unused AND unexpired, returning the row. A consumed / expired
--- token matches zero rows (pgx.ErrNoRows), so a reset link works exactly once —
+-- token matches zero rows (sql.ErrNoRows), so a reset link works exactly once —
 -- the guard is the WHERE, not a prior read. Mirrors ConsumeInvitationByTokenHash.
 UPDATE password_reset_tokens
 SET used_at = sqlc.arg(now)

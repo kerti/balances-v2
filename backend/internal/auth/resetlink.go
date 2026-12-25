@@ -2,13 +2,12 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -57,7 +56,7 @@ func MintResetPasswordLink(ctx context.Context, q *db.Queries, frontendURL, rawE
 
 	user, err := q.GetUserByEmail(ctx, email)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", time.Time{}, ErrNoLocalAccount
 		}
 		return "", time.Time{}, err
@@ -77,7 +76,7 @@ func MintResetPasswordLink(ctx context.Context, q *db.Queries, frontendURL, rawE
 	if _, err := q.CreatePasswordResetToken(ctx, db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt: dbtime.NewInstant(expiresAt),
 		Now:       dbtx.Timestamp(now),
 	}); err != nil {
 		return "", time.Time{}, err

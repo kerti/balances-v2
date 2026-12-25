@@ -2,13 +2,13 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -111,7 +111,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		t.Fatalf("rebuild reports: %v", err)
 	}
 
-	rows, err := tdb.Pool.Query(ctx, `
+	rows, err := tdb.Pool.QueryContext(ctx, `
 		SELECT year_month, derived_living_expenses, investment_return_total,
 		       nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments,
 		       COALESCE((SELECT array_agg(e->>'name' ORDER BY e->>'name') FROM jsonb_array_elements(stale_positions) e), '{}'),
@@ -122,7 +122,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	if err != nil {
 		t.Fatalf("query monthly reports: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	const (
 		lowerBound = 3_000_000.0  // no month should read as near-zero/negative spending
@@ -229,7 +229,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	// cash balance would betray the reconciliation as fiction — and no seeded
 	// snapshot, of any group, is negative.
 	var minChecking decimal.Decimal
-	if err := tdb.Pool.QueryRow(ctx, `
+	if err := tdb.Pool.QueryRowContext(ctx, `
 		SELECT MIN(s.amount)
 		FROM asset_snapshots s
 		JOIN assets a ON a.id = s.asset_id
@@ -241,7 +241,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 		t.Errorf("Everyday Checking dips to %s — the cash plug goes insolvent", minChecking)
 	}
 	var negatives int
-	if err := tdb.Pool.QueryRow(ctx, `
+	if err := tdb.Pool.QueryRowContext(ctx, `
 		SELECT (SELECT count(*) FROM asset_snapshots s JOIN assets p ON p.id = s.asset_id WHERE p.household_id = $1 AND s.amount < 0)
 		     + (SELECT count(*) FROM liability_snapshots s JOIN liabilities p ON p.id = s.liability_id WHERE p.household_id = $1 AND s.amount < 0)
 		     + (SELECT count(*) FROM receivable_snapshots s JOIN receivables p ON p.id = s.receivable_id WHERE p.household_id = $1 AND s.amount < 0)
@@ -258,7 +258,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	// ledger" property at the heart of the #497 fix (and the frontend
 	// reconcileQuantity banner). This is what keeps the engine's return a clean
 	// price movement rather than a phantom loss.
-	qtyRows, err := tdb.Pool.Query(ctx, `
+	qtyRows, err := tdb.Pool.QueryContext(ctx, `
 		SELECT i.display_name, s.year_month, s.quantity,
 		       COALESCE((SELECT SUM(CASE t.transaction_type
 		                              WHEN 'buy'  THEN t.quantity
@@ -274,7 +274,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	if err != nil {
 		t.Fatalf("query quantity tally: %v", err)
 	}
-	defer qtyRows.Close()
+	defer func() { _ = qtyRows.Close() }()
 
 	held := map[string]int{}
 	for qtyRows.Next() {
@@ -348,7 +348,7 @@ func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 	months := demoMonthsAt(time.Now())
 	var first, last time.Time
 	var distinct int
-	if err := tdb.Pool.QueryRow(ctx, `
+	if err := tdb.Pool.QueryRowContext(ctx, `
 		SELECT MIN(s.year_month), MAX(s.year_month), COUNT(DISTINCT s.year_month)
 		FROM asset_snapshots s JOIN assets a ON a.id = s.asset_id
 		WHERE a.household_id = $1 AND a.display_name = 'Everyday Checking'`, household.ID).Scan(&first, &last, &distinct); err != nil {
@@ -360,7 +360,7 @@ func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 			months[0].Format("2006-01"), months[len(months)-1].Format("2006-01"))
 	}
 	var positions int
-	if err := tdb.Pool.QueryRow(ctx, `
+	if err := tdb.Pool.QueryRowContext(ctx, `
 		SELECT (SELECT count(*) FROM assets WHERE household_id = $1)
 		     + (SELECT count(*) FROM investments WHERE household_id = $1)
 		     + (SELECT count(*) FROM liabilities WHERE household_id = $1)
@@ -381,14 +381,14 @@ type positionRow struct {
 	rolledFrom *uuid.UUID
 }
 
-func positionByName(t *testing.T, pool *pgxpool.Pool, table string, hid uuid.UUID, name string) positionRow {
+func positionByName(t *testing.T, pool *sql.DB, table string, hid uuid.UUID, name string) positionRow {
 	t.Helper()
 	var r positionRow
 	rolled := "NULL::uuid"
 	if table == "investments" {
 		rolled = "rolled_from_investment_id"
 	}
-	if err := pool.QueryRow(context.Background(),
+	if err := pool.QueryRowContext(context.Background(),
 		"SELECT id, status, terminated_at, termination_note, "+rolled+" FROM "+table+
 			" WHERE household_id = $1 AND display_name = $2 AND deleted_at IS NULL", hid, name,
 	).Scan(&r.id, &r.status, &r.terminated, &r.note, &r.rolledFrom); err != nil {
@@ -398,14 +398,14 @@ func positionByName(t *testing.T, pool *pgxpool.Pool, table string, hid uuid.UUI
 }
 
 // snapshotMonths lists a position's live snapshot months with their amounts.
-func snapshotMonths(t *testing.T, pool *pgxpool.Pool, table, fk string, id uuid.UUID) (months []time.Time, amounts []decimal.Decimal) {
+func snapshotMonths(t *testing.T, pool *sql.DB, table, fk string, id uuid.UUID) (months []time.Time, amounts []decimal.Decimal) {
 	t.Helper()
-	rows, err := pool.Query(context.Background(),
+	rows, err := pool.QueryContext(context.Background(),
 		"SELECT year_month, amount FROM "+table+" WHERE "+fk+" = $1 AND deleted_at IS NULL ORDER BY year_month", id)
 	if err != nil {
 		t.Fatalf("%s snapshots: %v", table, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var ym time.Time
 		var amt decimal.Decimal
@@ -422,7 +422,7 @@ func snapshotMonths(t *testing.T, pool *pgxpool.Pool, table, fk string, id uuid.
 // lifecycle path (ADR-0052 §1): the terminal status and date, a zero close
 // snapshot in the termination month, and nothing after it. before is the number
 // of months recorded ahead of the close.
-func assertClosedAt(t *testing.T, pool *pgxpool.Pool, table, snapTable, fk string, p positionRow, wantStatus string, closedAt time.Time, before int) {
+func assertClosedAt(t *testing.T, pool *sql.DB, table, snapTable, fk string, p positionRow, wantStatus string, closedAt time.Time, before int) {
 	t.Helper()
 	label := fmt.Sprintf("%s %s", table, p.id)
 	if p.status != wantStatus || p.terminated == nil || !p.terminated.Equal(closedAt) {
@@ -455,9 +455,9 @@ type txnRow struct {
 	principalDisp, interestDisp *string
 }
 
-func transactionsOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, typ string) []txnRow {
+func transactionsOf(t *testing.T, pool *sql.DB, id uuid.UUID, typ string) []txnRow {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.QueryContext(context.Background(), `
 		SELECT transaction_type, transaction_date, amount, quantity, price_per_unit,
 		       principal_amount, interest_amount, principal_disposition, interest_disposition
 		FROM investment_transactions
@@ -466,7 +466,7 @@ func transactionsOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, typ string) 
 	if err != nil {
 		t.Fatalf("transactions: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []txnRow
 	for rows.Next() {
 		var r txnRow
@@ -482,7 +482,7 @@ func transactionsOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, typ string) 
 // through the app's real lifecycle paths: each carries its terminal state, a zero
 // close snapshot and its settlement transaction; they leave the active totals; and
 // the rollover chain links predecessor to successor with the amounts reconciling.
-func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, months []time.Time, current time.Time) {
+func checkSeededLifecycle(t *testing.T, pool *sql.DB, hid uuid.UUID, months []time.Time, current time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	dec := func(n int64) decimal.Decimal { return decimal.NewFromInt(n) }
@@ -542,7 +542,7 @@ func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, month
 	}
 	var principal decimal.Decimal
 	var placement, maturity time.Time
-	if err := pool.QueryRow(ctx, "SELECT principal, placement_date, maturity_date FROM time_deposit_details WHERE investment_id = $1", renewed.id).
+	if err := pool.QueryRowContext(ctx, "SELECT principal, placement_date, maturity_date FROM time_deposit_details WHERE investment_id = $1", renewed.id).
 		Scan(&principal, &placement, &maturity); err != nil {
 		t.Fatalf("renewal details: %v", err)
 	}
@@ -560,7 +560,7 @@ func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, month
 	}
 	// Both ends are live and the chain is 1:1: nothing else rolled from the source.
 	var successors int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2 AND deleted_at IS NULL", hid, bni.id).Scan(&successors); err != nil {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2 AND deleted_at IS NULL", hid, bni.id).Scan(&successors); err != nil {
 		t.Fatalf("count successors: %v", err)
 	}
 	if successors != 1 {
@@ -580,7 +580,7 @@ func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, month
 		t.Errorf("Danamon has %d maturity transactions (see the ledger), want %d + %d on %s, both cash_out", len(mats), demoDanamonDeposit.principal, demoDanamonDeposit.interest, danMaturity.Format("2006-01-02"))
 	}
 	var danSuccessors int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2", hid, dan.id).Scan(&danSuccessors); err != nil {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM investments WHERE household_id = $1 AND rolled_from_investment_id = $2", hid, dan.id).Scan(&danSuccessors); err != nil {
 		t.Fatalf("count Danamon successors: %v", err)
 	}
 	if danSuccessors != 0 {
@@ -596,7 +596,7 @@ func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, month
 		{"investments", "investment_snapshots", "investment_id", "nw_investments"},
 	} {
 		var active, reported decimal.Decimal
-		if err := pool.QueryRow(ctx, `
+		if err := pool.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(s.amount * CASE WHEN s.currency = 'USD' THEN fx.rate ELSE 1 END), 0)
 			FROM `+g.table+` p
 			JOIN LATERAL (SELECT amount, currency FROM `+g.snap+`
@@ -608,7 +608,7 @@ func checkSeededLifecycle(t *testing.T, pool *pgxpool.Pool, hid uuid.UUID, month
 			WHERE p.household_id = $1 AND p.deleted_at IS NULL AND p.status = 'active'`, hid, current).Scan(&active); err != nil {
 			t.Fatalf("active %s total: %v", g.table, err)
 		}
-		if err := pool.QueryRow(ctx, "SELECT "+g.report+" FROM monthly_reports WHERE household_id = $1 AND year_month = $2", hid, current).Scan(&reported); err != nil {
+		if err := pool.QueryRowContext(ctx, "SELECT "+g.report+" FROM monthly_reports WHERE household_id = $1 AND year_month = $2", hid, current).Scan(&reported); err != nil {
 			t.Fatalf("reported %s: %v", g.report, err)
 		}
 		if reported.Sub(active).Abs().GreaterThan(decimal.NewFromInt(1)) {

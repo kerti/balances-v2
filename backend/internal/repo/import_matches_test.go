@@ -79,7 +79,7 @@ func TestFindAssetImportMatches(t *testing.T) {
 	// The soft delete must leave the row in place — otherwise the
 	// "excluded" case below would pass for the wrong reason.
 	var rows int
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM assets WHERE id = $1 AND deleted_at IS NOT NULL`, gone).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("want the deleted account kept as a tombstone, got count=%d err=%v", rows, err)
 	}
@@ -229,7 +229,7 @@ func TestFindInvestmentImportMatches(t *testing.T) {
 		t.Fatalf("DeleteStock: %v", err)
 	}
 	var rows int
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investments WHERE id = $1 AND deleted_at IS NOT NULL`, gone).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("want the deleted stock kept as a tombstone, got count=%d err=%v", rows, err)
 	}

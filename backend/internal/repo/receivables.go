@@ -2,14 +2,13 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -21,12 +20,12 @@ import (
 // table). Receivable snapshots share their own per-group table (see
 // ADR-0022) and live here since there are no subtypes to share with.
 type ReceivableRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewReceivableRepo(pool *pgxpool.Pool, opts ...Option) *ReceivableRepo {
+func NewReceivableRepo(pool *sql.DB, opts ...Option) *ReceivableRepo {
 	return &ReceivableRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -82,7 +81,7 @@ func (r *ReceivableRepo) GetReceivable(ctx context.Context, id uuid.UUID) (*db.R
 	}
 	row, err := r.q.GetReceivableByID(ctx, db.GetReceivableByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -138,8 +137,8 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	row, err := qtx.UpdateReceivable(ctx, db.UpdateReceivableParams{
 		ID:               id,
@@ -155,7 +154,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 		Now:              tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update receivable: %w", err)
@@ -167,7 +166,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 	}
 	row.TagID = tagID
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 	return &row, nil
@@ -186,8 +185,8 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeSoftDeleteReceivableSnapshots(ctx, db.CascadeSoftDeleteReceivableSnapshotsParams{
 		ReceivableID: id,
@@ -211,7 +210,7 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 		return ErrNotFound
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit soft delete receivable: %w", err)
 	}
 	return nil
@@ -336,9 +335,9 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 	row, err := qtx.CreateReceivable(ctx, db.CreateReceivableParams{
 		HouseholdID:      hid,
 		DisplayName:      p.DisplayName,
@@ -381,7 +380,7 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 
@@ -412,7 +411,33 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 	if err != nil {
 		return nil, err
 	}
-	snap, err := r.q.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	if err != nil {
+		return nil, fmt.Errorf("create receivable snapshot: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
+
+	// The parent first: a position that is not the caller's is a 404 whatever
+	// the date or the month say, so neither rule below can tell a foreign id
+	// from a missing one.
+	if _, err := qtx.GetReceivableByID(ctx, db.GetReceivableByIDParams{ID: p.ReceivableID, HouseholdID: hid}); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("create receivable snapshot: get receivable: %w", err)
+	}
+	if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		return nil, err
+	}
+	_, err = qtx.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{
+		ReceivableID: p.ReceivableID, YearMonth: p.YearMonth, HouseholdID: hid,
+	})
+	if err := monthTaken("create receivable snapshot: read month", err); err != nil {
+		return nil, err
+	}
+
+	snap, err := qtx.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
 		ID:          p.ReceivableID,
 		YearMonth:   p.YearMonth,
 		Amount:      p.Amount,
@@ -422,19 +447,16 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 		CreatedBy:   &user,
 		HouseholdID: hid,
 		NewID:       uuid.New(),
-		Now:         r.clock.Now(),
+		Now:         tx.Now,
 	})
 	if err != nil {
-		if asOfMonthViolation(err) {
-			return nil, ErrSnapshotDateOutsideMonth
-		}
-		if snapshotMonthViolation(err) {
-			return nil, ErrSnapshotMonthExists
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("create receivable snapshot: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("create receivable snapshot: commit: %w", err)
 	}
 	return &snap, nil
 }
@@ -464,12 +486,12 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 	if err != nil {
 		return nil, fmt.Errorf("update receivable snapshot: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	cur, err := qtx.GetReceivableSnapshotByID(ctx, db.GetReceivableSnapshotByIDParams{ID: p.SnapshotID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update receivable snapshot: load: %w", err)
@@ -489,7 +511,7 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("update receivable snapshot: commit: %w", err)
 	}
 	return &ReceivableSnapshotWrite{ReceivableSnapshot: snap, ReplacedID: replacedID}, nil

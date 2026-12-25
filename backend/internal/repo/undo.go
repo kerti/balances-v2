@@ -2,16 +2,16 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dberr"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -30,7 +30,7 @@ import (
 // undoRows folds a restore's (rows, err) into the repo's error vocabulary.
 func undoRows(op string, rows int64, err error) error {
 	if err != nil {
-		if isUniqueViolation(err) {
+		if dberr.IsUnique(err) {
 			return ErrUndoSlotTaken
 		}
 		return fmt.Errorf("%s: %w", op, err)
@@ -81,12 +81,12 @@ func (r *InvestmentRepo) UndoDeleteInvestmentSnapshot(ctx context.Context, snaps
 	if err != nil {
 		return fmt.Errorf("undo delete investment snapshot: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	snap, err := qtx.GetInvestmentSnapshotAnyState(ctx, db.GetInvestmentSnapshotAnyStateParams{ID: snapshotID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo delete investment snapshot: load: %w", err)
@@ -98,7 +98,7 @@ func (r *InvestmentRepo) UndoDeleteInvestmentSnapshot(ctx context.Context, snaps
 	if err := checkRestoredSnapshotMonths(ctx, qtx, snap.InvestmentID, hid, snap.YearMonth); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("undo delete investment snapshot: commit: %w", err)
 	}
 	return nil
@@ -113,8 +113,8 @@ func (r *InvestmentRepo) UndoDeleteInvestmentTransaction(ctx context.Context, tr
 	if err != nil {
 		return fmt.Errorf("undo delete investment transaction: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	rows, err := qtx.RestoreInvestmentTransaction(ctx, db.RestoreInvestmentTransactionParams{ID: transactionID, HouseholdID: hid, UpdatedBy: &user, Now: tx.Now})
 	if err := undoRows("restore investment transaction", rows, err); err != nil {
@@ -123,7 +123,7 @@ func (r *InvestmentRepo) UndoDeleteInvestmentTransaction(ctx context.Context, tr
 	if err := checkRestoredTransaction(ctx, qtx, transactionID, hid); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("undo delete investment transaction: commit: %w", err)
 	}
 	return nil
@@ -146,7 +146,7 @@ func (r *InvestmentRepo) UndoDeleteInvestmentTransaction(ctx context.Context, tr
 func checkRestoredSnapshotMonths(ctx context.Context, q *db.Queries, invID, hid uuid.UUID, months ...time.Time) error {
 	inv, err := q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: invID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo: get investment for term check: %w", err)
@@ -171,14 +171,14 @@ func checkRestoredSnapshotMonths(ctx context.Context, q *db.Queries, invID, hid 
 func checkRestoredTransaction(ctx context.Context, q *db.Queries, transactionID, hid uuid.UUID) error {
 	txn, err := q.GetInvestmentTransactionByID(ctx, db.GetInvestmentTransactionByIDParams{ID: transactionID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo: get restored transaction: %w", err)
 	}
 	inv, err := q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: txn.InvestmentID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo: get investment for term check: %w", err)
@@ -259,8 +259,8 @@ func (r *AssetRepo) undoDeleteAsset(ctx context.Context, id uuid.UUID, subtype s
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeRestoreAssetSnapshots(ctx, db.CascadeRestoreAssetSnapshotsParams{
 		AssetID: id, HouseholdID: hid, UpdatedBy: &user,
@@ -272,7 +272,7 @@ func (r *AssetRepo) undoDeleteAsset(ctx context.Context, id uuid.UUID, subtype s
 	if err := undoRows("restore asset", rows, err); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit restore asset: %w", err)
 	}
 	return nil
@@ -299,8 +299,8 @@ func (r *LiabilityRepo) UndoDeleteLiability(ctx context.Context, id uuid.UUID) e
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeRestoreLiabilitySnapshots(ctx, db.CascadeRestoreLiabilitySnapshotsParams{
 		LiabilityID: id, HouseholdID: hid, UpdatedBy: &user,
@@ -312,7 +312,7 @@ func (r *LiabilityRepo) UndoDeleteLiability(ctx context.Context, id uuid.UUID) e
 	if err := undoRows("restore liability", rows, err); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit restore liability: %w", err)
 	}
 	return nil
@@ -327,8 +327,8 @@ func (r *ReceivableRepo) UndoDeleteReceivable(ctx context.Context, id uuid.UUID)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeRestoreReceivableSnapshots(ctx, db.CascadeRestoreReceivableSnapshotsParams{
 		ReceivableID: id, HouseholdID: hid, UpdatedBy: &user,
@@ -340,7 +340,7 @@ func (r *ReceivableRepo) UndoDeleteReceivable(ctx context.Context, id uuid.UUID)
 	if err := undoRows("restore receivable", rows, err); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit restore receivable: %w", err)
 	}
 	return nil
@@ -355,8 +355,8 @@ func (r *InvestmentRepo) undoDeleteInvestment(ctx context.Context, id uuid.UUID,
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeRestoreInvestmentSnapshots(ctx, db.CascadeRestoreInvestmentSnapshotsParams{
 		InvestmentID: id, HouseholdID: hid, UpdatedBy: &user,
@@ -374,7 +374,7 @@ func (r *InvestmentRepo) undoDeleteInvestment(ctx context.Context, id uuid.UUID,
 	if err := undoRows("restore investment", rows, err); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit restore investment: %w", err)
 	}
 	return nil
@@ -419,17 +419,17 @@ func (r *InvestmentRepo) UndoDeleteTimeDeposit(ctx context.Context, id uuid.UUID
 type snapshotSlot struct {
 	position uuid.UUID
 	month    time.Time
-	created  pgtype.Timestamptz
-	deleted  pgtype.Timestamptz
+	created  dbtime.Instant
+	deleted  dbtime.Instant
 }
 
-func newSnapshotSlot(position uuid.UUID, month time.Time, created, deleted pgtype.Timestamptz) snapshotSlot {
+func newSnapshotSlot(position uuid.UUID, month time.Time, created, deleted dbtime.Instant) snapshotSlot {
 	return snapshotSlot{position, month, created, deleted}
 }
 
 // archivedWith reports whether this row was archived by the same transaction
 // that created the row born at `created`.
-func (s snapshotSlot) archivedWith(created pgtype.Timestamptz) bool {
+func (s snapshotSlot) archivedWith(created dbtime.Instant) bool {
 	return s.deleted.Valid && created.Valid && s.deleted.Time.Equal(created.Time)
 }
 
@@ -438,8 +438,8 @@ func (s snapshotSlot) archivedWith(created pgtype.Timestamptz) bool {
 // package.
 type snapshotUndoOps struct {
 	slot    func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (snapshotSlot, error)
-	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error)
-	restore func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error)
+	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error)
+	restore func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error)
 	// checkMonths re-checks the months an undo brought back against the position's
 	// term window (#1002). Nil for the groups that have none; only investments do.
 	checkMonths func(ctx context.Context, q *db.Queries, position, hid uuid.UUID, months ...time.Time) error
@@ -452,7 +452,7 @@ type snapshotUndoOps struct {
 // replacement's `created_at`, see snapshotSlot): edited again, deleted, from
 // another slot, or an older archived row of the slot all fail the same way. An id outside the
 // caller's household is ErrNotFound.
-func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, replacementID uuid.UUID) error {
+func undoReplaceSnapshot(ctx context.Context, pool *sql.DB, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, replacementID uuid.UUID) error {
 	user, hid, err := currentUser(ctx)
 	if err != nil {
 		return err
@@ -461,19 +461,19 @@ func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clo
 	if err != nil {
 		return fmt.Errorf("undo replace: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := q.WithTx(tx.Tx)
 
 	orig, err := ops.slot(ctx, qtx, restoreID, hid)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo replace: load original: %w", err)
 	}
 	repl, err := ops.slot(ctx, qtx, replacementID, hid)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return fmt.Errorf("undo replace: load replacement: %w", err)
@@ -503,7 +503,7 @@ func undoReplaceSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clo
 			return err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("undo replace: commit: %w", err)
 	}
 	return nil
@@ -515,10 +515,10 @@ func assetSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetAssetSnapshotAnyState(ctx, db.GetAssetSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.AssetID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.RestoreAssetSnapshot(ctx, db.RestoreAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
@@ -530,10 +530,10 @@ func liabilitySnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetLiabilitySnapshotAnyState(ctx, db.GetLiabilitySnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.LiabilityID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.RestoreLiabilitySnapshot(ctx, db.RestoreLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
@@ -545,10 +545,10 @@ func receivableSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetReceivableSnapshotAnyState(ctx, db.GetReceivableSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.ReceivableID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.RestoreReceivableSnapshot(ctx, db.RestoreReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 	}
@@ -560,10 +560,10 @@ func investmentSnapshotUndoOps() snapshotUndoOps {
 			s, err := q.GetInvestmentSnapshotAnyState(ctx, db.GetInvestmentSnapshotAnyStateParams{ID: id, HouseholdID: hid})
 			return newSnapshotSlot(s.InvestmentID, s.YearMonth, s.CreatedAt, s.DeletedAt), err
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
-		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+		restore: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now dbtime.Instant) (int64, error) {
 			return q.RestoreInvestmentSnapshot(ctx, db.RestoreInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		checkMonths: checkRestoredSnapshotMonths,
@@ -597,7 +597,7 @@ func (r *InvestmentRepo) UndoReplaceInvestmentSnapshot(ctx context.Context, rest
 // displaced row shares the moved row's month; the original sits in a different
 // month). A slot something else has filled since is ErrUndoSlotTaken. An id
 // outside the caller's household is ErrNotFound.
-func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
+func undoMoveSnapshot(ctx context.Context, pool *sql.DB, clock dbtx.Clock, q *db.Queries, ops snapshotUndoOps, restoreID, movedID uuid.UUID, displacedID *uuid.UUID) error {
 	user, hid, err := currentUser(ctx)
 	if err != nil {
 		return err
@@ -606,12 +606,12 @@ func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock,
 	if err != nil {
 		return fmt.Errorf("undo move: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := q.WithTx(tx.Tx)
 
 	load := func(id uuid.UUID, what string) (snapshotSlot, error) {
 		s, err := ops.slot(ctx, qtx, id, hid)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return snapshotSlot{}, ErrNotFound
 		}
 		if err != nil {
@@ -676,7 +676,7 @@ func undoMoveSnapshot(ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock,
 			return err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("undo move: commit: %w", err)
 	}
 	return nil
