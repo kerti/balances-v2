@@ -53,7 +53,9 @@ describe("Maturity dialogs total principal + interest exactly (#991)", () => {
     expect(screen.getByText(/0\.30/)).toBeInTheDocument();
   });
 
-  it("Create: a 16-digit principal keeps every digit", async () => {
+  // A principal takes 12 integer digits (ADR-0060 R1). 123456789012.34 + 0.01 is
+  // 123456789012.34999 as doubles; the exact sum keeps every cent.
+  it("Create: a 12-digit principal keeps every digit", async () => {
     renderWithProviders(
       <CreateMaturityTransactionDialog
         currency="USD"
@@ -61,9 +63,9 @@ describe("Maturity dialogs total principal + interest exactly (#991)", () => {
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: /maturity/i }));
-    await userEvent.type(screen.getByLabelText(/Principal/), "9007199254740993");
-    await userEvent.type(screen.getByLabelText(/Interest/), "2");
-    expect(lastTotalArg()).toBe("9007199254740995");
+    await userEvent.type(screen.getByLabelText(/Principal/), "123456789012.34");
+    await userEvent.type(screen.getByLabelText(/Interest/), "0.01");
+    expect(lastTotalArg()).toBe("123456789012.35");
   });
 
   it("Edit: 0.1 + 0.2 shows 0.3", () => {

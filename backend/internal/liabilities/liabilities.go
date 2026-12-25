@@ -110,8 +110,8 @@ type createReq struct {
 	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"      validate:"required_if=OwnershipType sole"`
 	NativeCurrency   string           `json:"native_currency"         validate:"required,iso4217"`
 	CounterpartyName string           `json:"counterparty_name"       validate:"required"`
-	Principal        *decimal.Decimal `json:"principal"`
-	InterestRate     *decimal.Decimal `json:"interest_rate"`
+	Principal        *decimal.Decimal `json:"principal" validate:"omitempty,money"`
+	InterestRate     *decimal.Decimal `json:"interest_rate" validate:"omitempty,dec8"`
 	TermMonths       *int32           `json:"term_months"`
 	StartDate        *string          `json:"start_date"`
 	MaturityDate     *string          `json:"maturity_date"`
@@ -132,8 +132,8 @@ type updateReq struct {
 	OwnershipType    string           `json:"ownership_type"          validate:"required,oneof=sole joint"`
 	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"      validate:"required_if=OwnershipType sole"`
 	CounterpartyName string           `json:"counterparty_name"       validate:"required"`
-	Principal        *decimal.Decimal `json:"principal"`
-	InterestRate     *decimal.Decimal `json:"interest_rate"`
+	Principal        *decimal.Decimal `json:"principal" validate:"omitempty,money"`
+	InterestRate     *decimal.Decimal `json:"interest_rate" validate:"omitempty,dec8"`
 	TermMonths       *int32           `json:"term_months"`
 	StartDate        *string          `json:"start_date"`
 	MaturityDate     *string          `json:"maturity_date"`
@@ -297,14 +297,14 @@ func (h *Handlers) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 type createSnapshotReq struct {
 	YearMonth   string           `json:"year_month"  validate:"required"`
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"`
 	Description *string          `json:"description"`
 }
 
 type updateSnapshotReq struct {
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"`
 	Description *string          `json:"description"`

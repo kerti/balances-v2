@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -26,6 +27,7 @@ import (
 type handlerHarness struct {
 	router *chi.Mux
 	user   db.User
+	pool   *pgxpool.Pool
 }
 
 func newHarness(t *testing.T) *handlerHarness {
@@ -37,7 +39,7 @@ func newHarness(t *testing.T) *handlerHarness {
 	r := chi.NewRouter()
 	income.New(repo.NewIncomeRepo(tdb.Pool)).Mount(r)
 
-	return &handlerHarness{router: r, user: user}
+	return &handlerHarness{router: r, user: user, pool: tdb.Pool}
 }
 
 func (h *handlerHarness) do(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {

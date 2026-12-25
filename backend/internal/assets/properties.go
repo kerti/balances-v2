@@ -25,8 +25,8 @@ type createPropertyReq struct {
 	PropertyType           string           `json:"property_type"              validate:"required,oneof=house apartment land commercial"`
 	Address                *string          `json:"address"`
 	AcquisitionDate        *string          `json:"acquisition_date"`
-	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost"`
-	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate"`
+	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost" validate:"omitempty,money"`
+	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate" validate:"omitempty,dec8"`
 	// EntryType declares where the Position came from (ADR-0053 §3). Optional on
 	// the wire: absent means `acquired`, the column DEFAULT and the pre-ADR-0053
 	// behaviour, so a client that never learned the field still creates genuine
@@ -46,8 +46,8 @@ type updatePropertyReq struct {
 	PropertyType           string           `json:"property_type"            validate:"required,oneof=house apartment land commercial"`
 	Address                *string          `json:"address"`
 	AcquisitionDate        *string          `json:"acquisition_date"`
-	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost"`
-	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate"`
+	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost" validate:"omitempty,money"`
+	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate" validate:"omitempty,dec8"`
 	// EntryType re-declares where the Position came from. Absent (null) leaves the
 	// existing declaration alone rather than resetting it to `acquired` — silently
 	// undoing a `newly_tracked` declaration is the residual ADR-0053 warns about.

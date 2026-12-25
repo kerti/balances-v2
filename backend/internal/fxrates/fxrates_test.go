@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -25,6 +26,7 @@ import (
 type harness struct {
 	router *chi.Mux
 	user   db.User
+	pool   *pgxpool.Pool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -34,7 +36,7 @@ func newHarness(t *testing.T) *harness {
 	user := testutil.CreateHouseholdWithUser(t, q, "Alice")
 	r := chi.NewRouter()
 	fxrates.New(repo.NewFxRateRepo(tdb.Pool)).Mount(r)
-	return &harness{router: r, user: user}
+	return &harness{router: r, user: user, pool: tdb.Pool}
 }
 
 func (h *harness) do(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {

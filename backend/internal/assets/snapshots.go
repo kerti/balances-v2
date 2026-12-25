@@ -16,7 +16,7 @@ type createSnapshotReq struct {
 	// YearMonth accepts either "YYYY-MM" or "YYYY-MM-DD"; the handler
 	// normalises to first-of-month per Q12a.
 	YearMonth   string           `json:"year_month"  validate:"required"`
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"` // ISO date YYYY-MM-DD
 	Description *string          `json:"description"`
@@ -92,7 +92,7 @@ func (h *Handlers) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateSnapshotReq struct {
-	Amount      *decimal.Decimal `json:"amount"      validate:"required"`
+	Amount      *decimal.Decimal `json:"amount"      validate:"required,money"`
 	Currency    string           `json:"currency"    validate:"required,iso4217"`
 	AsOfDate    *string          `json:"as_of_date"`
 	Description *string          `json:"description"`

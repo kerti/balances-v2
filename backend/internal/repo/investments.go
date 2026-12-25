@@ -83,11 +83,15 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 	}
 	// Derive before validating: a time deposit's accrued_interest is Value −
 	// principal, so a client that omits it is not an invalid shape (#844).
-	p.AccruedInterest = bounds.accruedForSnapshot(p.Amount, p.AccruedInterest)
+	if p.AccruedInterest, err = bounds.accruedForSnapshot(p.Amount, p.AccruedInterest); err != nil {
+		return nil, err
+	}
 	if err := validateInvestmentSnapshotShape(inv.Subtype, p.Quantity, p.PricePerUnit, p.AccruedInterest); err != nil {
 		return nil, err
 	}
-	p.Amount = storedSnapshotAmount(inv.Subtype, p.Amount, p.Quantity, p.PricePerUnit)
+	if p.Amount, err = storedSnapshotAmount(inv.Subtype, p.Amount, p.Quantity, p.PricePerUnit); err != nil {
+		return nil, err
+	}
 
 	snap, err := r.q.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
 		ID:              p.InvestmentID,
@@ -168,11 +172,15 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	if err := bounds.checkSnapshotMonth(existing.YearMonth); err != nil {
 		return nil, err
 	}
-	p.AccruedInterest = bounds.accruedForSnapshot(p.Amount, p.AccruedInterest)
+	if p.AccruedInterest, err = bounds.accruedForSnapshot(p.Amount, p.AccruedInterest); err != nil {
+		return nil, err
+	}
 	if err := validateInvestmentSnapshotShape(inv.Subtype, p.Quantity, p.PricePerUnit, p.AccruedInterest); err != nil {
 		return nil, err
 	}
-	p.Amount = storedSnapshotAmount(inv.Subtype, p.Amount, p.Quantity, p.PricePerUnit)
+	if p.Amount, err = storedSnapshotAmount(inv.Subtype, p.Amount, p.Quantity, p.PricePerUnit); err != nil {
+		return nil, err
+	}
 
 	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
@@ -284,12 +292,14 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 // fund or gold snapshot's amount is always quantity × price_per_unit, whatever
 // the client sent (#968); the other subtypes store what they were given. Call it
 // after validateInvestmentSnapshotShape, which guarantees both factors are set.
-func storedSnapshotAmount(subtype string, amount decimal.Decimal, quantity, pricePerUnit *decimal.Decimal) decimal.Decimal {
+// A product wider than the amount column's range is ErrValueOutOfRange (422), not
+// a figure the database is left to refuse.
+func storedSnapshotAmount(subtype string, amount decimal.Decimal, quantity, pricePerUnit *decimal.Decimal) (decimal.Decimal, error) {
 	switch subtype {
 	case "stock", "mutual_fund", "gold":
-		return snapshotamount.QuantityPrice(*quantity, *pricePerUnit)
+		return snapshotamount.QuantityPriceChecked(*quantity, *pricePerUnit)
 	}
-	return amount
+	return amount, nil
 }
 
 // validateInvestmentSnapshotShape enforces the subtype→shape mapping that

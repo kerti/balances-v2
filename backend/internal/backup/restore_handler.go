@@ -214,7 +214,21 @@ func writeRestoreErr(w http.ResponseWriter, err error) {
 		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeBackupFormatTooNew, nil)
 	case errors.Is(err, ErrNotMemberOfBackup):
 		httperr.Write(w, http.StatusForbidden, httperr.CodeNotMemberOfBackup, nil)
+	case errors.As(err, new(*DecimalRefusal)):
+		var ref *DecimalRefusal
+		_ = errors.As(err, &ref)
+		slog.Warn("restore refused", "err", err)
+		reason := "range"
+		if ref.Scale {
+			reason = "scale"
+		}
+		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeBackupValueOutOfRange, map[string]any{
+			"section": ref.Section, "row": ref.Row, "field": ref.Field, "reason": reason,
+		})
 	case errors.Is(err, ErrValidationFailed):
+		// The wire code is generic; the error names the section and field a
+		// refused file got wrong (never a figure), so the operator can read why.
+		slog.Warn("restore refused", "err", err)
 		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeBackupValidationFailed, nil)
 	case errors.Is(err, ErrStrandsLocalMembers):
 		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeRestoreStrandsLocalMembers, nil)

@@ -45,11 +45,11 @@ func (h *Handlers) Mount(r chi.Router) {
 type createReq struct {
 	YearMonth string           `json:"year_month" validate:"required"`
 	Currency  string           `json:"currency"   validate:"required,iso4217"`
-	Rate      *decimal.Decimal `json:"rate"       validate:"required"`
+	Rate      *decimal.Decimal `json:"rate"       validate:"required,dec8"`
 }
 
 type updateReq struct {
-	Rate *decimal.Decimal `json:"rate" validate:"required"`
+	Rate *decimal.Decimal `json:"rate" validate:"required,dec8"`
 }
 
 func (h *Handlers) handleCreate(w http.ResponseWriter, r *http.Request) {

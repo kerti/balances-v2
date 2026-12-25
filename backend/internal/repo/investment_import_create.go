@@ -387,7 +387,10 @@ func seedSnapshots(ctx context.Context, qtx *db.Queries, invID uuid.UUID, subtyp
 		// column ignored (#883). The principal is already on bounds, taken from the
 		// details this same call wrote. The Maturity close (0/0) is written by
 		// seedLedger afterwards and wins over any seeded row in its month.
-		row.AccruedInterest = bounds.accruedForSnapshot(row.Amount, row.AccruedInterest)
+		var err error
+		if row.AccruedInterest, err = bounds.accruedForSnapshot(row.Amount, row.AccruedInterest); err != nil {
+			return err
+		}
 		if err := validateInvestmentSnapshotShape(subtype, row.Quantity, row.PricePerUnit, row.AccruedInterest); err != nil {
 			return err
 		}

@@ -42,6 +42,42 @@
     "BACKUP_FORMAT_TOO_NEW": "Cadangan ini dibuat oleh versi yang lebih baru. Mohon perbarui sebelum memulihkannya.",
     "NOT_A_MEMBER_OF_BACKUP": "Anda hanya dapat memulihkan cadangan rumah tangga Anda sendiri.",
     "BACKUP_VALIDATION_FAILED": "Cadangan ini tidak konsisten dan tidak dapat dipulihkan.",
+    "BACKUP_VALUE_OUT_OF_RANGE_range": "Cadangan ini tidak dapat dipulihkan. Pada {{section}}, baris {{row}}, angka {{field}} terlalu besar atau terlalu kecil untuk disimpan Balances. Tidak ada yang diubah. Di rumah tangga asal cadangan ini, ubah angka itu menjadi lebih kecil, unduh cadangan baru, lalu pulihkan yang baru.",
+    "BACKUP_VALUE_OUT_OF_RANGE_scale": "Cadangan ini tidak dapat dipulihkan. Pada {{section}}, baris {{row}}, angka {{field}} memiliki lebih banyak angka desimal daripada yang dapat disimpan Balances. Tidak ada yang diubah. Di rumah tangga asal cadangan ini, bulatkan angka itu, unduh cadangan baru, lalu pulihkan yang baru.",
+    "BACKUP_SECTION": {
+      "asset_snapshots": "Snapshot aset",
+      "bonds": "Obligasi",
+      "fx_rates": "Kurs",
+      "golds": "Emas",
+      "household": "Pengaturan rumah tangga",
+      "income": "Pemasukan",
+      "inflation_rates": "Tingkat inflasi",
+      "investment_snapshots": "Snapshot investasi",
+      "investment_transactions": "Transaksi investasi",
+      "liabilities": "Liabilitas",
+      "liability_snapshots": "Snapshot liabilitas",
+      "properties": "Properti",
+      "receivable_snapshots": "Snapshot piutang",
+      "time_deposits": "Deposito",
+      "vehicles": "Kendaraan"
+    },
+    "BACKUP_FIELD": {
+      "accrued_interest": "Bunga berjalan",
+      "acquisition_cost": "Biaya akuisisi",
+      "amount": "Nilai",
+      "annual_appreciation_rate": "Laju apresiasi tahunan",
+      "annual_depreciation_rate": "Laju penyusutan tahunan",
+      "assumed_annual_inflation": "Asumsi inflasi tahunan",
+      "coupon_rate": "Suku bunga kupon",
+      "interest_amount": "Jumlah bunga",
+      "interest_rate": "Suku bunga",
+      "price_per_unit": "Harga per unit",
+      "principal": "Pokok",
+      "principal_amount": "Jumlah pokok",
+      "purity": "Kadar emas",
+      "quantity": "Jumlah",
+      "rate": "Tingkat"
+    },
     "RESTORE_STRANDS_LOCAL_MEMBERS": "Cadangan ini memiliki anggota yang masuk dengan kata sandi, tetapi masuk dengan kata sandi dimatikan di sini. Aktifkan AUTH_LOCAL_ENABLED sebelum memulihkan, atau anggota tersebut tidak akan dapat masuk.",
     "VALIDATION": "{{field}} {{rule}}.",
     "VALIDATION_RULE": {
@@ -70,6 +106,6 @@
     "SNAPSHOT_CLOSE_NOT_MOVABLE": "Ini adalah snapshot penutup yang dicatat saat item ditutup, jadi tidak bisa dipindahkan. Buka kembali item itu untuk menghapusnya.",
     "SNAPSHOT_MOVE_SAME_MONTH": "Snapshot itu sudah berada di bulan ini.",
     "UNDO_REPLACEMENT_CHANGED": "Tidak bisa diurungkan: nilai ini sudah diubah lagi setelah diganti.",
-    "VALUE_OUT_OF_RANGE": "Salah satu angka terlalu besar untuk disimpan. Periksa angka yang Anda isi, lalu coba lagi."
+    "VALUE_OUT_OF_RANGE": "Salah satu angka berada di luar batas yang dapat disimpan: nilai uang harus kurang dari 1 triliun, jumlah unit dan suku bunga kurang dari 10 miliar, dan kadar emas lebih dari 0 hingga 1. Periksa angka yang Anda isi, lalu coba lagi."
   }
 }

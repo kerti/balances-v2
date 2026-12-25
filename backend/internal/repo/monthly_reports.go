@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // ptr returns a pointer to a decimal, for the nullable income-statement
@@ -40,6 +42,15 @@ func ptr(d decimal.Decimal) *decimal.Decimal { return &d }
 // sees identical figures — but the stamp still has to move, because the column
 // set did and every row must be rewritten to carry it.
 const reportEngineVersion int32 = 6
+
+// ErrReportFigureOverflow is a materialised figure wider than its column's
+// 14-integer-digit range (ADR-0060 R1): a sum of capped inputs (several Positions
+// near the 12-digit input cap, or a large FX rate) that no longer fits. The
+// regeneration fails with nothing stored, so every read of that Household's
+// reports is a 500 until an input is edited. Deliberately not errs.ErrValueOutOfRange:
+// the user's last edit was valid, so this is no client 422, and it must never be
+// a wrapped or rounded figure.
+var ErrReportFigureOverflow = errors.New("repo: a monthly report figure overflows its column")
 
 // MonthlyReportRepo serves the materialized monthly net-worth report (ADR-0006).
 // Reads are lazy: ListReports / GetReport regenerate the household's rows when
@@ -393,7 +404,38 @@ func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now pgtype.Timestam
 	}
 	params.PassiveCouponCash = rep.passiveCouponCash     // nil on baseline
 	params.InvestmentPlacement = rep.investmentPlacement // nil on baseline
+	if err := checkReportFigures(params); err != nil {
+		return db.UpsertMonthlyReportParams{}, err
+	}
 	return params, nil
+}
+
+// checkReportFigures refuses a month whose any decimal figure is outside the
+// report range (scaled.Report: 14 integer digits, 4 decimals), naming the figure
+// and the month, never its value. It walks the params, so a figure added later is
+// checked without a second list to keep in step.
+func checkReportFigures(p db.UpsertMonthlyReportParams) error {
+	v := reflect.ValueOf(p)
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Field(i)
+		if f.Kind() == reflect.Pointer {
+			if f.IsNil() {
+				continue
+			}
+			f = f.Elem()
+		}
+		d, ok := f.Interface().(decimal.Decimal)
+		if !ok {
+			continue
+		}
+		// scaled's refusal is errs.ErrValueOutOfRange, a client 422, so it is left
+		// out of the chain: only ErrReportFigureOverflow wraps.
+		if scaled.Report.Check(d) != nil {
+			return fmt.Errorf("%w: %s for %s", ErrReportFigureOverflow,
+				v.Type().Field(i).Name, p.YearMonth.Format("2006-01"))
+		}
+	}
+	return nil
 }
 
 // RebuildAll forces a full regeneration of the household's reports, ignoring the

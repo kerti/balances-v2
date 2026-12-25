@@ -20,8 +20,8 @@ type createTimeDepositReq struct {
 	NativeCurrency  string           `json:"native_currency"    validate:"required,iso4217"`
 	RiskProfile     string           `json:"risk_profile"       validate:"required,oneof=low medium high"`
 	BankName        string           `json:"bank_name"          validate:"required"`
-	Principal       *decimal.Decimal `json:"principal"          validate:"required"`
-	InterestRate    *decimal.Decimal `json:"interest_rate"      validate:"required"`
+	Principal       *decimal.Decimal `json:"principal"          validate:"required,money"`
+	InterestRate    *decimal.Decimal `json:"interest_rate"      validate:"required,dec8"`
 	TermMonths      int32            `json:"term_months"        validate:"required,gt=0"`
 	PlacementDate   string           `json:"placement_date"     validate:"required"`
 	MaturityDate    string           `json:"maturity_date"      validate:"required"`
@@ -47,8 +47,8 @@ type updateTimeDepositReq struct {
 	SoleOwnerUserID *uuid.UUID       `json:"sole_owner_user_id" validate:"required_if=OwnershipType sole"`
 	RiskProfile     string           `json:"risk_profile"       validate:"required,oneof=low medium high"`
 	BankName        string           `json:"bank_name"          validate:"required"`
-	Principal       *decimal.Decimal `json:"principal"          validate:"required"`
-	InterestRate    *decimal.Decimal `json:"interest_rate"      validate:"required"`
+	Principal       *decimal.Decimal `json:"principal"          validate:"required,money"`
+	InterestRate    *decimal.Decimal `json:"interest_rate"      validate:"required,dec8"`
 	TermMonths      int32            `json:"term_months"        validate:"required,gt=0"`
 	PlacementDate   string           `json:"placement_date"     validate:"required"`
 	MaturityDate    string           `json:"maturity_date"      validate:"required"`

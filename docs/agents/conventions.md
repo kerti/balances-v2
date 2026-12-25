@@ -134,6 +134,20 @@ Not ADRs because they're tactical, but load-bearing:
   DECIMAL(20,4) for monetary amounts, DECIMAL(20,8) for instrument quantities **and** rates/FX. Lone
   exception: `gold_details.purity` is DECIMAL(5,4) (a 0–1 fraction). A new quantity column takes
   (20,8), not (20,4).
+- **The application owns every decimal's range** (ADR-0060 R1, ADR-0011 amendment). `internal/scaled` holds
+  the ranges once (`scaled.Columns`, one row per decimal column; a column Postgres has that the table lacks
+  fails `TestColumns_matchThePostgresSchema`) and the two scaled types (`Fixed4`, `Fixed8`). A **new decimal
+  column** gets a row there; a **new request field** carries the validator tag of its column's kind, `money`
+  (12 integer digits, 4 decimals), `dec8` (10, 8) or `purity`, enforced by `TestEveryHandlerDecimalCarriesARangeTag`;
+  `WriteValidation` answers a failed tag 422 `VALUE_OUT_OF_RANGE`. A figure **derived** from stored ones is
+  range-checked where it is derived (`snapshotamount.QuantityPriceChecked`), never left for the database to refuse.
+  A spreadsheet cell past its range is a row error, a Backup decimal outside its column or past its scale is
+  refused before any wipe (`validateDecimals`), and a materialised report figure past 14 digits fails the
+  regeneration with `ErrReportFigureOverflow` (a 500, nothing stored). Float never touches a stored or summed value.
+- **SQL does not multiply or divide scaled columns** (ADR-0060 R1): the product of two scaled integers has
+  no column's scale. Products, ratios and FX conversion stay in Go on `shopspring/decimal`. Comparison,
+  `ORDER BY` and a `SUM` over one column are fine (a `SUM` past `int64` raises, never wraps). Nothing does this
+  today; the rule is for the next query that wants to.
 - **Rates are stored as percentage** (e.g. `5.5` for 5.5%), not a decimal fraction. Frontend
   reads/writes the same number the user sees — no client-side scaling. Applies to
   `liabilities.interest_rate`, `property_details.annual_appreciation_rate`,
@@ -241,8 +255,8 @@ Not ADRs because they're tactical, but load-bearing:
   registered by `httperr.NewValidator()`. Repo's `ErrUnauthenticated` stays deliberately unmapped
   (RequireAuth gates every route, so a repo seeing no user is a server bug, not a client error — falls
   through to 500 INTERNAL). Adding a code: declare it in `internal/httperr/codes.go` + emit it + add
-  the catalog entry in both locales. `WriteRepo` also maps a Postgres `22003` (a number wider than its NUMERIC column) to 422
-  `VALUE_OUT_OF_RANGE`; the clients that read a 422 as *data* (snapshot/create importers, bulk entry)
+  the catalog entry in both locales. `WriteRepo` maps `errs.ErrValueOutOfRange` (raised from Go by the range check above, never read off Postgres'
+  `22003`) to 422 `VALUE_OUT_OF_RANGE`; the clients that read a 422 as *data* (snapshot/create importers, bulk entry)
   check `isEnvelope` first and throw it, so a new 422 envelope code needs no further client wiring.
 
 - **Files reach the user through `triggerDownload`, never an in-app link** (ADR-0055). Inside the

@@ -668,7 +668,10 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 	for _, row := range p.Rows {
 		qty := row.Quantity
 		price := row.PricePerUnit
-		amount := snapshotamount.QuantityPrice(qty, price)
+		amount, err := snapshotamount.QuantityPriceChecked(qty, price)
+		if err != nil {
+			return BulkResult{}, nil, err
+		}
 		_, _, outcome, err := replaceInvestmentSnapshot(ctx, qtx, user, db.CreateInvestmentSnapshotParams{
 			ID:              row.InvestmentID,
 			YearMonth:       p.YearMonth,
@@ -871,7 +874,9 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 	accruedFor := make([]decimal.Decimal, len(p.Rows))
 	for i, row := range p.Rows {
 		if principal, isTD := principals[row.InvestmentID]; isTD {
-			accruedFor[i] = row.Amount.Sub(principal)
+			if accruedFor[i], err = derivedAccrued(row.Amount, principal); err != nil {
+				return BulkResult{}, nil, err
+			}
 			continue
 		}
 		if err := validateInvestmentSnapshotShape("bond", nil, nil, row.AccruedInterest); err != nil {

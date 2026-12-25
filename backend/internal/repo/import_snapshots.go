@@ -435,7 +435,9 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 	}
 	rows = append([]ImportInvestmentSnapshotRow(nil), rows...)
 	for i := range rows {
-		rows[i].AccruedInterest = bounds.accruedForImportedSnapshot(inv.TerminatedAt, rows[i].YearMonth, rows[i].Amount, rows[i].AccruedInterest)
+		if rows[i].AccruedInterest, err = bounds.accruedForImportedSnapshot(inv.TerminatedAt, rows[i].YearMonth, rows[i].Amount, rows[i].AccruedInterest); err != nil {
+			return nil, err
+		}
 	}
 
 	for _, row := range rows {

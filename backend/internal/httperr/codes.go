@@ -207,6 +207,12 @@ const (
 	// Household) — backup.ErrValidationFailed (ADR-0036).
 	CodeBackupValidationFailed Code = "BACKUP_VALIDATION_FAILED"
 
+	// CodeBackupValueOutOfRange is a 422 for a backup with a decimal its column
+	// cannot hold (outside the range, or more decimals than the scale; ADR-0060
+	// R1). Args name the place, never the figure: section, row (1-based), field and
+	// reason ("range" or "scale").
+	CodeBackupValueOutOfRange Code = "BACKUP_VALUE_OUT_OF_RANGE"
+
 	// CodeRestoreStrandsLocalMembers is a 422 when a backup carrying local-only
 	// members (no google_sub) is restored onto an instance with local auth
 	// disabled: those members could never sign in again. The operator is told to
@@ -280,9 +286,11 @@ const (
 	// irreversible one is blocked.
 	CodeErasureDisabledDemo Code = "ERASURE_DISABLED_DEMO"
 
-	// CodeValueOutOfRange is a 422 for a write whose number is wider than the
-	// column that stores it (Postgres 22003, mapped in WriteRepo). It carries no
-	// args: the copy says a figure is too large without naming a field, because
-	// the server cannot tell which of several amounts overflowed.
+	// CodeValueOutOfRange is a 422 for a write whose number is outside the range of
+	// the column that stores it (ADR-0060 R1): raised from Go by a request's range
+	// tag (WriteValidation) or errs.ErrValueOutOfRange (WriteRepo), never read off
+	// the database. It carries no args: the copy says a figure is too large without
+	// naming a field, because the server cannot tell which of several amounts
+	// overflowed.
 	CodeValueOutOfRange Code = "VALUE_OUT_OF_RANGE"
 )

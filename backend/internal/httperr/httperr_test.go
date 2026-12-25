@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/errs"
 )
@@ -253,9 +254,15 @@ func TestNewValidator_untaggedFieldFallsBackToGoName(t *testing.T) {
 	}
 }
 
+// A value outside its column's range is raised from Go as errs.ErrValueOutOfRange
+// and answered 422 VALUE_OUT_OF_RANGE, wrapped or bare, with Args nil and none of
+// the error's text on the wire. Postgres' 22003 is no longer read: the
+// application owns the range (ADR-0060 R1), so a database overflow that got past
+// the Go check is a server bug and answers 500.
+//
 // covers: INV-CONTRACT-06
 func TestWriteRepo_numericOutOfRange(t *testing.T) {
-	overflow := &pgconn.PgError{Code: "22003", Message: "numeric field overflow"}
+	overflow := fmt.Errorf("%w: 1E+13 is outside money", errs.ErrValueOutOfRange)
 
 	cases := []struct {
 		name string
@@ -281,17 +288,111 @@ func TestWriteRepo_numericOutOfRange(t *testing.T) {
 			if env.Args != nil {
 				t.Errorf("args should be nil; got %v", env.Args)
 			}
-			if body := rec.Body.String(); strings.Contains(body, "overflow") {
-				t.Errorf("the Postgres message leaked onto the wire: %s", body)
+			if body := rec.Body.String(); strings.Contains(body, "money") || strings.Contains(body, "1E+13") {
+				t.Errorf("the error text leaked onto the wire: %s", body)
 			}
 		})
 	}
+
+	t.Run("a Postgres 22003 is not read any more", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		WriteRepo(rec, "op", &pgconn.PgError{Code: "22003", Message: "numeric field overflow"})
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status: want 500, got %d", rec.Code)
+		}
+		if body := rec.Body.String(); strings.Contains(body, "overflow") {
+			t.Errorf("the Postgres message leaked onto the wire: %s", body)
+		}
+	})
 
 	t.Run("another Postgres error stays INTERNAL", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		WriteRepo(rec, "op", &pgconn.PgError{Code: "23514", Message: "check violation"})
 		if rec.Code != http.StatusInternalServerError {
 			t.Fatalf("status: want 500, got %d", rec.Code)
+		}
+	})
+}
+
+type decimalReq struct {
+	Amount   *decimal.Decimal `json:"amount"   validate:"required,money"`
+	Quantity *decimal.Decimal `json:"quantity" validate:"omitempty,dec8"`
+	Purity   *decimal.Decimal `json:"purity"   validate:"omitempty,purity"`
+	Currency string           `json:"currency" validate:"required"`
+}
+
+func mustDec(s string) *decimal.Decimal {
+	d := decimal.RequireFromString(s)
+	return &d
+}
+
+// The decimal tags (money, dec8, purity) are the application-side range check:
+// a value outside its column's range fails validation, WriteValidation answers
+// it 422 VALUE_OUT_OF_RANGE (not 400 VALIDATION), and an in-range or absent
+// optional value passes. The boundary is exact: 12 integer digits of money, 10
+// of a quantity, one past each refused.
+//
+// covers: INV-CONTRACT-06
+func TestWriteValidation_decimalRange(t *testing.T) {
+	v := NewValidator()
+	ok := func(r decimalReq) decimalReq { r.Currency = "IDR"; return r }
+
+	passing := []decimalReq{
+		ok(decimalReq{Amount: mustDec("999999999999.9999")}),
+		ok(decimalReq{Amount: mustDec("-999999999999.9999")}),
+		ok(decimalReq{Amount: mustDec("0")}),
+		ok(decimalReq{Amount: mustDec("1"), Quantity: mustDec("9999999999.99999999")}),
+		ok(decimalReq{Amount: mustDec("1"), Quantity: mustDec("-9999999999.99999999")}),
+		ok(decimalReq{Amount: mustDec("1"), Purity: mustDec("1")}),
+		ok(decimalReq{Amount: mustDec("1"), Purity: mustDec("0.0001")}),
+	}
+	for i, r := range passing {
+		if err := v.Struct(&r); err != nil {
+			t.Errorf("passing[%d]: want accepted, got %v", i, err)
+		}
+	}
+
+	failing := []struct {
+		name  string
+		req   decimalReq
+		field string
+	}{
+		{"money 13 digits", ok(decimalReq{Amount: mustDec("1000000000000")}), "amount"},
+		{"money -13 digits", ok(decimalReq{Amount: mustDec("-1000000000000")}), "amount"},
+		{"money between the cap and the old 16-digit column", ok(decimalReq{Amount: mustDec("12345678901234.5")}), "amount"},
+		{"money rounds past the cap", ok(decimalReq{Amount: mustDec("999999999999.99995")}), "amount"},
+		{"quantity 11 digits", ok(decimalReq{Amount: mustDec("1"), Quantity: mustDec("10000000000")}), "quantity"},
+		{"purity above one", ok(decimalReq{Amount: mustDec("1"), Purity: mustDec("1.0001")}), "purity"},
+		{"purity zero", ok(decimalReq{Amount: mustDec("1"), Purity: mustDec("0")}), "purity"},
+	}
+	for _, tc := range failing {
+		t.Run(tc.name, func(t *testing.T) {
+			err := v.Struct(&tc.req)
+			if err == nil {
+				t.Fatal("want a validation error")
+			}
+			rec := httptest.NewRecorder()
+			WriteValidation(rec, err)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status: want 422, got %d (%s)", rec.Code, rec.Body.String())
+			}
+			var env Envelope
+			_ = json.Unmarshal(rec.Body.Bytes(), &env)
+			if env.Code != CodeValueOutOfRange {
+				t.Errorf("code: want %s, got %s", CodeValueOutOfRange, env.Code)
+			}
+			if env.Args != nil {
+				t.Errorf("args should be nil, got %v", env.Args)
+			}
+		})
+	}
+
+	t.Run("a missing required amount is still a 400 VALIDATION", func(t *testing.T) {
+		err := v.Struct(&decimalReq{Currency: "IDR"})
+		rec := httptest.NewRecorder()
+		WriteValidation(rec, err)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status: want 400, got %d", rec.Code)
 		}
 	})
 }

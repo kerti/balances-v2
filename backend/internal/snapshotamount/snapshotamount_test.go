@@ -1,10 +1,12 @@
 package snapshotamount_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/shopspring/decimal"
 
+	"github.com/kerti/balances-v2/backend/internal/errs"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -39,6 +41,47 @@ func TestQuantityPrice(t *testing.T) {
 			got := snapshotamount.QuantityPrice(decimal.RequireFromString(c.qty), decimal.RequireFromString(c.price))
 			if got.String() != c.want {
 				t.Errorf("QuantityPrice(%s, %s) = %s, want %s", c.qty, c.price, got.String(), c.want)
+			}
+		})
+	}
+}
+
+// The stored product has to fit the amount column's range too: quantity (up to 10
+// integer digits) times price (up to 12) can be 22 digits, and the answer is the
+// range refusal, never a wrapped or silently clipped figure. The boundary is the
+// 12-digit money cap, both signs, measured on the rounded product.
+//
+// covers: INV-CONTRACT-07
+func TestQuantityPriceChecked(t *testing.T) {
+	cases := []struct {
+		name, qty, price, want string
+		refused                bool
+	}{
+		{"an ordinary product", "40", "110", "4400", false},
+		{"at the cap", "999999999999", "1", "999999999999", false},
+		{"at the cap, fractional", "99999999.9999", "9999.9999", "999999989999", false},
+		{"one past the cap", "1000000000000", "1", "", true},
+		{"a product between the cap and the 16-digit column", "100000", "100000000", "", true},
+		{"the old column would have held it", "9999999999", "99999", "", true},
+		{"negative one past the cap", "-1000000000000", "1", "", true},
+		{"negative at the cap", "-999999999999", "1", "-999999999999", false},
+		{"rounds up into the refusal", "999999999999.99995", "1", "", true},
+		{"zero", "0", "999999999999", "0", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := snapshotamount.QuantityPriceChecked(decimal.RequireFromString(c.qty), decimal.RequireFromString(c.price))
+			if c.refused {
+				if !errors.Is(err, errs.ErrValueOutOfRange) {
+					t.Fatalf("want ErrValueOutOfRange, got %s, %v", got, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected: %v", err)
+			}
+			if got.String() != c.want {
+				t.Errorf("got %s, want %s", got.String(), c.want)
 			}
 		})
 	}

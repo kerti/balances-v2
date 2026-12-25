@@ -34,6 +34,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/xuri/excelize/v2"
 
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -703,9 +704,19 @@ func parseValues(shape Shape, get func(int) string, rowNum int, row *ParsedRow) 
 		if err != nil {
 			return &RowError{rowNum, "price_per_unit must be a number with no thousands separators (got " + priceStr + ")"}
 		}
+		if re := tooLarge("quantity", rowNum, scaled.Dec8, qty); re != nil {
+			return re
+		}
+		if re := tooLarge("price_per_unit", rowNum, scaled.Money, price); re != nil {
+			return re
+		}
+		amount, err := snapshotamount.QuantityPriceChecked(qty, price)
+		if err != nil {
+			return &RowError{rowNum, "amount (quantity x price_per_unit) is too large"}
+		}
 		row.Quantity = &qty
 		row.PricePerUnit = &price
-		row.Amount = snapshotamount.QuantityPrice(qty, price)
+		row.Amount = amount
 		return nil
 
 	case ShapeAccruedInterest:
@@ -724,6 +735,12 @@ func parseValues(shape Shape, get func(int) string, rowNum int, row *ParsedRow) 
 				return &RowError{rowNum, "accrued_interest must be a number with no thousands separators (got " + accStr + ")"}
 			}
 		}
+		if re := tooLarge("amount", rowNum, scaled.Money, amt); re != nil {
+			return re
+		}
+		if re := tooLarge("accrued_interest", rowNum, scaled.Money, acc); re != nil {
+			return re
+		}
 		row.Amount = amt
 		row.AccruedInterest = &acc
 		return nil
@@ -737,9 +754,23 @@ func parseValues(shape Shape, get func(int) string, rowNum int, row *ParsedRow) 
 		if err != nil {
 			return &RowError{rowNum, "amount must be a number with no thousands separators (got " + amtStr + ")"}
 		}
+		if re := tooLarge("amount", rowNum, scaled.Money, amt); re != nil {
+			return re
+		}
 		row.Amount = amt
 		return nil
 	}
+}
+
+// tooLarge is the application-side range check on a parsed cell (ADR-0060 R1):
+// a *RowError naming the column when d is outside the kind's range, nil when it
+// fits. A cell with more decimals than the column holds is rounded half away
+// from zero, as NUMERIC did, not refused.
+func tooLarge(col string, rowNum int, kind scaled.Kind, d decimal.Decimal) *RowError {
+	if kind.Check(d) == nil {
+		return nil
+	}
+	return &RowError{rowNum, col + " is too large"}
 }
 
 // parseYearMonth accepts "YYYY-MM" or a full date, normalising to first-of-month
@@ -880,11 +911,11 @@ func ParseTransactions(r io.Reader, opts Options) ([]ParsedTransaction, []RowErr
 		txn.Currency = cur
 
 		var rerr *RowError
-		txn.Amount = optDecimal(get(3), "amount", rowNum, &rerr)
-		txn.Quantity = optDecimal(get(4), "quantity", rowNum, &rerr)
-		txn.PricePerUnit = optDecimal(get(5), "price_per_unit", rowNum, &rerr)
-		txn.PrincipalAmount = optDecimal(get(6), "principal_amount", rowNum, &rerr)
-		txn.InterestAmount = optDecimal(get(7), "interest_amount", rowNum, &rerr)
+		txn.Amount = optDecimal(get(3), "amount", scaled.Money, rowNum, &rerr)
+		txn.Quantity = optDecimal(get(4), "quantity", scaled.Dec8, rowNum, &rerr)
+		txn.PricePerUnit = optDecimal(get(5), "price_per_unit", scaled.Money, rowNum, &rerr)
+		txn.PrincipalAmount = optDecimal(get(6), "principal_amount", scaled.Money, rowNum, &rerr)
+		txn.InterestAmount = optDecimal(get(7), "interest_amount", scaled.Money, rowNum, &rerr)
 		if rerr != nil {
 			errs = append(errs, *rerr)
 			continue
@@ -900,9 +931,9 @@ func ParseTransactions(r io.Reader, opts Options) ([]ParsedTransaction, []RowErr
 }
 
 // optDecimal parses an optional numeric ledger cell: blank yields nil; an
-// unparseable value records the first such RowError into *rerr (left nil if a
-// prior column already failed) and yields nil.
-func optDecimal(raw, col string, rowNum int, rerr **RowError) *decimal.Decimal {
+// unparseable or out-of-range value records the first such RowError into *rerr
+// (left nil if a prior column already failed) and yields nil.
+func optDecimal(raw, col string, kind scaled.Kind, rowNum int, rerr **RowError) *decimal.Decimal {
 	if raw == "" {
 		return nil
 	}
@@ -910,6 +941,12 @@ func optDecimal(raw, col string, rowNum int, rerr **RowError) *decimal.Decimal {
 	if err != nil {
 		if *rerr == nil {
 			*rerr = &RowError{rowNum, col + " must be a number with no thousands separators (got " + raw + ")"}
+		}
+		return nil
+	}
+	if re := tooLarge(col, rowNum, kind, d); re != nil {
+		if *rerr == nil {
+			*rerr = re
 		}
 		return nil
 	}

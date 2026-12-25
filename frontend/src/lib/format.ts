@@ -314,17 +314,20 @@ export function hasMalformedGrouping(text: string, locale?: Locale): boolean {
   return between.test(text) && parseLocaleNumber(text, locale, { allowNegative: true }) === null;
 }
 
-// Entry limits for the non-money numeric columns (ADR-0011 precision shapes):
-// quantities are NUMERIC(20,8); a price per unit is NUMERIC(20,4), and takes all
-// four places because a fund's NAV is quoted to four.
+// Entry limits (ADR-0011 precision shapes, ADR-0060 R1 ranges). The backend owns
+// the range per column (internal/scaled) and answers a value past it 422
+// VALUE_OUT_OF_RANGE; these stop the input before it gets there. Money and a
+// price per unit are 4 decimals and 12 integer digits; quantities, position and
+// FX rates are 8 decimals and 10 integer digits; the inflation rates (monthly
+// and the assumed annual one) are 4 decimals and 5; gold purity is a 0-1
+// fraction; a term in months is a whole number. A price per unit takes all four
+// places because a fund's NAV is quoted to four.
+export const MONEY_INTEGER_DIGITS = 12;
 export const QUANTITY_DECIMALS = 8;
-export const QUANTITY_INTEGER_DIGITS = 12;
+export const QUANTITY_INTEGER_DIGITS = 10;
 export const PRICE_DECIMALS = 4;
-// Rates on positions and FX rates are NUMERIC(20,8); inflation rates (monthly
-// and the assumed annual one) are NUMERIC(9,4); gold purity is a 0–1 fraction,
-// NUMERIC(5,4); a term in months is a whole number.
 export const RATE_DECIMALS = 8;
-export const RATE_INTEGER_DIGITS = 12;
+export const RATE_INTEGER_DIGITS = 10;
 export const INFLATION_DECIMALS = 4;
 export const INFLATION_INTEGER_DIGITS = 5;
 export const PURITY_DECIMALS = 4;

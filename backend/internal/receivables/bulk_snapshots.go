@@ -20,7 +20,7 @@ import (
 
 type bulkSnapshotRow struct {
 	ReceivableID string           `json:"receivable_id" validate:"required,uuid"`
-	Amount       *decimal.Decimal `json:"amount"        validate:"required"`
+	Amount       *decimal.Decimal `json:"amount"        validate:"required,money"`
 	Currency     string           `json:"currency"      validate:"required,iso4217"`
 }
 

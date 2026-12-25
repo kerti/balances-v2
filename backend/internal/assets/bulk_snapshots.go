@@ -16,7 +16,7 @@ import (
 // bulkSnapshotRow is one dirty position value in a bulk monthly-entry batch.
 type bulkSnapshotRow struct {
 	AssetID  string           `json:"asset_id" validate:"required,uuid"`
-	Amount   *decimal.Decimal `json:"amount"   validate:"required"`
+	Amount   *decimal.Decimal `json:"amount"   validate:"required,money"`
 	Currency string           `json:"currency" validate:"required,iso4217"`
 }
 

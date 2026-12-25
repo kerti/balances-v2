@@ -56,7 +56,7 @@ func (h *Handlers) Mount(r chi.Router) {
 
 type createReq struct {
 	Date            string           `json:"date"               validate:"required"`
-	Amount          *decimal.Decimal `json:"amount"             validate:"required"`
+	Amount          *decimal.Decimal `json:"amount"             validate:"required,money"`
 	Currency        string           `json:"currency"           validate:"required,iso4217"`
 	Category        string           `json:"category"           validate:"required,oneof=salary business_income rental_income pension interest gift tax_refund insurance_payout other"`
 	Description     *string          `json:"description"`
@@ -74,7 +74,7 @@ type bulkCreateReq struct {
 
 type updateReq struct {
 	Date            string           `json:"date"               validate:"required"`
-	Amount          *decimal.Decimal `json:"amount"             validate:"required"`
+	Amount          *decimal.Decimal `json:"amount"             validate:"required,money"`
 	Currency        string           `json:"currency"           validate:"required,iso4217"`
 	Category        string           `json:"category"           validate:"required,oneof=salary business_income rental_income pension interest gift tax_refund insurance_payout other"`
 	Description     *string          `json:"description"`

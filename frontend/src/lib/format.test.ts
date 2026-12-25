@@ -21,6 +21,10 @@ import {
   parseLocaleNumber,
   hasMalformedGrouping,
   currencyDecimals,
+  MONEY_INTEGER_DIGITS,
+  QUANTITY_INTEGER_DIGITS,
+  RATE_INTEGER_DIGITS,
+  INFLATION_INTEGER_DIGITS,
 } from "@/lib/format";
 
 // Intl output is locale/ICU-dependent (currency glyph placement, spacing,
@@ -422,5 +426,21 @@ describe("formatQuantity", () => {
     expect(formatQuantity("2.50000000", "en-GB")).toBe("2.5");
     expect(formatQuantity("1234567", "en-GB")).toBe("1,234,567");
     expect(formatQuantity("0.00000001", "en-GB")).toBe("0.00000001");
+  });
+});
+
+// The input caps are the backend's range table (ADR-0060 R1, internal/scaled): 12
+// integer digits for money and a price, 10 for the 8-decimal columns (a quantity,
+// a percentage rate, an FX rate), 5 for the two inflation figures. The server
+// answers a value past them 422 VALUE_OUT_OF_RANGE, so the input stops a figure
+// the server would refuse.
+//
+// covers: INV-CONTRACT-07
+describe("input range caps", () => {
+  it("match the backend's range table", () => {
+    expect(MONEY_INTEGER_DIGITS).toBe(12);
+    expect(QUANTITY_INTEGER_DIGITS).toBe(10);
+    expect(RATE_INTEGER_DIGITS).toBe(10);
+    expect(INFLATION_INTEGER_DIGITS).toBe(5);
   });
 });
