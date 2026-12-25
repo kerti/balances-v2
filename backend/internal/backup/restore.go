@@ -182,8 +182,8 @@ func linkDisplacedSnapshots[T any](rows []T, view func(*T) closeLinkView, link f
 
 // entryTypeOrAcquired backfills transforms[3]'s absent entry_type. A v3 file
 // predates the column, so the key is missing on every position and decodes to
-// "", which json_populate_recordset would turn into a NULL against a NOT NULL
-// column. 'acquired' is the column DEFAULT and reproduces pre-ADR-0053
+// "", which would restore as an empty string into a column that only accepts the
+// entry types. 'acquired' is the column DEFAULT and reproduces pre-ADR-0053
 // behaviour, so a restored Household's months are unchanged; declaring a
 // Position `newly_tracked` stays a deliberate act (ADR-0053 §7).
 func entryTypeOrAcquired(s string) string {
@@ -253,6 +253,11 @@ func parseWith(r io.Reader, target int, chain map[int]transformFunc, ceiling int
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidBackupFile, err)
 	}
+	presence, err := readPresence(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidBackupFile, err)
+	}
+	env.presence = presence
 	// Remember the on-disk version before migrate() rewrites FormatVersion to the
 	// current one, so the preview can tell the operator their file was upgraded (#258).
 	env.sourceFormatVersion = env.FormatVersion
@@ -335,6 +340,12 @@ type Caller struct {
 // backup's household (the security guard — you can only restore a household you
 // belong to). Returns the preview Summary on success.
 func Validate(env *Envelope, caller Caller) (*Summary, error) {
+	// Every key a row cannot do without is in the file (restore_required.go). First,
+	// so an omitted key is reported as that and not as the dangling reference or
+	// the zero figure it would otherwise decode to.
+	if err := validateRequiredKeys(env); err != nil {
+		return nil, err
+	}
 	if err := validateGraph(env); err != nil {
 		return nil, err
 	}

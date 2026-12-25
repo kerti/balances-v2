@@ -169,6 +169,18 @@ Not ADRs because they're tactical, but load-bearing:
   A spreadsheet cell past its range is a row error, a Backup decimal outside its column or past its scale is
   refused before any wipe (`validateDecimals`), and a materialised report figure past 14 digits fails the
   regeneration with `ErrReportFigureOverflow` (a 500, nothing stored). Float never touches a stored or summed value.
+- **Restore names every column, so a new column or a new self-referential foreign key is a Restore change**
+  (ADR-0060 R7, ADR-0036 amendment). `internal/backup/restore_load.go` loads the decoded envelope as typed
+  `INSERT`s, one `loadSections` row per section: its `columns` must be every field of the row struct (JSON name
+  = column name) except that table's `twoPassColumns`. A **new column** goes in its section's list
+  (`TestLoadSections_EveryFieldReachesAStatement` fails until it does); a **new foreign key to its own table, or
+  round a cycle,** goes in `twoPassColumns` and out of the section's `columns`
+  (`TestSchemaForeignKeys_EverySelfReferenceAndCycleIsTwoPass` fails until it does). Pass 2 sets only those
+  columns, so `updated_at` (ADR-0006's watermark) never moves. The path is plain `INSERT`/`UPDATE` with `$n`
+  placeholders and no Postgres feature: keep it so. A **new NOT NULL column** is required of every row of a
+  file as soon as sqlc generates its non-pointer field (`restore_required.go`; a nullable `Instant` goes in
+  `nullableInstants`); one a transform backfills goes in `absentBefore` with its version, and its label in
+  `errors.json` (`BACKUP_SECTION` / `BACKUP_FIELD`, pinned by `backupRequiredFields.json`).
 - **SQL does not multiply or divide scaled columns** (ADR-0060 R1): the product of two scaled integers has
   no column's scale. Products, ratios and FX conversion stay in Go on `shopspring/decimal`. Comparison,
   `ORDER BY` and a `SUM` over one column are fine (a `SUM` past `int64` raises, never wraps). Nothing does this

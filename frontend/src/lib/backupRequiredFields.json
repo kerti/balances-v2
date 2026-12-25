@@ -1,0 +1,618 @@
+[
+  {
+    "section": "asset_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "asset_id"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "created_at"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "currency"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "id"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "updated_at"
+  },
+  {
+    "section": "asset_snapshots",
+    "field": "year_month"
+  },
+  {
+    "section": "assets",
+    "field": "created_at"
+  },
+  {
+    "section": "assets",
+    "field": "display_name"
+  },
+  {
+    "section": "assets",
+    "field": "entry_type"
+  },
+  {
+    "section": "assets",
+    "field": "household_id"
+  },
+  {
+    "section": "assets",
+    "field": "id"
+  },
+  {
+    "section": "assets",
+    "field": "native_currency"
+  },
+  {
+    "section": "assets",
+    "field": "ownership_type"
+  },
+  {
+    "section": "assets",
+    "field": "status"
+  },
+  {
+    "section": "assets",
+    "field": "subtype"
+  },
+  {
+    "section": "assets",
+    "field": "updated_at"
+  },
+  {
+    "section": "bank_accounts",
+    "field": "account_number"
+  },
+  {
+    "section": "bank_accounts",
+    "field": "account_type"
+  },
+  {
+    "section": "bank_accounts",
+    "field": "asset_id"
+  },
+  {
+    "section": "bank_accounts",
+    "field": "bank_name"
+  },
+  {
+    "section": "bonds",
+    "field": "bond_type"
+  },
+  {
+    "section": "bonds",
+    "field": "coupon_disposition"
+  },
+  {
+    "section": "bonds",
+    "field": "coupon_frequency"
+  },
+  {
+    "section": "bonds",
+    "field": "coupon_rate"
+  },
+  {
+    "section": "bonds",
+    "field": "investment_id"
+  },
+  {
+    "section": "bonds",
+    "field": "issuer"
+  },
+  {
+    "section": "bonds",
+    "field": "maturity_date"
+  },
+  {
+    "section": "fx_rates",
+    "field": "created_at"
+  },
+  {
+    "section": "fx_rates",
+    "field": "currency"
+  },
+  {
+    "section": "fx_rates",
+    "field": "household_id"
+  },
+  {
+    "section": "fx_rates",
+    "field": "id"
+  },
+  {
+    "section": "fx_rates",
+    "field": "rate"
+  },
+  {
+    "section": "fx_rates",
+    "field": "updated_at"
+  },
+  {
+    "section": "fx_rates",
+    "field": "year_month"
+  },
+  {
+    "section": "golds",
+    "field": "form"
+  },
+  {
+    "section": "golds",
+    "field": "investment_id"
+  },
+  {
+    "section": "golds",
+    "field": "purity"
+  },
+  {
+    "section": "household",
+    "field": "assumed_annual_inflation"
+  },
+  {
+    "section": "household",
+    "field": "created_at"
+  },
+  {
+    "section": "household",
+    "field": "display_name"
+  },
+  {
+    "section": "household",
+    "field": "id"
+  },
+  {
+    "section": "household",
+    "field": "multi_currency_enabled"
+  },
+  {
+    "section": "household",
+    "field": "reporting_currency"
+  },
+  {
+    "section": "household",
+    "field": "updated_at"
+  },
+  {
+    "section": "income",
+    "field": "amount"
+  },
+  {
+    "section": "income",
+    "field": "category"
+  },
+  {
+    "section": "income",
+    "field": "created_at"
+  },
+  {
+    "section": "income",
+    "field": "currency"
+  },
+  {
+    "section": "income",
+    "field": "date"
+  },
+  {
+    "section": "income",
+    "field": "household_id"
+  },
+  {
+    "section": "income",
+    "field": "id"
+  },
+  {
+    "section": "income",
+    "field": "ownership_type"
+  },
+  {
+    "section": "income",
+    "field": "regularity"
+  },
+  {
+    "section": "income",
+    "field": "updated_at"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "created_at"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "household_id"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "id"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "rate"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "updated_at"
+  },
+  {
+    "section": "inflation_rates",
+    "field": "year_month"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "created_at"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "currency"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "id"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "investment_id"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "updated_at"
+  },
+  {
+    "section": "investment_snapshots",
+    "field": "year_month"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "created_at"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "currency"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "id"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "investment_id"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "transaction_date"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "transaction_type"
+  },
+  {
+    "section": "investment_transactions",
+    "field": "updated_at"
+  },
+  {
+    "section": "investments",
+    "field": "created_at"
+  },
+  {
+    "section": "investments",
+    "field": "display_name"
+  },
+  {
+    "section": "investments",
+    "field": "entry_type"
+  },
+  {
+    "section": "investments",
+    "field": "household_id"
+  },
+  {
+    "section": "investments",
+    "field": "id"
+  },
+  {
+    "section": "investments",
+    "field": "native_currency"
+  },
+  {
+    "section": "investments",
+    "field": "ownership_type"
+  },
+  {
+    "section": "investments",
+    "field": "risk_profile"
+  },
+  {
+    "section": "investments",
+    "field": "status"
+  },
+  {
+    "section": "investments",
+    "field": "subtype"
+  },
+  {
+    "section": "investments",
+    "field": "updated_at"
+  },
+  {
+    "section": "liabilities",
+    "field": "counterparty_name"
+  },
+  {
+    "section": "liabilities",
+    "field": "created_at"
+  },
+  {
+    "section": "liabilities",
+    "field": "display_name"
+  },
+  {
+    "section": "liabilities",
+    "field": "entry_type"
+  },
+  {
+    "section": "liabilities",
+    "field": "household_id"
+  },
+  {
+    "section": "liabilities",
+    "field": "id"
+  },
+  {
+    "section": "liabilities",
+    "field": "native_currency"
+  },
+  {
+    "section": "liabilities",
+    "field": "ownership_type"
+  },
+  {
+    "section": "liabilities",
+    "field": "status"
+  },
+  {
+    "section": "liabilities",
+    "field": "subtype"
+  },
+  {
+    "section": "liabilities",
+    "field": "updated_at"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "created_at"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "currency"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "id"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "liability_id"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "updated_at"
+  },
+  {
+    "section": "liability_snapshots",
+    "field": "year_month"
+  },
+  {
+    "section": "mutual_funds",
+    "field": "fund_code"
+  },
+  {
+    "section": "mutual_funds",
+    "field": "fund_type"
+  },
+  {
+    "section": "mutual_funds",
+    "field": "investment_id"
+  },
+  {
+    "section": "properties",
+    "field": "asset_id"
+  },
+  {
+    "section": "properties",
+    "field": "property_type"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "amount"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "created_at"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "currency"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "id"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "receivable_id"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "updated_at"
+  },
+  {
+    "section": "receivable_snapshots",
+    "field": "year_month"
+  },
+  {
+    "section": "receivables",
+    "field": "counterparty_name"
+  },
+  {
+    "section": "receivables",
+    "field": "created_at"
+  },
+  {
+    "section": "receivables",
+    "field": "display_name"
+  },
+  {
+    "section": "receivables",
+    "field": "entry_type"
+  },
+  {
+    "section": "receivables",
+    "field": "household_id"
+  },
+  {
+    "section": "receivables",
+    "field": "id"
+  },
+  {
+    "section": "receivables",
+    "field": "native_currency"
+  },
+  {
+    "section": "receivables",
+    "field": "ownership_type"
+  },
+  {
+    "section": "receivables",
+    "field": "status"
+  },
+  {
+    "section": "receivables",
+    "field": "updated_at"
+  },
+  {
+    "section": "stocks",
+    "field": "exchange"
+  },
+  {
+    "section": "stocks",
+    "field": "investment_id"
+  },
+  {
+    "section": "stocks",
+    "field": "ticker"
+  },
+  {
+    "section": "tags",
+    "field": "color"
+  },
+  {
+    "section": "tags",
+    "field": "created_at"
+  },
+  {
+    "section": "tags",
+    "field": "household_id"
+  },
+  {
+    "section": "tags",
+    "field": "id"
+  },
+  {
+    "section": "tags",
+    "field": "name"
+  },
+  {
+    "section": "tags",
+    "field": "updated_at"
+  },
+  {
+    "section": "time_deposits",
+    "field": "bank_name"
+  },
+  {
+    "section": "time_deposits",
+    "field": "interest_rate"
+  },
+  {
+    "section": "time_deposits",
+    "field": "investment_id"
+  },
+  {
+    "section": "time_deposits",
+    "field": "maturity_date"
+  },
+  {
+    "section": "time_deposits",
+    "field": "placement_date"
+  },
+  {
+    "section": "time_deposits",
+    "field": "principal"
+  },
+  {
+    "section": "time_deposits",
+    "field": "rollover_policy"
+  },
+  {
+    "section": "time_deposits",
+    "field": "term_months"
+  },
+  {
+    "section": "users",
+    "field": "created_at"
+  },
+  {
+    "section": "users",
+    "field": "display_name"
+  },
+  {
+    "section": "users",
+    "field": "email"
+  },
+  {
+    "section": "users",
+    "field": "household_id"
+  },
+  {
+    "section": "users",
+    "field": "id"
+  },
+  {
+    "section": "users",
+    "field": "locale"
+  },
+  {
+    "section": "users",
+    "field": "theme"
+  },
+  {
+    "section": "users",
+    "field": "time_zone"
+  },
+  {
+    "section": "users",
+    "field": "updated_at"
+  },
+  {
+    "section": "vehicles",
+    "field": "asset_id"
+  },
+  {
+    "section": "vehicles",
+    "field": "vehicle_type"
+  }
+]

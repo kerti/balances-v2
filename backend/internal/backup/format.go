@@ -57,8 +57,8 @@ import (
 //
 // v5 → v6 (#790, ADR-0046 amendment): the users section lost carryover_date_mode,
 // the per-user Carry-over date preference, when the column was dropped (migration
-// 00018). A v5 file's users still carry the key; the loader (json_populate_recordset
-// into a table without the column) ignores it, so v5 files restore unchanged and
+// 00018). A v5 file's users still carry the key; decoding into db.User, which no longer
+// has the field, ignores it, so v5 files restore unchanged and
 // transforms[5] has nothing to rewrite. The bump is for the other direction: a v6
 // file has no such key, which an older build would restore as NULL into that
 // build's NOT NULL column. ADR-0036 treats a change that can no longer represent
@@ -102,6 +102,12 @@ type Envelope struct {
 	// (#258). Unexported, so it is never marshaled — it is not part of the wire
 	// format, only restore-preview signal (was this file made by an older build?).
 	sourceFormatVersion int
+
+	// presence is the keys each row of each section carries in the file, read
+	// off the raw JSON (nil for an envelope not read from a file). A decoded
+	// struct cannot tell an omitted key from a zero, which Validate must (see
+	// restore_required.go).
+	presence map[string]sectionKeys
 }
 
 // HouseholdData is the Household payload in **parents-before-children** order

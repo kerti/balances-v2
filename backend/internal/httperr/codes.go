@@ -213,6 +213,11 @@ const (
 	// reason ("range" or "scale").
 	CodeBackupValueOutOfRange Code = "BACKUP_VALUE_OUT_OF_RANGE"
 
+	// CodeBackupFieldMissing is a 422 for a backup with a row that omits a key
+	// its column cannot do without (ADR-0036 amendment, ADR-0060 R7). Args name
+	// the place, never a value: section, row (1-based) and field.
+	CodeBackupFieldMissing Code = "BACKUP_FIELD_MISSING"
+
 	// CodeRestoreStrandsLocalMembers is a 422 when a backup carrying local-only
 	// members (no google_sub) is restored onto an instance with local auth
 	// disabled: those members could never sign in again. The operator is told to
