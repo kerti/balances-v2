@@ -2,6 +2,7 @@ package repo_test
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
@@ -20,14 +21,12 @@ import (
 // the list. Each query is called twice with the same ids — Alice's own — once
 // under Alice's household (the happy path: exactly the rows she owns) and once
 // under Bob's, which must return nothing. Drop a household filter from any of
-// the 22 queries and its second call returns Alice's rows.
+// the 22 queries and its second call returns Alice's rows. The ListLatest*
+// list-view reads also pin that the later month wins (the two months carry
+// different amounts), and one query per table family is called with Alice's ids
+// plus one of Bob's under Alice's household: only Alice's rows come back.
 //
 // covers: INV-TENANCY-14
-// covers: INV-TENANCY-01
-// covers: INV-TENANCY-04
-// covers: INV-TENANCY-05
-// covers: INV-TENANCY-06
-// covers: INV-TENANCY-07
 func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
 	q := db.New(tdb.Pool)
@@ -61,9 +60,9 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 	must(err)
 	assetIDs := []uuid.UUID{bank.Asset.ID, property.Asset.ID, vehicle.Asset.ID}
 	for _, id := range assetIDs {
-		for _, m := range []time.Time{april, may} {
+		for m, amt := range map[time.Time]int64{april: 1000, may: 1100} {
 			_, err := assets.CreateAssetSnapshot(ctx, repo.CreateAssetSnapshotParams{
-				AssetID: id, YearMonth: m, Amount: decimal.NewFromInt(1000), Currency: "IDR",
+				AssetID: id, YearMonth: m, Amount: decimal.NewFromInt(amt), Currency: "IDR",
 			})
 			must(err)
 		}
@@ -74,9 +73,9 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 		DisplayName: "KPR", Subtype: "institutional", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Bank",
 	})
 	must(err)
-	for _, m := range []time.Time{april, may} {
+	for m, amt := range map[time.Time]int64{april: 500, may: 550} {
 		_, err := liabilities.CreateLiabilitySnapshot(ctx, repo.CreateLiabilitySnapshotParams{
-			LiabilityID: liability.ID, YearMonth: m, Amount: decimal.NewFromInt(500), Currency: "IDR",
+			LiabilityID: liability.ID, YearMonth: m, Amount: decimal.NewFromInt(amt), Currency: "IDR",
 		})
 		must(err)
 	}
@@ -86,9 +85,9 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 		DisplayName: "Loan", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Brother",
 	})
 	must(err)
-	for _, m := range []time.Time{april, may} {
+	for m, amt := range map[time.Time]int64{april: 300, may: 330} {
 		_, err := receivables.CreateReceivableSnapshot(ctx, repo.CreateReceivableSnapshotParams{
-			ReceivableID: receivable.ID, YearMonth: m, Amount: decimal.NewFromInt(300), Currency: "IDR",
+			ReceivableID: receivable.ID, YearMonth: m, Amount: decimal.NewFromInt(amt), Currency: "IDR",
 		})
 		must(err)
 	}
@@ -125,9 +124,10 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 	invIDs := []uuid.UUID{stock.Investment.ID, fund.Investment.ID, gold.Investment.ID, bond.Investment.ID, td.Investment.ID}
 
 	qty, price := decimal.NewFromInt(100), decimal.NewFromInt(9500)
-	for _, m := range []time.Time{april, may} {
+	for m, p := range map[time.Time]int64{april: 9500, may: 10_000} {
+		price := decimal.NewFromInt(p)
 		_, err := inv.CreateInvestmentSnapshot(ctx, repo.CreateInvestmentSnapshotParams{
-			InvestmentID: stock.Investment.ID, YearMonth: m, Amount: decimal.NewFromInt(950_000), Currency: "IDR",
+			InvestmentID: stock.Investment.ID, YearMonth: m, Amount: qty.Mul(price), Currency: "IDR",
 			Quantity: &qty, PricePerUnit: &price,
 		})
 		must(err)
@@ -263,4 +263,122 @@ func TestIDArrayQueries_HouseholdFilterInSQL(t *testing.T) {
 			}
 		})
 	}
+
+	// ----- the later month wins on the ListLatest* list-view reads ----------
+	t.Run("ListLatest* returns the later month's amount", func(t *testing.T) {
+		amountOf := func(t *testing.T, got []decimal.Decimal, want ...int64) {
+			t.Helper()
+			if len(got) != len(want) {
+				t.Fatalf("%d rows, want %d", len(got), len(want))
+			}
+			sort.Slice(got, func(i, j int) bool { return got[i].LessThan(got[j]) })
+			for i, w := range want {
+				if !got[i].Equal(decimal.NewFromInt(w)) {
+					t.Errorf("amounts = %v, want %v (the later month, not the earlier)", got, want)
+					return
+				}
+			}
+		}
+		t.Run("assets", func(t *testing.T) {
+			r, err := q.ListLatestSnapshotsByAssetIDs(ctx, db.ListLatestSnapshotsByAssetIDsParams{HouseholdID: alice.HouseholdID, AssetIds: assetIDs})
+			must(err)
+			var got []decimal.Decimal
+			for _, s := range r {
+				got = append(got, s.Amount)
+			}
+			amountOf(t, got, 1100, 1100, 1100)
+		})
+		t.Run("liabilities", func(t *testing.T) {
+			r, err := q.ListLatestLiabilitySnapshotsByLiabilityIDs(ctx, db.ListLatestLiabilitySnapshotsByLiabilityIDsParams{HouseholdID: alice.HouseholdID, LiabilityIds: []uuid.UUID{liability.ID}})
+			must(err)
+			var got []decimal.Decimal
+			for _, s := range r {
+				got = append(got, s.Amount)
+			}
+			amountOf(t, got, 550)
+		})
+		t.Run("receivables", func(t *testing.T) {
+			r, err := q.ListLatestReceivableSnapshotsByReceivableIDs(ctx, db.ListLatestReceivableSnapshotsByReceivableIDsParams{HouseholdID: alice.HouseholdID, ReceivableIds: []uuid.UUID{receivable.ID}})
+			must(err)
+			var got []decimal.Decimal
+			for _, s := range r {
+				got = append(got, s.Amount)
+			}
+			amountOf(t, got, 330)
+		})
+		t.Run("investments", func(t *testing.T) {
+			r, err := q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: alice.HouseholdID, InvestmentIds: invIDs})
+			must(err)
+			var got []decimal.Decimal
+			for _, s := range r {
+				got = append(got, s.Amount)
+			}
+			amountOf(t, got, 1_000_000, 50_000_010)
+		})
+	})
+
+	// ----- a mixed array: Alice's ids plus one of Bob's ---------------------
+	t.Run("mixed ids return only the household's own rows", func(t *testing.T) {
+		bobCtx := identity.WithUser(context.Background(), bob)
+		bobAsset, err := assets.CreateVehicle(bobCtx, repo.CreateVehicleParams{
+			DisplayName: "Bob car", OwnershipType: "joint", NativeCurrency: "IDR", VehicleType: "car",
+		})
+		must(err)
+		_, err = assets.CreateAssetSnapshot(bobCtx, repo.CreateAssetSnapshotParams{AssetID: bobAsset.Asset.ID, YearMonth: may, Amount: decimal.NewFromInt(7777), Currency: "IDR"})
+		must(err)
+		bobLiab, err := liabilities.CreateLiability(bobCtx, repo.CreateLiabilityParams{
+			DisplayName: "Bob loan", Subtype: "personal", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Pal",
+		})
+		must(err)
+		_, err = liabilities.CreateLiabilitySnapshot(bobCtx, repo.CreateLiabilitySnapshotParams{LiabilityID: bobLiab.ID, YearMonth: may, Amount: decimal.NewFromInt(7777), Currency: "IDR"})
+		must(err)
+		bobRecv, err := receivables.CreateReceivable(bobCtx, repo.CreateReceivableParams{
+			DisplayName: "Bob owed", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Pal",
+		})
+		must(err)
+		_, err = receivables.CreateReceivableSnapshot(bobCtx, repo.CreateReceivableSnapshotParams{ReceivableID: bobRecv.ID, YearMonth: may, Amount: decimal.NewFromInt(7777), Currency: "IDR"})
+		must(err)
+		bobStock, err := inv.CreateStock(bobCtx, repo.CreateStockParams{
+			DisplayName: "Bob shares", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "medium", Ticker: "ZZZZ", Exchange: "IDX",
+		})
+		must(err)
+		bq, bp := decimal.NewFromInt(1), decimal.NewFromInt(7777)
+		_, err = inv.CreateInvestmentSnapshot(bobCtx, repo.CreateInvestmentSnapshotParams{
+			InvestmentID: bobStock.Investment.ID, YearMonth: may, Amount: decimal.NewFromInt(7777), Currency: "IDR", Quantity: &bq, PricePerUnit: &bp,
+		})
+		must(err)
+
+		mixedAssets := append(append([]uuid.UUID{}, assetIDs...), bobAsset.Asset.ID)
+		a, err := q.ListLatestSnapshotsByAssetIDs(ctx, db.ListLatestSnapshotsByAssetIDsParams{HouseholdID: alice.HouseholdID, AssetIds: mixedAssets})
+		must(err)
+		if len(a) != 3 {
+			t.Errorf("assets: %d rows for alice's 3 ids + bob's 1, want 3", len(a))
+		}
+		for _, s := range a {
+			if s.AssetID == bobAsset.Asset.ID {
+				t.Error("assets: bob's snapshot returned under alice's household")
+			}
+		}
+		l, err := q.ListLatestLiabilitySnapshotsByLiabilityIDs(ctx, db.ListLatestLiabilitySnapshotsByLiabilityIDsParams{HouseholdID: alice.HouseholdID, LiabilityIds: []uuid.UUID{liability.ID, bobLiab.ID}})
+		must(err)
+		if len(l) != 1 || l[0].LiabilityID != liability.ID {
+			t.Errorf("liabilities: %+v, want only alice's", l)
+		}
+		r, err := q.ListLatestReceivableSnapshotsByReceivableIDs(ctx, db.ListLatestReceivableSnapshotsByReceivableIDsParams{HouseholdID: alice.HouseholdID, ReceivableIds: []uuid.UUID{receivable.ID, bobRecv.ID}})
+		must(err)
+		if len(r) != 1 || r[0].ReceivableID != receivable.ID {
+			t.Errorf("receivables: %+v, want only alice's", r)
+		}
+		mixedInv := append(append([]uuid.UUID{}, invIDs...), bobStock.Investment.ID)
+		iv, err := q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: alice.HouseholdID, InvestmentIds: mixedInv})
+		must(err)
+		if len(iv) != 2 {
+			t.Errorf("investments: %d rows for alice's ids + bob's 1, want 2", len(iv))
+		}
+		for _, s := range iv {
+			if s.InvestmentID == bobStock.Investment.ID {
+				t.Error("investments: bob's snapshot returned under alice's household")
+			}
+		}
+	})
 }

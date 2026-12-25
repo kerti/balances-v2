@@ -193,3 +193,130 @@ func TestTagRepoBatch(t *testing.T) {
 		}
 	})
 }
+
+// TestListTaggableItems_ValueIsNewestLiveSnapshotWithinBound pins the correlated
+// scalar subselects behind ListTaggableItemsByHousehold (ADR-0060 R5) in all four
+// groups: per Position the value is the newest live snapshot at or before the
+// month_start bound, never an older one, a soft-deleted newer one, or one after
+// the bound; and a Position with no usable snapshot reads has_value false with
+// the COALESCE defaults.
+func TestListTaggableItems_ValueIsNewestLiveSnapshotWithinBound(t *testing.T) {
+	tdb := testutil.NewTestDB(t)
+	q := db.New(tdb.Pool)
+	alice := testutil.CreateHouseholdWithUser(t, q, "Alice")
+	ctx := identity.WithUser(context.Background(), alice)
+
+	ar := repo.NewAssetRepo(tdb.Pool)
+	lr := repo.NewLiabilityRepo(tdb.Pool)
+	rr := repo.NewReceivableRepo(tdb.Pool)
+	ir := repo.NewInvestmentRepo(tdb.Pool)
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	month := func(m time.Month) time.Time { return time.Date(2026, m, 1, 0, 0, 0, 0, time.UTC) }
+	bound := month(time.June)
+
+	// Per group, four snapshots: older (March), live newest in bound (April),
+	// soft-deleted newer-still (May), past the bound (August). Distinct amounts
+	// and currencies make a wrong pick visible in both columns.
+	type snap struct {
+		m       time.Month
+		amt     int64
+		cur     string
+		softDel bool
+	}
+	snaps := func(base int64) []snap {
+		return []snap{
+			{time.March, base + 1, "USD", false},
+			{time.April, base + 2, "EUR", false},
+			{time.May, base + 3, "JPY", true},
+			{time.August, base + 4, "GBP", false},
+		}
+	}
+
+	vehicle, err := ar.CreateVehicle(ctx, repo.CreateVehicleParams{DisplayName: "A-asset", OwnershipType: "joint", NativeCurrency: "IDR", VehicleType: "car"})
+	must(err)
+	liab, err := lr.CreateLiability(ctx, repo.CreateLiabilityParams{DisplayName: "B-liability", Subtype: "personal", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Friend"})
+	must(err)
+	recv, err := rr.CreateReceivable(ctx, repo.CreateReceivableParams{DisplayName: "C-receivable", OwnershipType: "joint", NativeCurrency: "IDR", CounterpartyName: "Cousin"})
+	must(err)
+	stock, err := ir.CreateStock(ctx, repo.CreateStockParams{DisplayName: "D-investment", OwnershipType: "joint", NativeCurrency: "IDR", RiskProfile: "medium", Ticker: "ABCD", Exchange: "IDX"})
+	must(err)
+	_, err = ar.CreateVehicle(ctx, repo.CreateVehicleParams{DisplayName: "E-empty", OwnershipType: "joint", NativeCurrency: "IDR", VehicleType: "car"})
+	must(err)
+
+	for _, s := range snaps(1000) {
+		got, err := ar.CreateAssetSnapshot(ctx, repo.CreateAssetSnapshotParams{AssetID: vehicle.Asset.ID, YearMonth: month(s.m), Amount: decimal.NewFromInt(s.amt), Currency: s.cur})
+		must(err)
+		if s.softDel {
+			must(ar.DeleteAssetSnapshot(ctx, got.ID))
+		}
+	}
+	for _, s := range snaps(2000) {
+		got, err := lr.CreateLiabilitySnapshot(ctx, repo.CreateLiabilitySnapshotParams{LiabilityID: liab.ID, YearMonth: month(s.m), Amount: decimal.NewFromInt(s.amt), Currency: s.cur})
+		must(err)
+		if s.softDel {
+			must(lr.DeleteLiabilitySnapshot(ctx, got.ID))
+		}
+	}
+	for _, s := range snaps(3000) {
+		got, err := rr.CreateReceivableSnapshot(ctx, repo.CreateReceivableSnapshotParams{ReceivableID: recv.ID, YearMonth: month(s.m), Amount: decimal.NewFromInt(s.amt), Currency: s.cur})
+		must(err)
+		if s.softDel {
+			must(rr.DeleteReceivableSnapshot(ctx, got.ID))
+		}
+	}
+	// A stock's snapshot amount is quantity x price.
+	qty := decimal.NewFromInt(10)
+	for _, s := range snaps(4000) {
+		amt := decimal.NewFromInt(s.amt)
+		price := amt.Div(qty)
+		got, err := ir.CreateInvestmentSnapshot(ctx, repo.CreateInvestmentSnapshotParams{
+			InvestmentID: stock.Investment.ID, YearMonth: month(s.m), Amount: amt, Currency: s.cur, Quantity: &qty, PricePerUnit: &price,
+		})
+		must(err)
+		if s.softDel {
+			must(ir.DeleteInvestmentSnapshot(ctx, got.ID))
+		}
+	}
+
+	rows, err := q.ListTaggableItemsByHousehold(ctx, db.ListTaggableItemsByHouseholdParams{HouseholdID: alice.HouseholdID, MonthStart: bound})
+	must(err)
+	byName := map[string]db.ListTaggableItemsByHouseholdRow{}
+	for _, r := range rows {
+		byName[r.DisplayName] = r
+	}
+	if len(byName) != 5 {
+		t.Fatalf("rows = %+v; want 5 Positions", rows)
+	}
+
+	for name, want := range map[string]struct {
+		grp string
+		amt int64
+	}{
+		"A-asset":      {"asset", 1002},
+		"B-liability":  {"liability", 2002},
+		"C-receivable": {"receivable", 3002},
+		"D-investment": {"investment", 4002},
+	} {
+		r := byName[name]
+		if r.Grp != want.grp {
+			t.Errorf("%s: grp = %q, want %q", name, r.Grp, want.grp)
+		}
+		if !r.HasValue {
+			t.Errorf("%s: has_value false; want true", name)
+		}
+		if r.Currency != "EUR" || !r.Amount.Equal(decimal.NewFromInt(want.amt)) {
+			t.Errorf("%s = %s %s; want EUR %d (newest live snapshot within the bound)", name, r.Currency, r.Amount, want.amt)
+		}
+	}
+
+	empty := byName["E-empty"]
+	if empty.HasValue || empty.Currency != "" || !empty.Amount.IsZero() {
+		t.Errorf("E-empty = %+v; want has_value false, currency '', amount 0", empty)
+	}
+}

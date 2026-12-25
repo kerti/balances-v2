@@ -8,13 +8,13 @@
 
 | ID | Invariant | Covered by |
 |----|-----------|------------|
-| INV-TENANCY-01 | Bank-account/asset reads & mutations never cross households | `backend/internal/investments/time_deposit_derived_interest_test.go`<br>`backend/internal/repo/asset_time_series_test.go`<br>`backend/internal/repo/assets_tenancy_test.go`<br>`backend/internal/repo/id_array_tenancy_test.go` |
+| INV-TENANCY-01 | Bank-account/asset reads & mutations never cross households | `backend/internal/investments/time_deposit_derived_interest_test.go`<br>`backend/internal/repo/asset_time_series_test.go`<br>`backend/internal/repo/assets_tenancy_test.go` |
 | INV-TENANCY-02 | Property reads & mutations never cross households | `backend/internal/repo/properties_tenancy_test.go` |
 | INV-TENANCY-03 | Vehicle reads & mutations never cross households | `backend/internal/repo/vehicles_tenancy_test.go` |
-| INV-TENANCY-04 | Liability reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/liabilities_tenancy_test.go`<br>`backend/internal/repo/liability_time_series_test.go` |
-| INV-TENANCY-05 | Receivable reads & mutations never cross households | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/receivable_time_series_test.go`<br>`backend/internal/repo/receivables_tenancy_test.go` |
-| INV-TENANCY-06 | Investment reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/investments_tenancy_test.go` |
-| INV-TENANCY-07 | Investment-transaction reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/investment_transactions_tenancy_test.go` |
+| INV-TENANCY-04 | Liability reads & mutations never cross households | `backend/internal/repo/liabilities_tenancy_test.go`<br>`backend/internal/repo/liability_time_series_test.go` |
+| INV-TENANCY-05 | Receivable reads & mutations never cross households | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/receivable_time_series_test.go`<br>`backend/internal/repo/receivables_tenancy_test.go` |
+| INV-TENANCY-06 | Investment reads & mutations never cross households | `backend/internal/repo/investments_tenancy_test.go` |
+| INV-TENANCY-07 | Investment-transaction reads & mutations never cross households | `backend/internal/repo/investment_transactions_tenancy_test.go` |
 | INV-TENANCY-08 | Position-lifecycle mutations never cross households | `backend/internal/repo/lifecycle_tenancy_test.go` |
 | INV-TENANCY-09 | Monthly-report reads never expose another household's positions | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/monthly_reports_tenancy_test.go` |
 | INV-TENANCY-10 | Income reads & mutations never cross households | `backend/internal/repo/income_bulk_tenancy_test.go`<br>`backend/internal/repo/income_tenancy_test.go` |
