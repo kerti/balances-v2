@@ -214,6 +214,13 @@ func writeRestoreErr(w http.ResponseWriter, err error) {
 		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeBackupFormatTooNew, nil)
 	case errors.Is(err, ErrNotMemberOfBackup):
 		httperr.Write(w, http.StatusForbidden, httperr.CodeNotMemberOfBackup, nil)
+	case errors.As(err, new(*MissingKeyRefusal)):
+		var ref *MissingKeyRefusal
+		_ = errors.As(err, &ref)
+		slog.Warn("restore refused", "err", err)
+		httperr.Write(w, http.StatusUnprocessableEntity, httperr.CodeBackupFieldMissing, map[string]any{
+			"section": ref.Section, "row": ref.Row, "field": ref.Field,
+		})
 	case errors.As(err, new(*DecimalRefusal)):
 		var ref *DecimalRefusal
 		_ = errors.As(err, &ref)

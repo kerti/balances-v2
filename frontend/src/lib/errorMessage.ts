@@ -57,6 +57,17 @@ export function errorMessage(err: unknown, fallback?: string): string {
           field: i18n.t(`errors:code.BACKUP_FIELD.${field}`, { defaultValue: field }),
         });
       }
+      // BACKUP_FIELD_MISSING names a row that left out a key, in the same ids and
+      // with the same labels (and no `reason`: there is one message).
+      if (env.code === "BACKUP_FIELD_MISSING" && env.args) {
+        const section = String(env.args.section ?? "");
+        const field = String(env.args.field ?? "");
+        return i18n.t("errors:code.BACKUP_FIELD_MISSING", {
+          row: String(env.args.row ?? ""),
+          section: i18n.t(`errors:code.BACKUP_SECTION.${section}`, { defaultValue: section }),
+          field: i18n.t(`errors:code.BACKUP_FIELD.${field}`, { defaultValue: field }),
+        });
+      }
       const key = `errors:code.${env.code}`;
       const translated = i18n.t(key, {
         ...(env.args ?? {}),

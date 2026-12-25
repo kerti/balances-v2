@@ -6,6 +6,7 @@ import { errorMessage } from "@/lib/errorMessage";
 import enErrors from "@/locales/en/errors.json";
 import idErrors from "@/locales/id/errors.json";
 import backupDecimalFields from "@/lib/backupDecimalFields.json";
+import backupRequiredFields from "@/lib/backupRequiredFields.json";
 
 // Assertions read the live catalog via i18n.t(...) rather than hardcoding
 // English copy, so a copy edit in errors.json doesn't break these tests — the
@@ -130,5 +131,46 @@ describe("BACKUP_VALUE_OUT_OF_RANGE", () => {
     expect(errorMessage(refused("range", "future_section", "future_field", 1))).toContain(
       "In future_section, row 1, the future_field is",
     );
+  });
+});
+
+// A refused Restore can also name a row that left a key out (BACKUP_FIELD_MISSING),
+// with the same section and field ids. Every pair the backend can name has a label.
+describe("BACKUP_FIELD_MISSING", () => {
+  const missing = (section: string, field: string, row = 2) =>
+    new ApiError(422, "refused", {
+      code: "BACKUP_FIELD_MISSING",
+      args: { section, row, field },
+    });
+
+  // covers: INV-BACKUP-20
+  it("has an en and id label for every section and field a Restore can name as missing", () => {
+    expect(backupRequiredFields.length).toBeGreaterThan(0);
+    for (const errors of [enErrors, idErrors]) {
+      const { BACKUP_SECTION, BACKUP_FIELD } = errors.code as unknown as {
+        BACKUP_SECTION: Record<string, string>;
+        BACKUP_FIELD: Record<string, string>;
+      };
+      for (const { section, field } of backupRequiredFields) {
+        expect(BACKUP_SECTION[section], `section label ${section}`).toBeTruthy();
+        expect(BACKUP_FIELD[field], `field label ${field}`).toBeTruthy();
+      }
+    }
+  });
+
+  // covers: INV-BACKUP-20
+  it("renders readable labels, in the active locale", async () => {
+    await i18n.changeLanguage("en-GB");
+    try {
+      expect(errorMessage(missing("asset_snapshots", "amount"))).toBe(
+        "This backup can't be restored. In Asset snapshots, row 2, the Amount is missing. Nothing was changed. The file may have been edited or damaged. Download a new backup from the household it came from, and restore that one.",
+      );
+      await i18n.changeLanguage("id-ID");
+      expect(errorMessage(missing("assets", "native_currency"))).toBe(
+        "Cadangan ini tidak dapat dipulihkan. Pada Aset, baris 2, Mata uang tidak ada. Tidak ada yang diubah. Berkas ini mungkin telah diubah atau rusak. Unduh cadangan baru dari rumah tangga asal, lalu pulihkan cadangan itu.",
+      );
+    } finally {
+      await i18n.changeLanguage("en-GB");
+    }
   });
 });

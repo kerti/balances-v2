@@ -266,3 +266,46 @@ This section is the basis for the BACKUP/RESTORE UI invariants in the QA matrix.
   if an operator can also get their data *out* and *back*.
 - **`docs/parking-lot.md` is introduced** as the home for the deferred CLI, member Recycle Bin,
   standalone account/household deletion, and async restore.
+
+## Amendment (2026-12-25): Restore's load path is typed, two-pass inserts (ADR-0060 R7, slice 5, #1075)
+
+[ADR-0060](0060-sqlite-replaces-postgres.md) R7 rewrites how Restore *loads* the file. This amends
+only the load path; the Backup's shape, its section order, fidelity, membership and the
+`format_version` rules above are untouched, and the wipe is unchanged (plain
+`DELETE ... IN (SELECT ...)`, shared with Erasure).
+
+- **What changed.** Restore no longer round-trips each section through Postgres'
+  `json_populate_recordset`. The decoded envelope's rows (it embeds the generated `db.*` structs, and
+  validation already runs on them, including ADR-0060 R1's range and scale refusals) go in as typed
+  `INSERT`s: one statement per section, in the envelope's own section order, in the single
+  all-or-nothing transaction, with the file's own ids and `created_at`/`updated_at`/`deleted_at`
+  exactly as before. Nothing in the path is Postgres-specific, so the same code loads SQLite at the
+  swap. It is `internal/backup/restore_load.go`.
+- **Two passes.** Postgres checked foreign keys at the end of each bulk statement, which is what let a
+  self-reference load; a per-row insert does not get that, and SQLite's deferral is not portable. Pass 1
+  inserts every row with its self-referential or cyclic foreign-key columns `NULL`; pass 2 sets those
+  columns, by id, with a statement that names only them, so `updated_at` (the report watermark's only
+  trigger, [[adr-0006]]) never moves. The list is one Go value, `twoPassColumns`: `households` and
+  `users` `created_by`/`updated_by` (the `households`/`users` cycle and the users self-reference),
+  `investments.rolled_from_investment_id`, and the four snapshot tables' `supersedes`.
+- **The property that was replaced.** `json_populate_recordset` mapped keys to columns by name, so a
+  column added to a table could not be left out of Restore. A typed insert names its columns, so that
+  guarantee is now a test: every field of every section's row struct must be bound by a placeholder of
+  its section's `INSERT` or set by pass 2 (INV-BACKUP-18), and a second test enumerates the schema's
+  foreign keys and fails on any self-referential or cyclic one that is not in `twoPassColumns`,
+  detecting cycles rather than trusting a count (INV-BACKUP-19). A new column, or a new such foreign key,
+  fails the build until Restore is taught about it.
+- **Unchanged guarantees, still asserted.** Backup, Restore, Backup is exact (INV-BACKUP-10), the golden
+  fixtures still load (INV-BACKUP-11), a failure in either pass rolls everything back (INV-BACKUP-09).
+  The one declared difference at the swap is the instants' millisecond truncation (ADR-0060 R3): on
+  Postgres they keep full precision, and the round-trip test names the single function that changes.
+- **A row that omits a key is refused, before any wipe.** A decoded struct cannot tell an omitted key
+  from a zero, and `json_populate_recordset` used to insert `NULL` for a missing key so the `NOT NULL`
+  column refused it (SQLite's `STRICT` tables would accept a zero). Validation therefore reads the keys
+  each row carries off the raw JSON (presence, never the value: a present `0` or `""` is fine, and a
+  `null` counts as missing) and refuses a row without a key whose column is `NOT NULL`: 422
+  `BACKUP_FIELD_MISSING`, args `section`, `row` (1-based) and `field`, never a value. The required set is
+  derived from the row structs (a non-pointer field, less the nullable `deleted_at`) and a test pins it to
+  the schema's `NOT NULL` columns, so a new column cannot be left unrequired. The keys a transform
+  backfills (`bond_details.coupon_disposition`, `households.assumed_annual_inflation`, every position's
+  `entry_type`) may be missing from a file older than the version that added them, and from no other.
