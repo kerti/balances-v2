@@ -398,7 +398,7 @@ func (r *InvestmentRepo) ListTimeDeposits(ctx context.Context) ([]TimeDepositLis
 		ids[i] = x.ID
 	}
 
-	details, err := r.q.ListTimeDepositDetailsByInvestmentIDs(ctx, ids)
+	details, err := r.q.ListTimeDepositDetailsByInvestmentIDs(ctx, db.ListTimeDepositDetailsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list time_deposit_details: %w", err)
 	}
@@ -407,7 +407,7 @@ func (r *InvestmentRepo) ListTimeDeposits(ctx context.Context) ([]TimeDepositLis
 		detailByID[d.InvestmentID] = d
 	}
 
-	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest investment snapshots: %w", err)
 	}
@@ -416,7 +416,7 @@ func (r *InvestmentRepo) ListTimeDeposits(ctx context.Context) ([]TimeDepositLis
 		snapByID[s.InvestmentID] = s
 	}
 
-	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions: %w", err)
 	}

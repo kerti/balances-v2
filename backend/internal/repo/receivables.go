@@ -108,7 +108,7 @@ func (r *ReceivableRepo) ListReceivables(ctx context.Context) ([]ReceivableListI
 		ids[i] = rv.ID
 	}
 
-	snapshots, err := r.q.ListLatestReceivableSnapshotsByReceivableIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestReceivableSnapshotsByReceivableIDs(ctx, db.ListLatestReceivableSnapshotsByReceivableIDsParams{HouseholdID: hid, ReceivableIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest receivable snapshots: %w", err)
 	}

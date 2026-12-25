@@ -120,7 +120,7 @@ func (r *AssetRepo) ListBankAccounts(ctx context.Context) ([]BankAccountListItem
 		ids[i] = a.ID
 	}
 
-	details, err := r.q.ListBankAccountDetailsByAssetIDs(ctx, ids)
+	details, err := r.q.ListBankAccountDetailsByAssetIDs(ctx, db.ListBankAccountDetailsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list bank_account_details: %w", err)
 	}
@@ -129,7 +129,7 @@ func (r *AssetRepo) ListBankAccounts(ctx context.Context) ([]BankAccountListItem
 		detailByID[d.AssetID] = d
 	}
 
-	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, db.ListLatestSnapshotsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest snapshots: %w", err)
 	}

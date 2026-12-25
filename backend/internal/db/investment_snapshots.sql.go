@@ -396,7 +396,7 @@ WHERE i.household_id = $1::uuid
               AND t.deleted_at IS NULL),
           $2::date) <= $2::date)
   )
-ORDER BY i.subtype, i.display_name
+ORDER BY i.subtype, lower(i.display_name) COLLATE "C", i.id
 `
 
 type ListEligibleAccruedInvestmentsForMonthParams struct {
@@ -504,7 +504,7 @@ WHERE household_id = $1::uuid
   AND deleted_at IS NULL
   AND subtype IN ('stock', 'mutual_fund', 'gold')
   AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, display_name
+ORDER BY subtype, lower(display_name) COLLATE "C", id
 `
 
 type ListEligibleQtyPriceInvestmentsForMonthParams struct {
@@ -553,18 +553,26 @@ func (q *Queries) ListEligibleQtyPriceInvestmentsForMonth(ctx context.Context, a
 }
 
 const listInvestmentSnapshotsByInvestmentIDs = `-- name: ListInvestmentSnapshotsByInvestmentIDs :many
-SELECT id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, year_month
+SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+FROM investment_snapshots s
+JOIN investments i ON i.id = s.investment_id
+WHERE i.household_id = $1::uuid
+  AND s.investment_id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.investment_id, s.year_month
 `
+
+type ListInvestmentSnapshotsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
 
 // Batch fetch of every (non-deleted) snapshot across many investments, for the
 // list/home time-graph value + cost series (issue #22). Household-scoped IDs
 // supplied by the caller (mirrors ListLatestInvestmentSnapshotsByInvestmentIDs).
 // Ascending by year_month so the repo can build each series in order.
-func (q *Queries) ListInvestmentSnapshotsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listInvestmentSnapshotsByInvestmentIDs, dollar_1)
+func (q *Queries) ListInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
+	rows, err := q.db.Query(ctx, listInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}
@@ -654,17 +662,25 @@ func (q *Queries) ListInvestmentSnapshotsForInvestment(ctx context.Context, arg 
 }
 
 const listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth = `-- name: ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth :many
-SELECT DISTINCT ON (investment_id) investment_id, amount, accrued_interest, year_month
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= $2::date
-ORDER BY investment_id, year_month DESC
+SELECT investment_id, amount, accrued_interest, year_month
+FROM (
+    SELECT s.investment_id, s.amount, s.accrued_interest, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = $1::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= $2::date
+      AND s.investment_id = ANY($3::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY investment_id
 `
 
 type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams struct {
-	InvestmentIds []uuid.UUID `json:"investment_ids"`
+	HouseholdID   uuid.UUID   `json:"household_id"`
 	YearMonth     time.Time   `json:"year_month"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
 }
 
 type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow struct {
@@ -680,7 +696,7 @@ type ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow struct {
 // and accrued_interest (the second tab-stop), month-bounded so a value entered
 // ahead of the target does not leak backwards as the prefill.
 func (q *Queries) ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth, arg.InvestmentIds, arg.YearMonth)
+	rows, err := q.db.Query(ctx, listLatestAccruedSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}
@@ -705,15 +721,29 @@ func (q *Queries) ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx context
 }
 
 const listLatestInvestmentSnapshotsByInvestmentIDs = `-- name: ListLatestInvestmentSnapshotsByInvestmentIDs :many
-SELECT DISTINCT ON (investment_id) id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, year_month DESC
+SELECT id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = $1::uuid
+      AND s.investment_id = ANY($2::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY investment_id
 `
 
-// Batch fetch of the most-recent snapshot per investment, for list views.
-func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]InvestmentSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestInvestmentSnapshotsByInvestmentIDs, dollar_1)
+type ListLatestInvestmentSnapshotsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
+
+// Batch fetch of the most-recent snapshot per investment, for list views. The
+// household filter is in SQL even though callers pass ids from a
+// household-scoped list (ADR-0060 R5).
+func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Context, arg ListLatestInvestmentSnapshotsByInvestmentIDsParams) ([]InvestmentSnapshot, error) {
+	rows, err := q.db.Query(ctx, listLatestInvestmentSnapshotsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}
@@ -750,17 +780,25 @@ func (q *Queries) ListLatestInvestmentSnapshotsByInvestmentIDs(ctx context.Conte
 }
 
 const listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth = `-- name: ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth :many
-SELECT DISTINCT ON (investment_id) investment_id, quantity, price_per_unit, year_month
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= $2::date
-ORDER BY investment_id, year_month DESC
+SELECT investment_id, quantity, price_per_unit, year_month
+FROM (
+    SELECT s.investment_id, s.quantity, s.price_per_unit, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = $1::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= $2::date
+      AND s.investment_id = ANY($3::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY investment_id
 `
 
 type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams struct {
-	InvestmentIds []uuid.UUID `json:"investment_ids"`
+	HouseholdID   uuid.UUID   `json:"household_id"`
 	YearMonth     time.Time   `json:"year_month"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
 }
 
 type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow struct {
@@ -776,7 +814,7 @@ type ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow struct {
 // tab-stops), month-bounded so a value entered ahead of the target does not leak
 // backwards as the prefill.
 func (q *Queries) ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx context.Context, arg ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams) ([]ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth, arg.InvestmentIds, arg.YearMonth)
+	rows, err := q.db.Query(ctx, listLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}
@@ -804,14 +842,14 @@ const listTimeDepositPrincipalsByInvestmentIDs = `-- name: ListTimeDepositPrinci
 SELECT td.investment_id, td.principal
 FROM time_deposit_details td
 JOIN investments i ON i.id = td.investment_id
-WHERE td.investment_id = ANY($1::uuid[])
-  AND i.household_id = $2::uuid
+WHERE i.household_id = $1::uuid
+  AND td.investment_id = ANY($2::uuid[])
   AND i.deleted_at IS NULL
 `
 
 type ListTimeDepositPrincipalsByInvestmentIDsParams struct {
-	InvestmentIds []uuid.UUID `json:"investment_ids"`
 	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
 }
 
 type ListTimeDepositPrincipalsByInvestmentIDsRow struct {
@@ -825,7 +863,7 @@ type ListTimeDepositPrincipalsByInvestmentIDsRow struct {
 // through the parent so a foreign id yields nothing; a bond has no
 // time_deposit_details row and is simply absent from the result.
 func (q *Queries) ListTimeDepositPrincipalsByInvestmentIDs(ctx context.Context, arg ListTimeDepositPrincipalsByInvestmentIDsParams) ([]ListTimeDepositPrincipalsByInvestmentIDsRow, error) {
-	rows, err := q.db.Query(ctx, listTimeDepositPrincipalsByInvestmentIDs, arg.InvestmentIds, arg.HouseholdID)
+	rows, err := q.db.Query(ctx, listTimeDepositPrincipalsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

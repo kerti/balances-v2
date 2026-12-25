@@ -4,20 +4,21 @@
 <!-- Rows come from docs/qa/invariants/01-tenancy.md; the Covered-by column is
      computed from `// covers:` annotations in the test suite. -->
 
-**13 / 13** invariants in this zone have at least one covering test (**13** verified in the per-PR gate; the rest run nightly — _(nightly)_ below).
+**14 / 14** invariants in this zone have at least one covering test (**14** verified in the per-PR gate; the rest run nightly — _(nightly)_ below).
 
 | ID | Invariant | Covered by |
 |----|-----------|------------|
-| INV-TENANCY-01 | Bank-account/asset reads & mutations never cross households | `backend/internal/investments/time_deposit_derived_interest_test.go`<br>`backend/internal/repo/asset_time_series_test.go`<br>`backend/internal/repo/assets_tenancy_test.go` |
+| INV-TENANCY-01 | Bank-account/asset reads & mutations never cross households | `backend/internal/investments/time_deposit_derived_interest_test.go`<br>`backend/internal/repo/asset_time_series_test.go`<br>`backend/internal/repo/assets_tenancy_test.go`<br>`backend/internal/repo/id_array_tenancy_test.go` |
 | INV-TENANCY-02 | Property reads & mutations never cross households | `backend/internal/repo/properties_tenancy_test.go` |
 | INV-TENANCY-03 | Vehicle reads & mutations never cross households | `backend/internal/repo/vehicles_tenancy_test.go` |
-| INV-TENANCY-04 | Liability reads & mutations never cross households | `backend/internal/repo/liabilities_tenancy_test.go`<br>`backend/internal/repo/liability_time_series_test.go` |
-| INV-TENANCY-05 | Receivable reads & mutations never cross households | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/receivable_time_series_test.go`<br>`backend/internal/repo/receivables_tenancy_test.go` |
-| INV-TENANCY-06 | Investment reads & mutations never cross households | `backend/internal/repo/investments_tenancy_test.go` |
-| INV-TENANCY-07 | Investment-transaction reads & mutations never cross households | `backend/internal/repo/investment_transactions_tenancy_test.go` |
+| INV-TENANCY-04 | Liability reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/liabilities_tenancy_test.go`<br>`backend/internal/repo/liability_time_series_test.go` |
+| INV-TENANCY-05 | Receivable reads & mutations never cross households | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/receivable_time_series_test.go`<br>`backend/internal/repo/receivables_tenancy_test.go` |
+| INV-TENANCY-06 | Investment reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/investments_tenancy_test.go` |
+| INV-TENANCY-07 | Investment-transaction reads & mutations never cross households | `backend/internal/repo/id_array_tenancy_test.go`<br>`backend/internal/repo/investment_transactions_tenancy_test.go` |
 | INV-TENANCY-08 | Position-lifecycle mutations never cross households | `backend/internal/repo/lifecycle_tenancy_test.go` |
 | INV-TENANCY-09 | Monthly-report reads never expose another household's positions | `backend/internal/repo/group_breakdown_tenancy_test.go`<br>`backend/internal/repo/monthly_reports_tenancy_test.go` |
 | INV-TENANCY-10 | Income reads & mutations never cross households | `backend/internal/repo/income_bulk_tenancy_test.go`<br>`backend/internal/repo/income_tenancy_test.go` |
 | INV-TENANCY-11 | FX-rate reads & mutations never cross households | `backend/internal/repo/fx_rates_tenancy_test.go` |
 | INV-TENANCY-12 | Tag reads, assignment & breakdown never cross households | `backend/internal/repo/position_tag_test.go`<br>`backend/internal/repo/tag_breakdown_tenancy_test.go`<br>`backend/internal/repo/tags_batch_test.go`<br>`backend/internal/repo/tags_tenancy_test.go`<br>`backend/internal/tags/tags_test.go` |
 | INV-TENANCY-13 | Inflation-rate reads & mutations never cross households | `backend/internal/repo/inflation_rates_tenancy_test.go` |
+| INV-TENANCY-14 | Id-array batch reads filter the household in SQL (ADR-0060 R5): the 22 queries that take an array of position ids (the latest-snapshot and full-series batches, the `*AsOfMonth` entry prefills, the detail-table batches, the investment ledger batch) join the parent and filter `household_id`, so a foreign household's call with another household's ids returns nothing, whatever the caller checked first. Verified in `TestIDArrayQueries_HouseholdFilterInSQL`, which calls each query under the owner's and a foreign household | `backend/internal/repo/id_array_tenancy_test.go` |

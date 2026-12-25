@@ -589,10 +589,10 @@ func TestSoftDeletePosition_DeleteRejectsUnusableCaller(t *testing.T) {
 }
 
 // TestSoftDeletePosition_CascadeSafeForIDArrayQueries is the point of #575
-// stated as the consumer sees it. Five child queries take an ID array and skip
-// the parent join entirely, trusting the caller to have sourced those IDs from
-// a household-scoped, non-deleted list. After a cascade delete they are safe
-// even when fed a stale ID: the tombstone is on the child rows themselves, so
+// stated as the consumer sees it. The child queries take an ID array and join
+// the parent only for the household, not for the parent's own deleted_at, so a
+// caller feeding a stale ID relies on the children. After a cascade delete they
+// are safe even then: the tombstone is on the child rows themselves, so
 // the class of bug — a future import path, backfill or report variant
 // resurrecting a deleted position's children — is removed at the write path
 // rather than re-litigated per query.
@@ -616,7 +616,7 @@ func TestSoftDeletePosition_CascadeSafeForIDArrayQueries(t *testing.T) {
 	// The stale ID a future caller might still be holding.
 	ids := []uuid.UUID{id}
 
-	txns, err := q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: user.HouseholdID, InvestmentIds: ids})
 	if err != nil {
 		t.Fatalf("ListInvestmentTransactionsByInvestmentIDs: %v", err)
 	}
@@ -624,7 +624,7 @@ func TestSoftDeletePosition_CascadeSafeForIDArrayQueries(t *testing.T) {
 		t.Errorf("ListInvestmentTransactionsByInvestmentIDs returned %d rows for a deleted investment, want 0", len(txns))
 	}
 
-	snaps, err := q.ListInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snaps, err := q.ListInvestmentSnapshotsByInvestmentIDs(ctx, db.ListInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: user.HouseholdID, InvestmentIds: ids})
 	if err != nil {
 		t.Fatalf("ListInvestmentSnapshotsByInvestmentIDs: %v", err)
 	}
@@ -632,7 +632,7 @@ func TestSoftDeletePosition_CascadeSafeForIDArrayQueries(t *testing.T) {
 		t.Errorf("ListInvestmentSnapshotsByInvestmentIDs returned %d rows for a deleted investment, want 0", len(snaps))
 	}
 
-	latest, err := q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	latest, err := q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: user.HouseholdID, InvestmentIds: ids})
 	if err != nil {
 		t.Fatalf("ListLatestInvestmentSnapshotsByInvestmentIDs: %v", err)
 	}

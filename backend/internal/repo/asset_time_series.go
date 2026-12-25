@@ -42,7 +42,7 @@ func (r *AssetRepo) AssetTimeSeries(ctx context.Context) ([]AssetTimeSeries, err
 		ids[i] = a.ID
 	}
 
-	snaps, err := r.q.ListAssetSnapshotsByAssetIDs(ctx, ids)
+	snaps, err := r.q.ListAssetSnapshotsByAssetIDs(ctx, db.ListAssetSnapshotsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list asset snapshots: %w", err)
 	}

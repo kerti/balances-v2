@@ -54,20 +54,30 @@ RETURNING s.*;
 
 -- Batch fetch of the most-recent snapshot per receivable, for list views.
 -- name: ListLatestReceivableSnapshotsByReceivableIDs :many
-SELECT DISTINCT ON (receivable_id) *
-FROM receivable_snapshots
-WHERE receivable_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY receivable_id, year_month DESC;
+SELECT id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.receivable_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM receivable_snapshots s
+    JOIN receivables rc ON rc.id = s.receivable_id
+    WHERE rc.household_id = sqlc.arg('household_id')::uuid
+      AND s.receivable_id = ANY(sqlc.arg('receivable_ids')::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY receivable_id;
 
 -- Full ascending value series per receivable, for the Receivables list
 -- total-over-time chart (epic #204). Ascending order is what
 -- ReceivableTimeSeries' carry-forward sampling relies on; mirrors
 -- ListAssetSnapshotsByAssetIDs.
 -- name: ListReceivableSnapshotsByReceivableIDs :many
-SELECT *
-FROM receivable_snapshots
-WHERE receivable_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY receivable_id, year_month;
+SELECT s.*
+FROM receivable_snapshots s
+JOIN receivables rc ON rc.id = s.receivable_id
+WHERE rc.household_id = sqlc.arg('household_id')::uuid
+  AND s.receivable_id = ANY(sqlc.arg('receivable_ids')::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.receivable_id, s.year_month;
 
 -- name: SoftDeleteReceivableSnapshot :execrows
 UPDATE receivable_snapshots s
@@ -157,19 +167,26 @@ FROM receivables
 WHERE household_id = sqlc.arg('household_id')::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= sqlc.arg('year_month')::date)
-ORDER BY display_name;
+ORDER BY lower(display_name) COLLATE "C", id;
 
 -- ListLatestSnapshotsByReceivableIDsAsOfMonth returns, per receivable, the
 -- most-recent snapshot at or before the target month — the carry-forward
 -- prefill for the entry list. Month-bounded so a value entered ahead of the
 -- target does not leak backwards as the prefill.
 -- name: ListLatestSnapshotsByReceivableIDsAsOfMonth :many
-SELECT DISTINCT ON (receivable_id) receivable_id, amount, year_month
-FROM receivable_snapshots
-WHERE receivable_id = ANY(sqlc.arg('receivable_ids')::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= sqlc.arg('year_month')::date
-ORDER BY receivable_id, year_month DESC;
+SELECT receivable_id, amount, year_month
+FROM (
+    SELECT s.receivable_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.receivable_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM receivable_snapshots s
+    JOIN receivables rc ON rc.id = s.receivable_id
+    WHERE rc.household_id = sqlc.arg('household_id')::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= sqlc.arg('year_month')::date
+      AND s.receivable_id = ANY(sqlc.arg('receivable_ids')::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY receivable_id;
 
 -- Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
 -- mechanism and the reasoning behind each guard.

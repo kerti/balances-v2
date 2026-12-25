@@ -82,13 +82,20 @@ func (q *Queries) GetBondDetailsByInvestmentID(ctx context.Context, investmentID
 }
 
 const listBondDetailsByInvestmentIDs = `-- name: ListBondDetailsByInvestmentIDs :many
-SELECT investment_id, bond_type, issuer, coupon_rate, coupon_frequency, maturity_date, series_code, coupon_disposition
-FROM bond_details
-WHERE investment_id = ANY($1::uuid[])
+SELECT d.investment_id, d.bond_type, d.issuer, d.coupon_rate, d.coupon_frequency, d.maturity_date, d.series_code, d.coupon_disposition
+FROM bond_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = $1::uuid
+  AND d.investment_id = ANY($2::uuid[])
 `
 
-func (q *Queries) ListBondDetailsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]BondDetail, error) {
-	rows, err := q.db.Query(ctx, listBondDetailsByInvestmentIDs, dollar_1)
+type ListBondDetailsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
+
+func (q *Queries) ListBondDetailsByInvestmentIDs(ctx context.Context, arg ListBondDetailsByInvestmentIDsParams) ([]BondDetail, error) {
+	rows, err := q.db.Query(ctx, listBondDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,13 @@ Not ADRs because they're tactical, but load-bearing:
   snapshot table.
 - **Belt + suspenders tenancy.** Every SQL query touching a position-related table filters by
   `household_id` *in SQL*, not just middleware. Snapshot queries JOIN the parent table to verify
-  ownership. Pattern: `backend/queries/asset_snapshots.sql`.
+  ownership. Pattern: `backend/queries/asset_snapshots.sql`. A query that takes an **array of ids**
+  (`= ANY(...)`) filters the household too, through the parent join, even when the caller built the
+  list from a household-scoped read; write the household scalar *before* the array (ADR-0060 R5,
+  INV-TENANCY-14).
+- **Name lists order `lower(name) COLLATE "C", id`** (ADR-0060 R5, INV-PRESENTATION-40): ASCII
+  case-insensitive, `id` breaks ties, non-ASCII names after `z`. Never a bare `ORDER BY display_name`,
+  whose result depends on the database's locale.
 - **Subtype guards.** For entities in a shared table (`assets`, `investments`), `Delete{Subtype}` and
   `Update{Subtype}` must verify the subtype before mutating. See `DeleteBankAccount` calling
   `GetBankAccount` first, `DeleteStock` calling `GetStock` first.

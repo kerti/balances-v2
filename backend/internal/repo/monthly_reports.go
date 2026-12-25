@@ -209,13 +209,14 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 	first := reports[0].yearMonth
 	last := reports[len(reports)-1].yearMonth
 
-	watermark, err := r.q.MaxReportInputUpdatedAt(ctx, db.MaxReportInputUpdatedAtParams{
+	inputs, err := r.q.MaxReportInputUpdatedAt(ctx, db.MaxReportInputUpdatedAtParams{
 		HouseholdID: hid,
 		YearMonth:   last,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("report staleness watermark: %w", err)
 	}
+	watermark := reportInputWatermark(inputs)
 	existing, err := r.q.ListMonthlyReports(ctx, hid)
 	if err != nil {
 		return nil, fmt.Errorf("list monthly reports: %w", err)
@@ -224,6 +225,26 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 		return reports, nil
 	}
 	return reports, r.writeReports(ctx, hid, first, last, reports)
+}
+
+// reportInputWatermark is the newest updated_at across the twelve inputs the
+// query returns one column each for. An input with no rows is NULL and is
+// skipped (Postgres' GREATEST did the same; SQLite's multi-argument max() would
+// turn the whole answer NULL, which is why the maximum is taken here, ADR-0060
+// R5). A household with no inputs at all reads as the epoch, so no stored
+// report is stale on that account.
+func reportInputWatermark(in db.MaxReportInputUpdatedAtRow) pgtype.Timestamptz {
+	newest := pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true}
+	for _, at := range []pgtype.Timestamptz{
+		in.AssetSnapshotsAt, in.LiabilitySnapshotsAt, in.ReceivableSnapshotsAt, in.InvestmentSnapshotsAt,
+		in.IncomeAt, in.InvestmentTransactionsAt, in.FxRatesAt,
+		in.AssetsAt, in.LiabilitiesAt, in.ReceivablesAt, in.InvestmentsAt, in.HouseholdsAt,
+	} {
+		if at.Valid && at.Time.After(newest.Time) {
+			newest = at
+		}
+	}
+	return newest
 }
 
 // needsRegen is the coarse-but-correct slice-1 staleness check: regenerate the

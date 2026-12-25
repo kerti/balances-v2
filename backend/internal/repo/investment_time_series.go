@@ -60,7 +60,7 @@ func (r *InvestmentRepo) InvestmentTimeSeries(ctx context.Context) ([]Investment
 		ids[i] = x.ID
 	}
 
-	snaps, err := r.q.ListInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snaps, err := r.q.ListInvestmentSnapshotsByInvestmentIDs(ctx, db.ListInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment snapshots: %w", err)
 	}
@@ -69,13 +69,13 @@ func (r *InvestmentRepo) InvestmentTimeSeries(ctx context.Context) ([]Investment
 		snapsByID[s.InvestmentID] = append(snapsByID[s.InvestmentID], s)
 	}
 
-	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions: %w", err)
 	}
 	txnByID := groupTransactionsByInvestment(txns)
 
-	tdDetails, err := r.q.ListTimeDepositDetailsByInvestmentIDs(ctx, ids)
+	tdDetails, err := r.q.ListTimeDepositDetailsByInvestmentIDs(ctx, db.ListTimeDepositDetailsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list time_deposit_details: %w", err)
 	}

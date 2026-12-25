@@ -120,7 +120,7 @@ func (r *AssetRepo) ListVehicles(ctx context.Context) ([]VehicleListItem, error)
 		ids[i] = a.ID
 	}
 
-	details, err := r.q.ListVehicleDetailsByAssetIDs(ctx, ids)
+	details, err := r.q.ListVehicleDetailsByAssetIDs(ctx, db.ListVehicleDetailsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list vehicle_details: %w", err)
 	}
@@ -129,7 +129,7 @@ func (r *AssetRepo) ListVehicles(ctx context.Context) ([]VehicleListItem, error)
 		detailByID[d.AssetID] = d
 	}
 
-	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, db.ListLatestSnapshotsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest snapshots: %w", err)
 	}

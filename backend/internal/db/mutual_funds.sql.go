@@ -63,13 +63,20 @@ func (q *Queries) GetMutualFundDetailsByInvestmentID(ctx context.Context, invest
 }
 
 const listMutualFundDetailsByInvestmentIDs = `-- name: ListMutualFundDetailsByInvestmentIDs :many
-SELECT investment_id, fund_code, fund_manager, fund_type
-FROM mutual_fund_details
-WHERE investment_id = ANY($1::uuid[])
+SELECT d.investment_id, d.fund_code, d.fund_manager, d.fund_type
+FROM mutual_fund_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = $1::uuid
+  AND d.investment_id = ANY($2::uuid[])
 `
 
-func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]MutualFundDetail, error) {
-	rows, err := q.db.Query(ctx, listMutualFundDetailsByInvestmentIDs, dollar_1)
+type ListMutualFundDetailsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
+
+func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, arg ListMutualFundDetailsByInvestmentIDsParams) ([]MutualFundDetail, error) {
+	rows, err := q.db.Query(ctx, listMutualFundDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

@@ -60,22 +60,34 @@ WHERE s.id = $1
   AND s.deleted_at IS NULL
 RETURNING s.*;
 
--- Batch fetch of the most-recent snapshot per investment, for list views.
+-- Batch fetch of the most-recent snapshot per investment, for list views. The
+-- household filter is in SQL even though callers pass ids from a
+-- household-scoped list (ADR-0060 R5).
 -- name: ListLatestInvestmentSnapshotsByInvestmentIDs :many
-SELECT DISTINCT ON (investment_id) *
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, year_month DESC;
+SELECT id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = sqlc.arg('household_id')::uuid
+      AND s.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY investment_id;
 
 -- Batch fetch of every (non-deleted) snapshot across many investments, for the
 -- list/home time-graph value + cost series (issue #22). Household-scoped IDs
 -- supplied by the caller (mirrors ListLatestInvestmentSnapshotsByInvestmentIDs).
 -- Ascending by year_month so the repo can build each series in order.
 -- name: ListInvestmentSnapshotsByInvestmentIDs :many
-SELECT *
-FROM investment_snapshots
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, year_month;
+SELECT s.*
+FROM investment_snapshots s
+JOIN investments i ON i.id = s.investment_id
+WHERE i.household_id = sqlc.arg('household_id')::uuid
+  AND s.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.investment_id, s.year_month;
 
 -- name: SoftDeleteInvestmentSnapshot :execrows
 UPDATE investment_snapshots s
@@ -168,7 +180,7 @@ WHERE household_id = sqlc.arg('household_id')::uuid
   AND deleted_at IS NULL
   AND subtype IN ('stock', 'mutual_fund', 'gold')
   AND (terminated_at IS NULL OR terminated_at >= sqlc.arg('year_month')::date)
-ORDER BY subtype, display_name;
+ORDER BY subtype, lower(display_name) COLLATE "C", id;
 
 -- ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth returns, per investment,
 -- the most-recent snapshot at or before the target month — the carry-forward
@@ -176,12 +188,19 @@ ORDER BY subtype, display_name;
 -- tab-stops), month-bounded so a value entered ahead of the target does not leak
 -- backwards as the prefill.
 -- name: ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth :many
-SELECT DISTINCT ON (investment_id) investment_id, quantity, price_per_unit, year_month
-FROM investment_snapshots
-WHERE investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= sqlc.arg('year_month')::date
-ORDER BY investment_id, year_month DESC;
+SELECT investment_id, quantity, price_per_unit, year_month
+FROM (
+    SELECT s.investment_id, s.quantity, s.price_per_unit, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = sqlc.arg('household_id')::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= sqlc.arg('year_month')::date
+      AND s.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY investment_id;
 
 -- ----- bulk monthly-entry, accrued shape (ADR-0046, #424) --------------------
 --
@@ -266,7 +285,7 @@ WHERE i.household_id = sqlc.arg('household_id')::uuid
               AND t.deleted_at IS NULL),
           sqlc.arg('year_month')::date) <= sqlc.arg('year_month')::date)
   )
-ORDER BY i.subtype, i.display_name;
+ORDER BY i.subtype, lower(i.display_name) COLLATE "C", i.id;
 
 -- ListTimeDepositPrincipalsByInvestmentIDs returns the principal in force for
 -- each time deposit among the given investments (#844): the figure the server
@@ -277,8 +296,8 @@ ORDER BY i.subtype, i.display_name;
 SELECT td.investment_id, td.principal
 FROM time_deposit_details td
 JOIN investments i ON i.id = td.investment_id
-WHERE td.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
-  AND i.household_id = sqlc.arg('household_id')::uuid
+WHERE i.household_id = sqlc.arg('household_id')::uuid
+  AND td.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
   AND i.deleted_at IS NULL;
 
 -- ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth returns, per investment,
@@ -287,12 +306,19 @@ WHERE td.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
 -- and accrued_interest (the second tab-stop), month-bounded so a value entered
 -- ahead of the target does not leak backwards as the prefill.
 -- name: ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth :many
-SELECT DISTINCT ON (investment_id) investment_id, amount, accrued_interest, year_month
-FROM investment_snapshots
-WHERE investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= sqlc.arg('year_month')::date
-ORDER BY investment_id, year_month DESC;
+SELECT investment_id, amount, accrued_interest, year_month
+FROM (
+    SELECT s.investment_id, s.amount, s.accrued_interest, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.investment_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM investment_snapshots s
+    JOIN investments i ON i.id = s.investment_id
+    WHERE i.household_id = sqlc.arg('household_id')::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= sqlc.arg('year_month')::date
+      AND s.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY investment_id;
 
 -- Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
 -- mechanism and the reasoning behind each guard. Investment is retrofitted onto

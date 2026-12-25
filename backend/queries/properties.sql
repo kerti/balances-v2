@@ -15,9 +15,11 @@ WHERE asset_id = $1;
 -- Batch fetch — used to populate details for a list of assets in one query
 -- (avoids N+1 lookups when listing properties for a household).
 -- name: ListPropertyDetailsByAssetIDs :many
-SELECT *
-FROM property_details
-WHERE asset_id = ANY($1::uuid[]);
+SELECT d.*
+FROM property_details d
+JOIN assets p ON p.id = d.asset_id
+WHERE p.household_id = sqlc.arg('household_id')::uuid
+  AND d.asset_id = ANY(sqlc.arg('asset_ids')::uuid[]);
 
 -- name: UpdatePropertyDetails :one
 UPDATE property_details

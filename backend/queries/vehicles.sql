@@ -13,9 +13,11 @@ FROM vehicle_details
 WHERE asset_id = $1;
 
 -- name: ListVehicleDetailsByAssetIDs :many
-SELECT *
-FROM vehicle_details
-WHERE asset_id = ANY($1::uuid[]);
+SELECT d.*
+FROM vehicle_details d
+JOIN assets p ON p.id = d.asset_id
+WHERE p.household_id = sqlc.arg('household_id')::uuid
+  AND d.asset_id = ANY(sqlc.arg('asset_ids')::uuid[]);
 
 -- name: UpdateVehicleDetails :one
 UPDATE vehicle_details

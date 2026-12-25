@@ -229,20 +229,21 @@ func (q *Queries) ListPendingInvitationsByHousehold(ctx context.Context, arg Lis
 const listPendingInvitationsForEmail = `-- name: ListPendingInvitationsForEmail :many
 SELECT invitation_id, household_id, household_name, inviter_name
 FROM (
-    SELECT DISTINCT ON (hi.household_id)
+    SELECT
         hi.id                                 AS invitation_id,
         hi.household_id                       AS household_id,
         h.display_name                        AS household_name,
         COALESCE(u.nickname, u.display_name)  AS inviter_name,
-        hi.created_at                         AS created_at
+        hi.created_at                         AS created_at,
+        ROW_NUMBER() OVER (PARTITION BY hi.household_id ORDER BY hi.created_at DESC, hi.id) AS rn
     FROM household_invitations hi
     JOIN households h ON h.id = hi.household_id
     JOIN users u ON u.id = hi.created_by
     WHERE hi.invited_email = $1
       AND hi.used_at IS NULL
       AND hi.expires_at > $2
-    ORDER BY hi.household_id, hi.created_at DESC, hi.id
 ) dedup
+WHERE rn = 1
 ORDER BY created_at DESC, invitation_id
 `
 

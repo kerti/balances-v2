@@ -18,7 +18,7 @@ WHERE u.household_id = $1
   AND u.deleted_at IS NULL
   AND u.google_sub IS NULL
   AND lc.user_id IS NULL
-ORDER BY u.display_name ASC;
+ORDER BY lower(u.display_name) COLLATE "C", u.id;
 
 -- name: UpsertLocalCredential :one
 -- Create or replace a User's local password credential. The founder register

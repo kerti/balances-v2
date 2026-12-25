@@ -219,19 +219,27 @@ func (q *Queries) GetInvestmentTransactionByID(ctx context.Context, arg GetInves
 }
 
 const listInvestmentTransactionsByInvestmentIDs = `-- name: ListInvestmentTransactionsByInvestmentIDs :many
-SELECT id, investment_id, transaction_type, transaction_date, currency, description, amount, quantity, price_per_unit, principal_amount, interest_amount, principal_disposition, interest_disposition, created_by, created_at, updated_by, updated_at, deleted_at
-FROM investment_transactions
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, transaction_date, created_at, id
+SELECT t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at
+FROM investment_transactions t
+JOIN investments i ON i.id = t.investment_id
+WHERE i.household_id = $1::uuid
+  AND t.investment_id = ANY($2::uuid[])
+  AND t.deleted_at IS NULL
+ORDER BY t.investment_id, t.transaction_date, t.created_at, t.id
 `
 
+type ListInvestmentTransactionsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
+
 // Batch fetch of all (non-deleted) transactions across many investments, for
-// list-view cost-basis aggregates (issue #18). The caller supplies only
-// Household-scoped IDs (built from ListInvestmentsByHousehold), so this mirrors
-// ListLatestInvestmentSnapshotsByInvestmentIDs and skips the household JOIN.
+// list-view cost-basis aggregates (issue #18). The caller supplies Household-
+// scoped IDs (built from ListInvestmentsByHousehold) and the query checks the
+// household again through the parent (ADR-0060 R5), as the snapshot batches do.
 // Ascending by date so the repo can replay the avg-cost ledger in order.
-func (q *Queries) ListInvestmentTransactionsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]InvestmentTransaction, error) {
-	rows, err := q.db.Query(ctx, listInvestmentTransactionsByInvestmentIDs, dollar_1)
+func (q *Queries) ListInvestmentTransactionsByInvestmentIDs(ctx context.Context, arg ListInvestmentTransactionsByInvestmentIDsParams) ([]InvestmentTransaction, error) {
+	rows, err := q.db.Query(ctx, listInvestmentTransactionsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

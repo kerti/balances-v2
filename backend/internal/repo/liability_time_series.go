@@ -42,7 +42,7 @@ func (r *LiabilityRepo) LiabilityTimeSeries(ctx context.Context) ([]LiabilityTim
 		ids[i] = l.ID
 	}
 
-	snaps, err := r.q.ListLiabilitySnapshotsByLiabilityIDs(ctx, ids)
+	snaps, err := r.q.ListLiabilitySnapshotsByLiabilityIDs(ctx, db.ListLiabilitySnapshotsByLiabilityIDsParams{HouseholdID: hid, LiabilityIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list liability snapshots: %w", err)
 	}
