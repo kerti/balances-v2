@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const createStockDetails = `-- name: CreateStockDetails :one
@@ -27,7 +28,7 @@ type CreateStockDetailsParams struct {
 }
 
 func (q *Queries) CreateStockDetails(ctx context.Context, arg CreateStockDetailsParams) (StockDetail, error) {
-	row := q.db.QueryRow(ctx, createStockDetails, arg.InvestmentID, arg.Ticker, arg.Exchange)
+	row := q.db.QueryRowContext(ctx, createStockDetails, arg.InvestmentID, arg.Ticker, arg.Exchange)
 	var i StockDetail
 	err := row.Scan(&i.InvestmentID, &i.Ticker, &i.Exchange)
 	return i, err
@@ -40,7 +41,7 @@ WHERE investment_id = $1
 `
 
 func (q *Queries) GetStockDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (StockDetail, error) {
-	row := q.db.QueryRow(ctx, getStockDetailsByInvestmentID, investmentID)
+	row := q.db.QueryRowContext(ctx, getStockDetailsByInvestmentID, investmentID)
 	var i StockDetail
 	err := row.Scan(&i.InvestmentID, &i.Ticker, &i.Exchange)
 	return i, err
@@ -62,7 +63,7 @@ type ListStockDetailsByInvestmentIDsParams struct {
 // Batch fetch — used to populate details for a list of investments in one
 // query (avoids N+1 lookups when listing stocks for a household).
 func (q *Queries) ListStockDetailsByInvestmentIDs(ctx context.Context, arg ListStockDetailsByInvestmentIDsParams) ([]StockDetail, error) {
-	rows, err := q.db.Query(ctx, listStockDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listStockDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +75,9 @@ func (q *Queries) ListStockDetailsByInvestmentIDs(ctx context.Context, arg ListS
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -96,7 +100,7 @@ type UpdateStockDetailsParams struct {
 }
 
 func (q *Queries) UpdateStockDetails(ctx context.Context, arg UpdateStockDetailsParams) (StockDetail, error) {
-	row := q.db.QueryRow(ctx, updateStockDetails, arg.InvestmentID, arg.Ticker, arg.Exchange)
+	row := q.db.QueryRowContext(ctx, updateStockDetails, arg.InvestmentID, arg.Ticker, arg.Exchange)
 	var i StockDetail
 	err := row.Scan(&i.InvestmentID, &i.Ticker, &i.Exchange)
 	return i, err

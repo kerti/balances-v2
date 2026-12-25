@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -24,7 +24,7 @@ import (
 // seedHousehold creates, for the authenticated ctx, a bank account with a tag,
 // two snapshots (one then soft-deleted), and one income event. Returns the live
 // snapshot amount as a string for wire-format assertions.
-func seedHousehold(ctx context.Context, t *testing.T, pool *pgxpool.Pool, owner db.User) string {
+func seedHousehold(ctx context.Context, t *testing.T, pool *sql.DB, owner db.User) string {
 	t.Helper()
 	assets := repo.NewAssetRepo(pool)
 	tags := repo.NewTagRepo(pool)

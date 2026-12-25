@@ -27,7 +27,7 @@ type bulkResp struct {
 func (h *handlerHarness) rawSnapshotCount(t *testing.T, assetID uuid.UUID) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM asset_snapshots WHERE asset_id = $1 AND deleted_at IS NULL`,
 		assetID).Scan(&n)
 	if err != nil {
@@ -41,7 +41,7 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, assetID uuid.UUID) int {
 func (h *handlerHarness) rawSnapshotAmount(t *testing.T, assetID uuid.UUID, yearMonth string) decimal.Decimal {
 	t.Helper()
 	var amt decimal.Decimal
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount FROM asset_snapshots
 		 WHERE asset_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		assetID, yearMonth+"-01").Scan(&amt)
@@ -109,7 +109,7 @@ func TestAssetSnapshotHandlers_Bulk(t *testing.T) {
 			t.Errorf("identical re-save = %+v, want unchanged=1", got)
 		}
 		var archived int
-		if err := h.pool.QueryRow(context.Background(),
+		if err := h.pool.QueryRowContext(context.Background(),
 			`SELECT count(*) FROM asset_snapshots WHERE asset_id = $1 AND deleted_at IS NOT NULL`,
 			acct.Asset.ID).Scan(&archived); err != nil || archived != 1 {
 			t.Errorf("archived rows = %d (err %v), want 1", archived, err)

@@ -2,13 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -22,12 +21,12 @@ import (
 // across all subtypes per ADR-0022, live here since they're not
 // subtype-specific.
 type AssetRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewAssetRepo(pool *pgxpool.Pool, opts ...Option) *AssetRepo {
+func NewAssetRepo(pool *sql.DB, opts ...Option) *AssetRepo {
 	return &AssetRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -55,8 +54,33 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 	if err != nil {
 		return nil, err
 	}
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	if err != nil {
+		return nil, fmt.Errorf("create asset snapshot: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
-	snap, err := r.q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
+	// The parent first: a position that is not the caller's is a 404 whatever
+	// the date or the month say, so neither rule below can tell a foreign id
+	// from a missing one.
+	if _, err := qtx.GetAssetByID(ctx, db.GetAssetByIDParams{ID: p.AssetID, HouseholdID: hid}); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("create asset snapshot: get asset: %w", err)
+	}
+	if err := checkAsOfInMonth(p.YearMonth, p.AsOfDate); err != nil {
+		return nil, err
+	}
+	_, err = qtx.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{
+		AssetID: p.AssetID, YearMonth: p.YearMonth, HouseholdID: hid,
+	})
+	if err := monthTaken("create asset snapshot: read month", err); err != nil {
+		return nil, err
+	}
+
+	snap, err := qtx.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 		ID:          p.AssetID,
 		YearMonth:   p.YearMonth,
 		Amount:      p.Amount,
@@ -66,22 +90,16 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 		CreatedBy:   &user,
 		HouseholdID: hid,
 		NewID:       uuid.New(),
-		Now:         r.clock.Now(),
+		Now:         tx.Now,
 	})
 	if err != nil {
-		if asOfMonthViolation(err) {
-			return nil, ErrSnapshotDateOutsideMonth
-		}
-		if snapshotMonthViolation(err) {
-			return nil, ErrSnapshotMonthExists
-		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			// CTE matched no asset, so the snapshot wasn't inserted —
-			// either the asset doesn't exist in this household or it's
-			// soft-deleted.
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("create asset snapshot: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("create asset snapshot: commit: %w", err)
 	}
 	return &snap, nil
 }
@@ -111,12 +129,12 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 	if err != nil {
 		return nil, fmt.Errorf("update asset snapshot: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	cur, err := qtx.GetAssetSnapshotByID(ctx, db.GetAssetSnapshotByIDParams{ID: p.SnapshotID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update asset snapshot: load: %w", err)
@@ -136,7 +154,7 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("update asset snapshot: commit: %w", err)
 	}
 	return &AssetSnapshotWrite{AssetSnapshot: snap, ReplacedID: replacedID}, nil
@@ -182,8 +200,8 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	if _, err := qtx.CascadeSoftDeleteAssetSnapshots(ctx, db.CascadeSoftDeleteAssetSnapshotsParams{
 		AssetID:     id,
@@ -207,7 +225,7 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 		return ErrNotFound
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit soft delete asset: %w", err)
 	}
 	return nil

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const createReceivable = `-- name: CreateReceivable :one
@@ -26,22 +26,22 @@ RETURNING id, household_id, display_name, description, ownership_type, sole_owne
 `
 
 type CreateReceivableParams struct {
-	HouseholdID      uuid.UUID          `json:"household_id"`
-	DisplayName      string             `json:"display_name"`
-	Description      *string            `json:"description"`
-	OwnershipType    string             `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
-	NativeCurrency   string             `json:"native_currency"`
-	CounterpartyName string             `json:"counterparty_name"`
-	DueDate          *time.Time         `json:"due_date"`
-	CreatedBy        *uuid.UUID         `json:"created_by"`
-	EntryType        string             `json:"entry_type"`
-	NewID            uuid.UUID          `json:"new_id"`
-	Now              pgtype.Timestamptz `json:"now"`
+	HouseholdID      uuid.UUID      `json:"household_id"`
+	DisplayName      string         `json:"display_name"`
+	Description      *string        `json:"description"`
+	OwnershipType    string         `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
+	NativeCurrency   string         `json:"native_currency"`
+	CounterpartyName string         `json:"counterparty_name"`
+	DueDate          *time.Time     `json:"due_date"`
+	CreatedBy        *uuid.UUID     `json:"created_by"`
+	EntryType        string         `json:"entry_type"`
+	NewID            uuid.UUID      `json:"new_id"`
+	Now              dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateReceivable(ctx context.Context, arg CreateReceivableParams) (Receivable, error) {
-	row := q.db.QueryRow(ctx, createReceivable,
+	row := q.db.QueryRowContext(ctx, createReceivable,
 		arg.HouseholdID,
 		arg.DisplayName,
 		arg.Description,
@@ -92,7 +92,7 @@ type GetReceivableByIDParams struct {
 }
 
 func (q *Queries) GetReceivableByID(ctx context.Context, arg GetReceivableByIDParams) (Receivable, error) {
-	row := q.db.QueryRow(ctx, getReceivableByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getReceivableByID, arg.ID, arg.HouseholdID)
 	var i Receivable
 	err := row.Scan(
 		&i.ID,
@@ -127,7 +127,7 @@ ORDER BY created_at DESC, id
 `
 
 func (q *Queries) ListReceivablesByHousehold(ctx context.Context, householdID uuid.UUID) ([]Receivable, error) {
-	rows, err := q.db.Query(ctx, listReceivablesByHousehold, householdID)
+	rows, err := q.db.QueryContext(ctx, listReceivablesByHousehold, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +160,9 @@ func (q *Queries) ListReceivablesByHousehold(ctx context.Context, householdID uu
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -175,16 +178,16 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreReceivableParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreReceivable undoes a position delete (ADR-0058 §2); its cascaded
 // snapshots are restored first, in the same transaction.
 func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivableParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreReceivable,
+	result, err := q.db.ExecContext(ctx, restoreReceivable,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -193,7 +196,7 @@ func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivablePa
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteReceivable = `-- name: SoftDeleteReceivable :execrows
@@ -205,14 +208,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteReceivableParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteReceivable(ctx context.Context, arg SoftDeleteReceivableParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteReceivable,
+	result, err := q.db.ExecContext(ctx, softDeleteReceivable,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -221,7 +224,7 @@ func (q *Queries) SoftDeleteReceivable(ctx context.Context, arg SoftDeleteReceiv
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateReceivable = `-- name: UpdateReceivable :one
@@ -242,21 +245,21 @@ RETURNING id, household_id, display_name, description, ownership_type, sole_owne
 `
 
 type UpdateReceivableParams struct {
-	ID               uuid.UUID          `json:"id"`
-	HouseholdID      uuid.UUID          `json:"household_id"`
-	DisplayName      string             `json:"display_name"`
-	Description      *string            `json:"description"`
-	OwnershipType    string             `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
-	CounterpartyName string             `json:"counterparty_name"`
-	DueDate          *time.Time         `json:"due_date"`
-	UpdatedBy        *uuid.UUID         `json:"updated_by"`
-	EntryType        *string            `json:"entry_type"`
-	Now              pgtype.Timestamptz `json:"now"`
+	ID               uuid.UUID      `json:"id"`
+	HouseholdID      uuid.UUID      `json:"household_id"`
+	DisplayName      string         `json:"display_name"`
+	Description      *string        `json:"description"`
+	OwnershipType    string         `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID     `json:"sole_owner_user_id"`
+	CounterpartyName string         `json:"counterparty_name"`
+	DueDate          *time.Time     `json:"due_date"`
+	UpdatedBy        *uuid.UUID     `json:"updated_by"`
+	EntryType        *string        `json:"entry_type"`
+	Now              dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateReceivable(ctx context.Context, arg UpdateReceivableParams) (Receivable, error) {
-	row := q.db.QueryRow(ctx, updateReceivable,
+	row := q.db.QueryRowContext(ctx, updateReceivable,
 		arg.ID,
 		arg.HouseholdID,
 		arg.DisplayName,
@@ -306,17 +309,17 @@ RETURNING id, household_id, display_name, description, ownership_type, sole_owne
 `
 
 type UpdateReceivableLifecycleParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Status          string             `json:"status"`
-	TerminatedAt    *time.Time         `json:"terminated_at"`
-	TerminationNote *string            `json:"termination_note"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Status          string         `json:"status"`
+	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminationNote *string        `json:"termination_note"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateReceivableLifecycle(ctx context.Context, arg UpdateReceivableLifecycleParams) (Receivable, error) {
-	row := q.db.QueryRow(ctx, updateReceivableLifecycle,
+	row := q.db.QueryRowContext(ctx, updateReceivableLifecycle,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Status,

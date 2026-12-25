@@ -2,13 +2,12 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
@@ -31,37 +30,37 @@ import (
 //
 // Callers MUST Parse + Validate the envelope first — Commit trusts that the
 // graph is internally consistent and that the caller belongs to the backup.
-func Commit(ctx context.Context, pool *pgxpool.Pool, env *Envelope, caller Caller) (uuid.UUID, error) {
+func Commit(ctx context.Context, pool *sql.DB, env *Envelope, caller Caller) (uuid.UUID, error) {
 	tx, err := dbtx.Begin(ctx, pool, nil)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("restore: begin tx: %w", err)
 	}
 	// Rollback is a no-op once Commit succeeds; on any early return it undoes the
 	// whole wipe+load so the caller's data is left untouched.
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
 	q := db.New(tx)
 
 	// Stash the local caller's password hash before the wipe deletes it. A Google
 	// caller (or a local caller who somehow lacks a credential row) carries
-	// nothing — pgx.ErrNoRows is not an error here.
+	// nothing — sql.ErrNoRows is not an error here.
 	var stashedHash *string
 	if caller.GoogleSub == nil {
 		cred, e := q.GetLocalCredentialByUserID(ctx, caller.UserID)
 		switch {
 		case e == nil:
 			stashedHash = &cred.PasswordHash
-		case errors.Is(e, pgx.ErrNoRows):
+		case errors.Is(e, sql.ErrNoRows):
 			// no credential to carry
 		default:
 			return uuid.Nil, fmt.Errorf("restore: stash credential: %w", e)
 		}
 	}
 
-	if err := wipeHousehold(ctx, tx, caller.HouseholdID); err != nil {
+	if err := wipeHousehold(ctx, tx.Tx, caller.HouseholdID); err != nil {
 		return uuid.Nil, err
 	}
-	if err := loadHousehold(ctx, tx, &env.Household); err != nil {
+	if err := loadHousehold(ctx, tx.Tx, &env.Household); err != nil {
 		return uuid.Nil, err
 	}
 
@@ -84,7 +83,7 @@ func Commit(ctx context.Context, pool *pgxpool.Pool, env *Envelope, caller Calle
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return uuid.Nil, fmt.Errorf("restore: commit tx: %w", err)
 	}
 	return restoredID, nil
@@ -136,9 +135,9 @@ var wipeDeletes = []string{
 	`DELETE FROM households              WHERE id = $1`,
 }
 
-func wipeHousehold(ctx context.Context, tx pgx.Tx, hid uuid.UUID) error {
+func wipeHousehold(ctx context.Context, tx *sql.Tx, hid uuid.UUID) error {
 	for _, stmt := range wipeDeletes {
-		if _, err := tx.Exec(ctx, stmt, hid); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt, hid); err != nil {
 			return fmt.Errorf("restore wipe: %w", err)
 		}
 	}
@@ -152,7 +151,7 @@ func wipeHousehold(ctx context.Context, tx pgx.Tx, hid uuid.UUID) error {
 // against the schema. A bulk INSERT ... SELECT lets Postgres check foreign keys
 // at statement end, which is what lets the investments self-reference
 // (rolled_from_investment_id) load in one shot regardless of row order.
-func loadHousehold(ctx context.Context, tx pgx.Tx, d *HouseholdData) error {
+func loadHousehold(ctx context.Context, tx *sql.Tx, d *HouseholdData) error {
 	// The households<->users FK cycle is non-deferrable, so insert the Household
 	// with its audit columns nulled, add the users, then backfill the audit.
 	if err := insertHousehold(ctx, tx, &d.Household); err != nil {
@@ -202,7 +201,7 @@ func loadHousehold(ctx context.Context, tx pgx.Tx, d *HouseholdData) error {
 // insertSection bulk-inserts one backup section verbatim. table is a fixed
 // internal identifier (never user input), so interpolating it into the
 // json_populate_recordset target type is safe.
-func insertSection(ctx context.Context, tx pgx.Tx, table string, rows any) error {
+func insertSection(ctx context.Context, tx *sql.Tx, table string, rows any) error {
 	raw, err := json.Marshal(rows)
 	if err != nil {
 		return fmt.Errorf("restore load %s: marshal: %w", table, err)
@@ -214,7 +213,7 @@ func insertSection(ctx context.Context, tx pgx.Tx, table string, rows any) error
 	}
 	stmt := fmt.Sprintf(
 		"INSERT INTO %s SELECT * FROM json_populate_recordset(NULL::%s, $1::json)", table, table)
-	if _, err := tx.Exec(ctx, stmt, raw); err != nil {
+	if _, err := tx.ExecContext(ctx, stmt, raw); err != nil {
 		return fmt.Errorf("restore load %s: %w", table, err)
 	}
 	return nil
@@ -224,7 +223,7 @@ func insertSection(ctx context.Context, tx pgx.Tx, table string, rows any) error
 // columns deliberately omitted (left NULL); they are backfilled by
 // backfillHouseholdAudit once the users land, because the households<->users FK
 // cycle is non-deferrable.
-func insertHousehold(ctx context.Context, tx pgx.Tx, h *db.Household) error {
+func insertHousehold(ctx context.Context, tx *sql.Tx, h *db.Household) error {
 	raw, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("restore load household: marshal: %w", err)
@@ -234,7 +233,7 @@ func insertHousehold(ctx context.Context, tx pgx.Tx, h *db.Household) error {
 			(id, display_name, reporting_currency, created_at, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation)
 		SELECT id, display_name, reporting_currency, created_at, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 		FROM json_populate_record(NULL::households, $1::json)`
-	if _, err := tx.Exec(ctx, stmt, raw); err != nil {
+	if _, err := tx.ExecContext(ctx, stmt, raw); err != nil {
 		return fmt.Errorf("restore load household: %w", err)
 	}
 	return nil
@@ -242,7 +241,7 @@ func insertHousehold(ctx context.Context, tx pgx.Tx, h *db.Household) error {
 
 // backfillHouseholdAudit sets the Household's audit columns from the backup, now
 // that its users exist to satisfy the FK.
-func backfillHouseholdAudit(ctx context.Context, tx pgx.Tx, h *db.Household) error {
+func backfillHouseholdAudit(ctx context.Context, tx *sql.Tx, h *db.Household) error {
 	raw, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("restore household audit: marshal: %w", err)
@@ -252,7 +251,7 @@ func backfillHouseholdAudit(ctx context.Context, tx pgx.Tx, h *db.Household) err
 		SET created_by = s.created_by, updated_by = s.updated_by
 		FROM json_populate_record(NULL::households, $1::json) AS s
 		WHERE t.id = s.id`
-	if _, err := tx.Exec(ctx, stmt, raw); err != nil {
+	if _, err := tx.ExecContext(ctx, stmt, raw); err != nil {
 		return fmt.Errorf("restore household audit: %w", err)
 	}
 	return nil

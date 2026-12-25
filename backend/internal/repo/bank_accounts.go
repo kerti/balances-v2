@@ -2,12 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
@@ -78,7 +78,7 @@ func (r *AssetRepo) GetBankAccount(ctx context.Context, id uuid.UUID) (*BankAcco
 
 	asset, err := r.q.GetAssetByID(ctx, db.GetAssetByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -160,9 +160,9 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 	asset, err := qtx.UpdateAsset(ctx, db.UpdateAssetParams{
 		ID:              id,
 		HouseholdID:     hid,
@@ -175,7 +175,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update asset: %w", err)
@@ -200,7 +200,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 	}
 	asset.TagID = tagID
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 
@@ -329,9 +329,9 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 	asset, err := qtx.CreateAsset(ctx, db.CreateAssetParams{
 		HouseholdID:     hid,
 		DisplayName:     p.DisplayName,
@@ -383,7 +383,7 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 

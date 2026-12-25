@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,10 +29,10 @@ WHERE s.receivable_id = $1
 `
 
 type CascadeRestoreReceivableSnapshotsParams struct {
-	ReceivableID uuid.UUID          `json:"receivable_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	ReceivableID uuid.UUID      `json:"receivable_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeRestoreReceivableSnapshots is the child half of a position undo-delete. It
@@ -41,7 +42,7 @@ type CascadeRestoreReceivableSnapshotsParams struct {
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteReceivableSnapshots.
 func (q *Queries) CascadeRestoreReceivableSnapshots(ctx context.Context, arg CascadeRestoreReceivableSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreReceivableSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeRestoreReceivableSnapshots,
 		arg.ReceivableID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -50,7 +51,7 @@ func (q *Queries) CascadeRestoreReceivableSnapshots(ctx context.Context, arg Cas
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const cascadeSoftDeleteReceivableSnapshots = `-- name: CascadeSoftDeleteReceivableSnapshots :execrows
@@ -67,17 +68,17 @@ WHERE s.receivable_id = $1
 `
 
 type CascadeSoftDeleteReceivableSnapshotsParams struct {
-	ReceivableID uuid.UUID          `json:"receivable_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	ReceivableID uuid.UUID      `json:"receivable_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeSoftDeleteReceivableSnapshots tombstones every live snapshot of one
 // receivable — see CascadeSoftDeleteAssetSnapshots for the ordering contract
 // and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 func (q *Queries) CascadeSoftDeleteReceivableSnapshots(ctx context.Context, arg CascadeSoftDeleteReceivableSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteReceivableSnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteReceivableSnapshots,
 		arg.ReceivableID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -86,7 +87,7 @@ func (q *Queries) CascadeSoftDeleteReceivableSnapshots(ctx context.Context, arg 
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const createReceivableSnapshot = `-- name: CreateReceivableSnapshot :one
@@ -106,17 +107,17 @@ RETURNING id, receivable_id, year_month, amount, currency, as_of_date, descripti
 `
 
 type CreateReceivableSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Supersedes  *uuid.UUID         `json:"supersedes"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Supersedes  *uuid.UUID      `json:"supersedes"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // All snapshot queries verify the parent receivable belongs to the requesting
@@ -124,7 +125,7 @@ type CreateReceivableSnapshotParams struct {
 // tenancy middleware: even if a handler forgets to filter, SQL will not
 // expose or mutate snapshots from another Household.
 func (q *Queries) CreateReceivableSnapshot(ctx context.Context, arg CreateReceivableSnapshotParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, createReceivableSnapshot,
+	row := q.db.QueryRowContext(ctx, createReceivableSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,
@@ -177,7 +178,7 @@ type GetReceivableForImportRow struct {
 // importer: ErrNoRows means the receivable doesn't exist in this household (or
 // is deleted), which the repo maps to ErrNotFound -> 404.
 func (q *Queries) GetReceivableForImport(ctx context.Context, arg GetReceivableForImportParams) (GetReceivableForImportRow, error) {
-	row := q.db.QueryRow(ctx, getReceivableForImport, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getReceivableForImport, arg.ID, arg.HouseholdID)
 	var i GetReceivableForImportRow
 	err := row.Scan(&i.DisplayName, &i.NativeCurrency)
 	return i, err
@@ -200,7 +201,7 @@ type GetReceivableSnapshotAnyStateParams struct {
 // through its parent. The undo-replace path needs it to tell "no such row in this
 // household" (not found) from "exists but is no longer live" (conflict).
 func (q *Queries) GetReceivableSnapshotAnyState(ctx context.Context, arg GetReceivableSnapshotAnyStateParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, getReceivableSnapshotAnyState, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getReceivableSnapshotAnyState, arg.ID, arg.HouseholdID)
 	var i ReceivableSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -241,7 +242,7 @@ type GetReceivableSnapshotAtMonthParams struct {
 // Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
 // mechanism and the reasoning behind each guard.
 func (q *Queries) GetReceivableSnapshotAtMonth(ctx context.Context, arg GetReceivableSnapshotAtMonthParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, getReceivableSnapshotAtMonth, arg.ReceivableID, arg.YearMonth, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getReceivableSnapshotAtMonth, arg.ReceivableID, arg.YearMonth, arg.HouseholdID)
 	var i ReceivableSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -277,7 +278,7 @@ type GetReceivableSnapshotByIDParams struct {
 }
 
 func (q *Queries) GetReceivableSnapshotByID(ctx context.Context, arg GetReceivableSnapshotByIDParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, getReceivableSnapshotByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getReceivableSnapshotByID, arg.ID, arg.HouseholdID)
 	var i ReceivableSnapshot
 	err := row.Scan(
 		&i.ID,
@@ -319,7 +320,7 @@ type ListEligibleReceivableIDsForMonthParams struct {
 // the Asset entry list: created_at is a record timestamp, not economic
 // existence, and gating on it would block legitimate backfill/onboarding.
 func (q *Queries) ListEligibleReceivableIDsForMonth(ctx context.Context, arg ListEligibleReceivableIDsForMonthParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listEligibleReceivableIDsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleReceivableIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +332,9 @@ func (q *Queries) ListEligibleReceivableIDsForMonth(ctx context.Context, arg Lis
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -365,7 +369,7 @@ type ListEligibleReceivablesForMonthRow struct {
 // currency. Receivables are a flat group with no subtype, so the entry view
 // renders one ungrouped list; rows are ordered by display name.
 func (q *Queries) ListEligibleReceivablesForMonth(ctx context.Context, arg ListEligibleReceivablesForMonthParams) ([]ListEligibleReceivablesForMonthRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleReceivablesForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleReceivablesForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +387,9 @@ func (q *Queries) ListEligibleReceivablesForMonth(ctx context.Context, arg ListE
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -411,7 +418,7 @@ type ListLatestReceivableSnapshotsByReceivableIDsParams struct {
 
 // Batch fetch of the most-recent snapshot per receivable, for list views.
 func (q *Queries) ListLatestReceivableSnapshotsByReceivableIDs(ctx context.Context, arg ListLatestReceivableSnapshotsByReceivableIDsParams) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestReceivableSnapshotsByReceivableIDs, arg.HouseholdID, arg.ReceivableIds)
+	rows, err := q.db.QueryContext(ctx, listLatestReceivableSnapshotsByReceivableIDs, arg.HouseholdID, pq.Array(arg.ReceivableIds))
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +444,9 @@ func (q *Queries) ListLatestReceivableSnapshotsByReceivableIDs(ctx context.Conte
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -477,7 +487,7 @@ type ListLatestSnapshotsByReceivableIDsAsOfMonthRow struct {
 // prefill for the entry list. Month-bounded so a value entered ahead of the
 // target does not leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByReceivableIDsAsOfMonthParams) ([]ListLatestSnapshotsByReceivableIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByReceivableIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.ReceivableIds)
+	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByReceivableIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.ReceivableIds))
 	if err != nil {
 		return nil, err
 	}
@@ -489,6 +499,9 @@ func (q *Queries) ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx context.Contex
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -516,7 +529,7 @@ type ListReceivableSnapshotsByReceivableIDsParams struct {
 // ReceivableTimeSeries' carry-forward sampling relies on; mirrors
 // ListAssetSnapshotsByAssetIDs.
 func (q *Queries) ListReceivableSnapshotsByReceivableIDs(ctx context.Context, arg ListReceivableSnapshotsByReceivableIDsParams) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listReceivableSnapshotsByReceivableIDs, arg.HouseholdID, arg.ReceivableIds)
+	rows, err := q.db.QueryContext(ctx, listReceivableSnapshotsByReceivableIDs, arg.HouseholdID, pq.Array(arg.ReceivableIds))
 	if err != nil {
 		return nil, err
 	}
@@ -542,6 +555,9 @@ func (q *Queries) ListReceivableSnapshotsByReceivableIDs(ctx context.Context, ar
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -566,7 +582,7 @@ type ListReceivableSnapshotsForReceivableParams struct {
 }
 
 func (q *Queries) ListReceivableSnapshotsForReceivable(ctx context.Context, arg ListReceivableSnapshotsForReceivableParams) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listReceivableSnapshotsForReceivable, arg.ReceivableID, arg.HouseholdID)
+	rows, err := q.db.QueryContext(ctx, listReceivableSnapshotsForReceivable, arg.ReceivableID, arg.HouseholdID)
 	if err != nil {
 		return nil, err
 	}
@@ -593,6 +609,9 @@ func (q *Queries) ListReceivableSnapshotsForReceivable(ctx context.Context, arg 
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -613,14 +632,14 @@ WHERE s.id = $3
 `
 
 type RestoreReceivableSnapshotParams struct {
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 func (q *Queries) RestoreReceivableSnapshot(ctx context.Context, arg RestoreReceivableSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreReceivableSnapshot,
+	result, err := q.db.ExecContext(ctx, restoreReceivableSnapshot,
 		arg.UpdatedBy,
 		arg.Now,
 		arg.ID,
@@ -629,7 +648,7 @@ func (q *Queries) RestoreReceivableSnapshot(ctx context.Context, arg RestoreRece
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteReceivableSnapshot = `-- name: SoftDeleteReceivableSnapshot :execrows
@@ -646,14 +665,14 @@ WHERE s.id = $1
 `
 
 type SoftDeleteReceivableSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteReceivableSnapshot(ctx context.Context, arg SoftDeleteReceivableSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteReceivableSnapshot,
+	result, err := q.db.ExecContext(ctx, softDeleteReceivableSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -662,7 +681,7 @@ func (q *Queries) SoftDeleteReceivableSnapshot(ctx context.Context, arg SoftDele
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateReceivableSnapshot = `-- name: UpdateReceivableSnapshot :one
@@ -683,18 +702,18 @@ RETURNING s.id, s.receivable_id, s.year_month, s.amount, s.currency, s.as_of_dat
 `
 
 type UpdateReceivableSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID       `json:"id"`
+	HouseholdID uuid.UUID       `json:"household_id"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	Now         dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateReceivableSnapshot(ctx context.Context, arg UpdateReceivableSnapshotParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, updateReceivableSnapshot,
+	row := q.db.QueryRowContext(ctx, updateReceivableSnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Amount,
@@ -747,16 +766,16 @@ RETURNING id, receivable_id, year_month, amount, currency, as_of_date, descripti
 `
 
 type UpsertReceivableSnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // UpsertReceivableSnapshot inserts a snapshot or, when one already exists for
@@ -765,7 +784,7 @@ type UpsertReceivableSnapshotParams struct {
 // targets the partial unique index, so its predicate (deleted_at IS NULL) is
 // repeated. created_by is only set on insert; updated_by always.
 func (q *Queries) UpsertReceivableSnapshot(ctx context.Context, arg UpsertReceivableSnapshotParams) (ReceivableSnapshot, error) {
-	row := q.db.QueryRow(ctx, upsertReceivableSnapshot,
+	row := q.db.QueryRowContext(ctx, upsertReceivableSnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,

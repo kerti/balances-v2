@@ -2,15 +2,14 @@ package auth
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -78,7 +77,7 @@ func (h *Handlers) SessionMiddleware(next http.Handler) http.Handler {
 		ctx := r.Context()
 		session, err := h.q.GetSessionByID(ctx, db.GetSessionByIDParams{ID: HashToken(cookie.Value), Now: dbtx.Timestamp(h.now())})
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, sql.ErrNoRows) {
 				h.clearSessionCookie(w)
 			}
 			next.ServeHTTP(w, r)
@@ -94,7 +93,7 @@ func (h *Handlers) SessionMiddleware(next http.Handler) http.Handler {
 
 		newExpiresAt := h.now().Add(h.sessionTTL)
 		_ = h.q.TouchSession(ctx, db.TouchSessionParams{
-			ExpiresAt: pgtype.Timestamptz{Time: newExpiresAt, Valid: true},
+			ExpiresAt: dbtime.NewInstant(newExpiresAt),
 			ID:        session.ID,
 			Now:       dbtx.Timestamp(h.now()),
 		})

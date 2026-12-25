@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const createBankAccountDetails = `-- name: CreateBankAccountDetails :one
@@ -28,7 +29,7 @@ type CreateBankAccountDetailsParams struct {
 }
 
 func (q *Queries) CreateBankAccountDetails(ctx context.Context, arg CreateBankAccountDetailsParams) (BankAccountDetail, error) {
-	row := q.db.QueryRow(ctx, createBankAccountDetails,
+	row := q.db.QueryRowContext(ctx, createBankAccountDetails,
 		arg.AssetID,
 		arg.BankName,
 		arg.AccountNumber,
@@ -51,7 +52,7 @@ WHERE asset_id = $1
 `
 
 func (q *Queries) GetBankAccountDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (BankAccountDetail, error) {
-	row := q.db.QueryRow(ctx, getBankAccountDetailsByAssetID, assetID)
+	row := q.db.QueryRowContext(ctx, getBankAccountDetailsByAssetID, assetID)
 	var i BankAccountDetail
 	err := row.Scan(
 		&i.AssetID,
@@ -78,7 +79,7 @@ type ListBankAccountDetailsByAssetIDsParams struct {
 // Batch fetch — used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing bank accounts for a household).
 func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, arg ListBankAccountDetailsByAssetIDsParams) ([]BankAccountDetail, error) {
-	rows, err := q.db.Query(ctx, listBankAccountDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
+	rows, err := q.db.QueryContext(ctx, listBankAccountDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +96,9 @@ func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, arg List
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -119,7 +123,7 @@ type UpdateBankAccountDetailsParams struct {
 }
 
 func (q *Queries) UpdateBankAccountDetails(ctx context.Context, arg UpdateBankAccountDetailsParams) (BankAccountDetail, error) {
-	row := q.db.QueryRow(ctx, updateBankAccountDetails,
+	row := q.db.QueryRowContext(ctx, updateBankAccountDetails,
 		arg.AssetID,
 		arg.BankName,
 		arg.AccountNumber,

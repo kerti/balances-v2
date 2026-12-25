@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -104,7 +104,7 @@ func (r *InvestmentRepo) LookupTagIDByName(ctx context.Context, name string) (*u
 // (all-or-nothing). It is the commit path of the stock create-from-list import.
 func (r *InvestmentRepo) CreateStockWithSnapshotsAndLedger(ctx context.Context, p CreateStockParams, tagID *uuid.UUID, snaps []ImportInvestmentSnapshotRow, ledger []ImportTransactionRow) (*Stock, error) {
 	var out *Stock
-	err := r.createInvestmentWithHistory(ctx, "stock", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error) {
+	err := r.createInvestmentWithHistory(ctx, "stock", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error) {
 		inv, err := qtx.CreateInvestment(ctx, db.CreateInvestmentParams{
 			HouseholdID:     hid,
 			DisplayName:     p.DisplayName,
@@ -143,7 +143,7 @@ func (r *InvestmentRepo) CreateStockWithSnapshotsAndLedger(ctx context.Context, 
 // CreateMutualFundWithSnapshotsAndLedger — see CreateStockWithSnapshotsAndLedger.
 func (r *InvestmentRepo) CreateMutualFundWithSnapshotsAndLedger(ctx context.Context, p CreateMutualFundParams, tagID *uuid.UUID, snaps []ImportInvestmentSnapshotRow, ledger []ImportTransactionRow) (*MutualFund, error) {
 	var out *MutualFund
-	err := r.createInvestmentWithHistory(ctx, "mutual_fund", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error) {
+	err := r.createInvestmentWithHistory(ctx, "mutual_fund", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error) {
 		inv, err := qtx.CreateInvestment(ctx, db.CreateInvestmentParams{
 			HouseholdID:     hid,
 			DisplayName:     p.DisplayName,
@@ -183,7 +183,7 @@ func (r *InvestmentRepo) CreateMutualFundWithSnapshotsAndLedger(ctx context.Cont
 // CreateGoldWithSnapshotsAndLedger — see CreateStockWithSnapshotsAndLedger.
 func (r *InvestmentRepo) CreateGoldWithSnapshotsAndLedger(ctx context.Context, p CreateGoldParams, tagID *uuid.UUID, snaps []ImportInvestmentSnapshotRow, ledger []ImportTransactionRow) (*Gold, error) {
 	var out *Gold
-	err := r.createInvestmentWithHistory(ctx, "gold", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error) {
+	err := r.createInvestmentWithHistory(ctx, "gold", tagID, snaps, ledger, termBounds{}, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error) {
 		inv, err := qtx.CreateInvestment(ctx, db.CreateInvestmentParams{
 			HouseholdID:     hid,
 			DisplayName:     p.DisplayName,
@@ -238,7 +238,7 @@ func (r *InvestmentRepo) CreateBondWithSnapshotsAndLedger(ctx context.Context, p
 		return nil, err
 	}
 	var out *Bond
-	err := r.createInvestmentWithHistory(ctx, "bond", tagID, snaps, ledger, bounds, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error) {
+	err := r.createInvestmentWithHistory(ctx, "bond", tagID, snaps, ledger, bounds, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error) {
 		inv, err := qtx.CreateInvestment(ctx, db.CreateInvestmentParams{
 			HouseholdID:     hid,
 			DisplayName:     p.DisplayName,
@@ -288,7 +288,7 @@ func (r *InvestmentRepo) CreateTimeDepositWithSnapshotsAndLedger(ctx context.Con
 	}
 	var out *TimeDeposit
 	bounds := termBounds{placement: p.PlacementDate, maturity: p.MaturityDate, principal: p.Principal}
-	err := r.createInvestmentWithHistory(ctx, "time_deposit", tagID, snaps, ledger, bounds, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error) {
+	err := r.createInvestmentWithHistory(ctx, "time_deposit", tagID, snaps, ledger, bounds, func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error) {
 		inv, err := qtx.CreateInvestment(ctx, db.CreateInvestmentParams{
 			HouseholdID:     hid,
 			DisplayName:     p.DisplayName,
@@ -341,7 +341,7 @@ func (r *InvestmentRepo) createInvestmentWithHistory(
 	snaps []ImportInvestmentSnapshotRow,
 	ledger []ImportTransactionRow,
 	bounds termBounds,
-	createCore func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now pgtype.Timestamptz) (db.Investment, error),
+	createCore func(ctx context.Context, qtx *db.Queries, user, hid uuid.UUID, now dbtime.Instant) (db.Investment, error),
 ) error {
 	user, hid, err := currentUser(ctx)
 	if err != nil {
@@ -352,8 +352,8 @@ func (r *InvestmentRepo) createInvestmentWithHistory(
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	inv, err := createCore(ctx, qtx, user, hid, tx.Now)
 	if err != nil {
@@ -373,7 +373,7 @@ func (r *InvestmentRepo) createInvestmentWithHistory(
 		return err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
@@ -381,7 +381,7 @@ func (r *InvestmentRepo) createInvestmentWithHistory(
 
 // seedSnapshots upserts the seeded snapshot rows inside an existing tx, validating
 // each row's value-shape against the subtype first (the DB CHECK is the backstop).
-func seedSnapshots(ctx context.Context, qtx *db.Queries, invID uuid.UUID, subtype string, snaps []ImportInvestmentSnapshotRow, bounds termBounds, user, hid uuid.UUID, now pgtype.Timestamptz) error {
+func seedSnapshots(ctx context.Context, qtx *db.Queries, invID uuid.UUID, subtype string, snaps []ImportInvestmentSnapshotRow, bounds termBounds, user, hid uuid.UUID, now dbtime.Instant) error {
 	for _, row := range snaps {
 		// A seeded time deposit's interest is Value − principal, the file's accrued
 		// column ignored (#883). The principal is already on bounds, taken from the
@@ -427,7 +427,7 @@ func seedSnapshots(ctx context.Context, qtx *db.Queries, invID uuid.UUID, subtyp
 // behavior of CreateInvestmentTransaction, reproduced here against the shared qtx.
 // The 0 close wins over any seeded snapshot in the maturity month because
 // seedSnapshots has already run (createInvestmentWithHistory orders them).
-func seedLedger(ctx context.Context, qtx *db.Queries, invID uuid.UUID, ledger []ImportTransactionRow, bounds termBounds, user, hid uuid.UUID, now pgtype.Timestamptz) error {
+func seedLedger(ctx context.Context, qtx *db.Queries, invID uuid.UUID, ledger []ImportTransactionRow, bounds termBounds, user, hid uuid.UUID, now dbtime.Instant) error {
 	ordered := make([]ImportTransactionRow, len(ledger))
 	copy(ordered, ledger)
 	sort.SliceStable(ordered, func(i, j int) bool {

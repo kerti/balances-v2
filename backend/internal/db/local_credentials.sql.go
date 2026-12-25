@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const getLocalCredentialByUserID = `-- name: GetLocalCredentialByUserID :one
@@ -19,7 +19,7 @@ WHERE user_id = $1
 `
 
 func (q *Queries) GetLocalCredentialByUserID(ctx context.Context, userID uuid.UUID) (LocalCredential, error) {
-	row := q.db.QueryRow(ctx, getLocalCredentialByUserID, userID)
+	row := q.db.QueryRowContext(ctx, getLocalCredentialByUserID, userID)
 	var i LocalCredential
 	err := row.Scan(
 		&i.UserID,
@@ -49,7 +49,7 @@ ORDER BY lower(u.display_name) COLLATE "C", u.id
 // NULL` excludes Google members (reachable, not dormant); soft-deleted rows are
 // skipped. The founder themselves is always reachable, so never appears here.
 func (q *Queries) ListDormantMembersByHousehold(ctx context.Context, householdID uuid.UUID) ([]User, error) {
-	rows, err := q.db.Query(ctx, listDormantMembersByHousehold, householdID)
+	rows, err := q.db.QueryContext(ctx, listDormantMembersByHousehold, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +78,9 @@ func (q *Queries) ListDormantMembersByHousehold(ctx context.Context, householdID
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -94,16 +97,16 @@ RETURNING user_id, password_hash, created_at, updated_at
 `
 
 type UpsertLocalCredentialParams struct {
-	UserID       uuid.UUID          `json:"user_id"`
-	PasswordHash string             `json:"password_hash"`
-	Now          pgtype.Timestamptz `json:"now"`
+	UserID       uuid.UUID      `json:"user_id"`
+	PasswordHash string         `json:"password_hash"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // Create or replace a User's local password credential. The founder register
 // creates the first one; reset/reactivation (later slices) replace it. Keyed on
 // the user_id PK so a member never accumulates more than one local credential.
 func (q *Queries) UpsertLocalCredential(ctx context.Context, arg UpsertLocalCredentialParams) (LocalCredential, error) {
-	row := q.db.QueryRow(ctx, upsertLocalCredential, arg.UserID, arg.PasswordHash, arg.Now)
+	row := q.db.QueryRowContext(ctx, upsertLocalCredential, arg.UserID, arg.PasswordHash, arg.Now)
 	var i LocalCredential
 	err := row.Scan(
 		&i.UserID,

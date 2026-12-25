@@ -2,11 +2,11 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -358,10 +358,10 @@ func TestPositionLifecycle_CloseSnapshotAllGroups(t *testing.T) {
 
 // rawSupersedes reads the live row's `supersedes` straight from the table; no
 // repo list returns it for all four groups.
-func rawSupersedes(t *testing.T, pool *pgxpool.Pool, table, fkCol string, posID uuid.UUID, month time.Time) *uuid.UUID {
+func rawSupersedes(t *testing.T, pool *sql.DB, table, fkCol string, posID uuid.UUID, month time.Time) *uuid.UUID {
 	t.Helper()
 	var s *uuid.UUID
-	err := pool.QueryRow(context.Background(),
+	err := pool.QueryRowContext(context.Background(),
 		"SELECT supersedes FROM "+table+" WHERE "+fkCol+" = $1 AND year_month = $2 AND deleted_at IS NULL",
 		posID, month).Scan(&s)
 	if err != nil {
@@ -399,10 +399,10 @@ func describeSnaps(snaps []snapView) []string {
 // Every repo list path filters `deleted_at IS NULL`, so displacement is only
 // observable in raw SQL — and "the archived row still exists" is exactly the
 // guarantee that makes un-terminate non-destructive.
-func countArchivedSnapshots(t *testing.T, pool *pgxpool.Pool, table, fkCol string, posID uuid.UUID) int {
+func countArchivedSnapshots(t *testing.T, pool *sql.DB, table, fkCol string, posID uuid.UUID) int {
 	t.Helper()
 	var n int
-	err := pool.QueryRow(context.Background(),
+	err := pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM "+table+" WHERE "+fkCol+" = $1 AND deleted_at IS NOT NULL", posID).Scan(&n)
 	if err != nil {
 		t.Fatalf("count archived %s: %v", table, err)

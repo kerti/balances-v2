@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // Restore-side sentinel errors. The HTTP layer (a later increment) maps each to
@@ -138,8 +138,8 @@ type closeLinkView struct {
 	parent  uuid.UUID
 	month   time.Time
 	amount  decimal.Decimal
-	created pgtype.Timestamptz
-	deleted pgtype.Timestamptz
+	created dbtime.Instant
+	deleted dbtime.Instant
 	hasLink bool
 }
 

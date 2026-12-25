@@ -2,16 +2,16 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -120,7 +120,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 	// reverses).
 	asset, err := r.q.GetAssetByID(ctx, db.GetAssetByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get asset for lifecycle: %w", err)
@@ -139,8 +139,8 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	row, err := qtx.UpdateAssetLifecycle(ctx, db.UpdateAssetLifecycleParams{
 		ID:              id,
@@ -152,7 +152,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update asset lifecycle: %w", err)
@@ -163,7 +163,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 	return &row, nil
@@ -180,7 +180,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 
 	liability, err := r.q.GetLiabilityByID(ctx, db.GetLiabilityByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get liability for lifecycle: %w", err)
@@ -191,8 +191,8 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	row, err := qtx.UpdateLiabilityLifecycle(ctx, db.UpdateLiabilityLifecycleParams{
 		ID:              id,
@@ -204,7 +204,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update liability lifecycle: %w", err)
@@ -215,7 +215,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 	return &row, nil
@@ -232,7 +232,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 
 	receivable, err := r.q.GetReceivableByID(ctx, db.GetReceivableByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get receivable for lifecycle: %w", err)
@@ -243,8 +243,8 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	row, err := qtx.UpdateReceivableLifecycle(ctx, db.UpdateReceivableLifecycleParams{
 		ID:              id,
@@ -256,7 +256,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update receivable lifecycle: %w", err)
@@ -267,7 +267,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 	return &row, nil
@@ -302,7 +302,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 	// terminated_at (the month whose close snapshot an un-terminate clears).
 	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get investment for lifecycle: %w", err)
@@ -332,8 +332,8 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	// A bond's or time deposit's termination month is where the close snapshot
 	// lands, so it must lie inside the term window like any other snapshot
@@ -369,7 +369,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update investment lifecycle: %w", err)
@@ -388,7 +388,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 	return &row, nil
@@ -407,7 +407,7 @@ type closeSnapshotRow struct {
 
 // closeSnapshotOps binds one group's five snapshot statements so the
 // terminate/un-terminate logic below can be written once for all four
-// (ADR-0052 §1). liveAt returns pgx.ErrNoRows when the month holds no live
+// (ADR-0052 §1). liveAt returns sql.ErrNoRows when the month holds no live
 // snapshot; every other method treats "no row touched" as an error, because each
 // is only ever called on a row just read inside the same transaction.
 type closeSnapshotOps struct {
@@ -461,7 +461,7 @@ func writeCloseSnapshot(ctx context.Context, ops closeSnapshotOps, terminatedAt 
 			return err
 		}
 		displaced = &live.id
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		// No snapshot recorded that month — nothing to displace.
 	default:
 		return err
@@ -484,7 +484,7 @@ func revertCloseSnapshot(ctx context.Context, ops closeSnapshotOps, priorTermina
 	month := monthStart(priorTerminatedAt)
 	live, err := ops.liveAt(ctx, month)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		return err
@@ -501,7 +501,7 @@ func revertCloseSnapshot(ctx context.Context, ops closeSnapshotOps, priorTermina
 	return ops.restore(ctx, *live.supersedes)
 }
 
-func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
+func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now dbtime.Instant) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{
@@ -560,7 +560,7 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 	}
 }
 
-func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
+func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now dbtime.Instant) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetLiabilitySnapshotAtMonth(ctx, db.GetLiabilitySnapshotAtMonthParams{
@@ -619,7 +619,7 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 	}
 }
 
-func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
+func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user, hid uuid.UUID, now dbtime.Instant) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{
@@ -681,7 +681,7 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 // investmentCloseSnapshotOps differs from the other three only in insertZero:
 // the investment_snapshot_shape CHECK demands quantity/price_per_unit for
 // stock/mutual_fund/gold and accrued_interest for bond/time_deposit, all 0 here.
-func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency string, user, hid uuid.UUID, now pgtype.Timestamptz) closeSnapshotOps {
+func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency string, user, hid uuid.UUID, now dbtime.Instant) closeSnapshotOps {
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{

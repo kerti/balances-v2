@@ -187,7 +187,7 @@ func TestMonthlyReportRepo_EngineVersionForcesRegen(t *testing.T) {
 	})
 
 	t.Run("version-unknown rows regenerate despite unchanged inputs", func(t *testing.T) {
-		if _, err := tdb.Pool.Exec(context.Background(),
+		if _, err := tdb.Pool.ExecContext(context.Background(),
 			`UPDATE monthly_reports SET engine_version = NULL WHERE household_id = $1`,
 			alice.HouseholdID); err != nil {
 			t.Fatalf("null engine_version: %v", err)

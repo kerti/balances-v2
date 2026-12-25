@@ -251,7 +251,7 @@ func TestPositionWrites_TagID(t *testing.T) {
 	storedTag := func(t *testing.T, f tagFamily, id uuid.UUID) *uuid.UUID {
 		t.Helper()
 		var got *uuid.UUID
-		if err := tdb.Pool.QueryRow(ctx, fmt.Sprintf("SELECT tag_id FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
+		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT tag_id FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
 			t.Fatalf("read stored tag_id: %v", err)
 		}
 		return got
@@ -259,7 +259,7 @@ func TestPositionWrites_TagID(t *testing.T) {
 	storedName := func(t *testing.T, f tagFamily, id uuid.UUID) string {
 		t.Helper()
 		var got string
-		if err := tdb.Pool.QueryRow(ctx, fmt.Sprintf("SELECT display_name FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
+		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT display_name FROM %s WHERE id = $1", f.table), id).Scan(&got); err != nil {
 			t.Fatalf("read stored display_name: %v", err)
 		}
 		return got
@@ -267,7 +267,7 @@ func TestPositionWrites_TagID(t *testing.T) {
 	count := func(t *testing.T, f tagFamily) int {
 		t.Helper()
 		var n int
-		if err := tdb.Pool.QueryRow(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", f.table, f.filter)).Scan(&n); err != nil {
+		if err := tdb.Pool.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", f.table, f.filter)).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n

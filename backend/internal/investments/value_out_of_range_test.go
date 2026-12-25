@@ -26,7 +26,7 @@ func TestInvestmentHandlers_ValueOutOfRange(t *testing.T) {
 	count := func(t *testing.T, query, id string) int {
 		t.Helper()
 		var n int
-		if err := h.pool.QueryRow(context.Background(), query, id).Scan(&n); err != nil {
+		if err := h.pool.QueryRowContext(context.Background(), query, id).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		return n
@@ -219,7 +219,7 @@ func TestInvestmentHandlers_ValueOutOfRange(t *testing.T) {
 			rec := h.do(t, "PATCH", path+"/"+snapID, map[string]any{"amount": "-1", "currency": "IDR"})
 			requireOutOfRange(t, rec)
 			var stored string
-			if err := h.pool.QueryRow(context.Background(),
+			if err := h.pool.QueryRowContext(context.Background(),
 				`SELECT amount::text FROM investment_snapshots WHERE investment_id = $1`, id).Scan(&stored); err != nil {
 				t.Fatalf("read amount: %v", err)
 			}

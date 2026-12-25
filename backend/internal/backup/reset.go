@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -78,17 +78,17 @@ func validDemoResetToken(r *http.Request, want string) bool {
 // manage their own per-call transactions, so this isn't a single atomic
 // wipe+reseed. A failure here only ever affects the demo (recoverable by
 // re-running the reset), never a real Household.
-func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, hid uuid.UUID, email, password string) error {
+func resetDemoHousehold(ctx context.Context, pool *sql.DB, q *db.Queries, hid uuid.UUID, email, password string) error {
 	now := dbtx.Clock(nil).Now()
-	tx, err := pool.Begin(ctx)
+	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("demo reset: begin wipe tx: %w", err)
 	}
 	if err := wipeHousehold(ctx, tx, hid); err != nil {
-		_ = tx.Rollback(ctx)
+		_ = tx.Rollback()
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("demo reset: commit wipe: %w", err)
 	}
 

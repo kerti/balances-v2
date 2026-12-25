@@ -14,7 +14,7 @@ import (
 func (h *handlerHarness) rawAsOfDate(t *testing.T, assetID uuid.UUID, yearMonth string) *time.Time {
 	t.Helper()
 	var d *time.Time
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT as_of_date FROM asset_snapshots
 		 WHERE asset_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		assetID, yearMonth+"-01").Scan(&d)

@@ -3,6 +3,7 @@ package backup
 import (
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -23,7 +23,7 @@ import (
 // through a repo — household scoping is enforced by passing the caller's
 // HouseholdID into every query (the same tenancy boundary the repos use).
 type Handlers struct {
-	pool             *pgxpool.Pool
+	pool             *sql.DB
 	q                *db.Queries
 	instance         string          // this instance's public URL, stamped into the envelope
 	sessions         SessionIssuer   // re-issues the caller's session after a restore
@@ -71,7 +71,7 @@ type RestoreNotifier interface {
 	NotifyErasure(ctx context.Context, members []db.User, founderID uuid.UUID, householdName string)
 }
 
-func New(pool *pgxpool.Pool, instanceURL string, sessions SessionIssuer, notifier RestoreNotifier, authLocalEnabled bool, demo DemoConfig) *Handlers {
+func New(pool *sql.DB, instanceURL string, sessions SessionIssuer, notifier RestoreNotifier, authLocalEnabled bool, demo DemoConfig) *Handlers {
 	return &Handlers{
 		pool:             pool,
 		q:                db.New(pool),

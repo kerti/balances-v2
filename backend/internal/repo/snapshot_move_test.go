@@ -2,13 +2,13 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -29,7 +29,7 @@ type moveOps struct {
 	terminate func(ctx context.Context, pos uuid.UUID, at time.Time) error
 }
 
-func moveOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []moveOps {
+func moveOpsFor(pool *sql.DB, opts ...repo.Option) []moveOps {
 	ar := repo.NewAssetRepo(pool, opts...)
 	lr := repo.NewLiabilityRepo(pool, opts...)
 	rr := repo.NewReceivableRepo(pool, opts...)
@@ -104,7 +104,7 @@ func moveOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []moveOps {
 type moveEnv struct {
 	g     replaceGroup
 	ops   moveOps
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	alice context.Context
 	bob   context.Context
 }
@@ -127,7 +127,7 @@ func forEachMoveGroup(t *testing.T, fn func(t *testing.T, e moveEnv)) {
 
 func (e moveEnv) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := e.pool.ExecContext(context.Background(), sql, args...); err != nil {
 		t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -139,7 +139,7 @@ func (e moveEnv) exec(t *testing.T, sql string, args ...any) {
 func (e moveEnv) valueColumns(t *testing.T, id uuid.UUID) map[string]any {
 	t.Helper()
 	var out map[string]any
-	err := e.pool.QueryRow(context.Background(),
+	err := e.pool.QueryRowContext(context.Background(),
 		"SELECT to_jsonb(t) - 'id' - '"+e.g.fkCol+"' - 'year_month' - 'as_of_date' - 'created_at' - 'updated_at' - 'deleted_at' - 'created_by' - 'updated_by' - 'supersedes' FROM "+e.g.table+" t WHERE id = $1", id).Scan(&out)
 	if err != nil {
 		t.Fatalf("read value columns of %s: %v", id, err)
@@ -150,7 +150,7 @@ func (e moveEnv) valueColumns(t *testing.T, id uuid.UUID) map[string]any {
 func (e moveEnv) asOf(t *testing.T, id uuid.UUID) *time.Time {
 	t.Helper()
 	var d *time.Time
-	if err := e.pool.QueryRow(context.Background(), "SELECT as_of_date FROM "+e.g.table+" WHERE id = $1", id).Scan(&d); err != nil {
+	if err := e.pool.QueryRowContext(context.Background(), "SELECT as_of_date FROM "+e.g.table+" WHERE id = $1", id).Scan(&d); err != nil {
 		t.Fatalf("read as_of_date: %v", err)
 	}
 	return d
@@ -437,7 +437,7 @@ func TestSnapshotMove_TimeDepositTerm(t *testing.T) {
 		t.Fatalf("move before placement: err = %v, want ErrOutsideDepositTerm", err)
 	}
 	var live int
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM investment_snapshots WHERE id = $1 AND deleted_at IS NULL", snap.ID).Scan(&live); err != nil || live != 1 {
 		t.Fatalf("original live count = %d (%v), want 1: a refused move changes nothing", live, err)
 	}

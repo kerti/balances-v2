@@ -2,11 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
@@ -41,11 +40,11 @@ func resetPasswordCmd(args []string) error {
 	}
 
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := sql.Open("pgx", cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
-	defer pool.Close()
+	defer func() { _ = pool.Close() }()
 
 	link, expiresAt, err := auth.MintResetPasswordLink(ctx, db.New(pool), cfg.FrontendURL, email)
 	if err != nil {

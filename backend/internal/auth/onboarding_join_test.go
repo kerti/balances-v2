@@ -22,7 +22,7 @@ func seedInvitationAt(t *testing.T, h *authHarness, householdID, inviterID uuid.
 		t.Fatalf("GenerateToken: %v", err)
 	}
 	var id uuid.UUID
-	err = h.pool.QueryRow(context.Background(),
+	err = h.pool.QueryRowContext(context.Background(),
 		`INSERT INTO household_invitations
 		   (household_id, invited_email, token_hash, created_by, created_at, expires_at)
 		 VALUES ($1, $2, $3, $4, $5, $6)

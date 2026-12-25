@@ -2,13 +2,13 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -60,10 +60,10 @@ func (c *stepClock) readCount() int {
 
 // instantOf reads one timestamptz column of one row by raw SQL, so a guarded
 // getter that hides archived rows cannot fake the answer.
-func instantOf(t *testing.T, pool *pgxpool.Pool, table, col string, id uuid.UUID) *time.Time {
+func instantOf(t *testing.T, pool *sql.DB, table, col string, id uuid.UUID) *time.Time {
 	t.Helper()
 	var ts *time.Time
-	if err := pool.QueryRow(context.Background(), "SELECT "+col+" FROM "+table+" WHERE id = $1", id).Scan(&ts); err != nil {
+	if err := pool.QueryRowContext(context.Background(), "SELECT "+col+" FROM "+table+" WHERE id = $1", id).Scan(&ts); err != nil {
 		t.Fatalf("read %s.%s: %v", table, col, err)
 	}
 	return ts
@@ -89,10 +89,10 @@ func requireOneReading(t *testing.T, clk *stepClock, before int, what string) {
 	}
 }
 
-func countRows(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int {
+func countRows(t *testing.T, pool *sql.DB, sql string, args ...any) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+	if err := pool.QueryRowContext(context.Background(), sql, args...).Scan(&n); err != nil {
 		t.Fatalf("count %q: %v", sql, err)
 	}
 	return n
@@ -319,7 +319,7 @@ func TestClock_TaggableItems_MonthStartInUserZone(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := tdb.Pool.Exec(context.Background(), "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
+			if _, err := tdb.Pool.ExecContext(context.Background(), "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
 				t.Fatalf("set zone: %v", err)
 			}
 			at := c.at

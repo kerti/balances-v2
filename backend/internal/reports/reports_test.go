@@ -368,7 +368,7 @@ func TestReportsHandlers_figureOverflowIs500(t *testing.T) {
 		}
 	}
 	var n int
-	if err := tdb.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, user.HouseholdID).Scan(&n); err != nil {
+	if err := tdb.Pool.QueryRowContext(ctx, `SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, user.HouseholdID).Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 0 {

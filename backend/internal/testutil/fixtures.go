@@ -6,16 +6,16 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Now is the wall-clock instant a test hands to a query that sets one: tests
 // that call the generated queries directly take the clock the way the repos
 // do, as a parameter (ADR-0060 R2).
-func Now() pgtype.Timestamptz {
+func Now() dbtime.Instant {
 	return dbtx.Timestamp(time.Now())
 }
 

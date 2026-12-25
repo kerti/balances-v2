@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +12,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
@@ -89,7 +89,7 @@ func (h *Handlers) handleLocalResetRequest(w http.ResponseWriter, r *http.Reques
 func (h *Handlers) issueResetToken(ctx context.Context, email string) {
 	user, err := h.q.GetUserByEmail(ctx, email)
 	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("reset request: lookup email", "err", err)
 		}
 		return
@@ -98,7 +98,7 @@ func (h *Handlers) issueResetToken(ctx context.Context, email string) {
 	// Google-only or dormant user (no credential) is silently skipped — a reset
 	// would otherwise mint a password for an account that never had one.
 	if _, err := h.q.GetLocalCredentialByUserID(ctx, user.ID); err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("reset request: lookup credential", "err", err)
 		}
 		return
@@ -113,7 +113,7 @@ func (h *Handlers) issueResetToken(ctx context.Context, email string) {
 	if _, err := h.q.CreatePasswordResetToken(ctx, db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt: dbtime.NewInstant(expiresAt),
 		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {
 		slog.Error("reset request: create token", "err", err)
@@ -154,7 +154,7 @@ func (h *Handlers) handleLocalResetPreview(w http.ResponseWriter, r *http.Reques
 
 	row, err := h.q.GetPasswordResetToken(ctx, HashToken(token))
 	if err != nil || !resetTokenUsable(row, h.now()) {
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("reset preview: lookup", "err", err)
 			httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 			return
@@ -257,13 +257,13 @@ func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordH
 	if err != nil {
 		return uuid.Nil, err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck // no-op after a successful Commit
+	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
 
-	qtx := h.q.WithTx(tx)
+	qtx := h.q.WithTx(tx.Tx)
 
 	row, err := qtx.ConsumePasswordResetToken(ctx, db.ConsumePasswordResetTokenParams{TokenHash: tokenHash, Now: tx.Now})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return uuid.Nil, errResetTokenInvalid
 		}
 		return uuid.Nil, err
@@ -289,7 +289,7 @@ func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordH
 		return uuid.Nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return uuid.Nil, err
 	}
 	return row.UserID, nil

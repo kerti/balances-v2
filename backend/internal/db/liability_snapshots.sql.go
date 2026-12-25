@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,10 +29,10 @@ WHERE s.liability_id = $1
 `
 
 type CascadeRestoreLiabilitySnapshotsParams struct {
-	LiabilityID uuid.UUID          `json:"liability_id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	LiabilityID uuid.UUID      `json:"liability_id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // CascadeRestoreLiabilitySnapshots is the child half of a position undo-delete. It
@@ -41,7 +42,7 @@ type CascadeRestoreLiabilitySnapshotsParams struct {
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteLiabilitySnapshots.
 func (q *Queries) CascadeRestoreLiabilitySnapshots(ctx context.Context, arg CascadeRestoreLiabilitySnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreLiabilitySnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeRestoreLiabilitySnapshots,
 		arg.LiabilityID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -50,7 +51,7 @@ func (q *Queries) CascadeRestoreLiabilitySnapshots(ctx context.Context, arg Casc
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const cascadeSoftDeleteLiabilitySnapshots = `-- name: CascadeSoftDeleteLiabilitySnapshots :execrows
@@ -67,17 +68,17 @@ WHERE s.liability_id = $1
 `
 
 type CascadeSoftDeleteLiabilitySnapshotsParams struct {
-	LiabilityID uuid.UUID          `json:"liability_id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	LiabilityID uuid.UUID      `json:"liability_id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // CascadeSoftDeleteLiabilitySnapshots tombstones every live snapshot of one
 // liability — see CascadeSoftDeleteAssetSnapshots for the ordering contract
 // and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 func (q *Queries) CascadeSoftDeleteLiabilitySnapshots(ctx context.Context, arg CascadeSoftDeleteLiabilitySnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteLiabilitySnapshots,
+	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteLiabilitySnapshots,
 		arg.LiabilityID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -86,7 +87,7 @@ func (q *Queries) CascadeSoftDeleteLiabilitySnapshots(ctx context.Context, arg C
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const createLiabilitySnapshot = `-- name: CreateLiabilitySnapshot :one
@@ -106,17 +107,17 @@ RETURNING id, liability_id, year_month, amount, currency, as_of_date, descriptio
 `
 
 type CreateLiabilitySnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Supersedes  *uuid.UUID         `json:"supersedes"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Supersedes  *uuid.UUID      `json:"supersedes"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // All snapshot queries verify the parent liability belongs to the requesting
@@ -124,7 +125,7 @@ type CreateLiabilitySnapshotParams struct {
 // tenancy middleware: even if a handler forgets to filter, SQL will not
 // expose or mutate snapshots from another Household.
 func (q *Queries) CreateLiabilitySnapshot(ctx context.Context, arg CreateLiabilitySnapshotParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, createLiabilitySnapshot,
+	row := q.db.QueryRowContext(ctx, createLiabilitySnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,
@@ -177,7 +178,7 @@ type GetLiabilityForImportRow struct {
 // importer: ErrNoRows means the liability doesn't exist in this household (or
 // is deleted), which the repo maps to ErrNotFound -> 404.
 func (q *Queries) GetLiabilityForImport(ctx context.Context, arg GetLiabilityForImportParams) (GetLiabilityForImportRow, error) {
-	row := q.db.QueryRow(ctx, getLiabilityForImport, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getLiabilityForImport, arg.ID, arg.HouseholdID)
 	var i GetLiabilityForImportRow
 	err := row.Scan(&i.DisplayName, &i.NativeCurrency)
 	return i, err
@@ -200,7 +201,7 @@ type GetLiabilitySnapshotAnyStateParams struct {
 // through its parent. The undo-replace path needs it to tell "no such row in this
 // household" (not found) from "exists but is no longer live" (conflict).
 func (q *Queries) GetLiabilitySnapshotAnyState(ctx context.Context, arg GetLiabilitySnapshotAnyStateParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, getLiabilitySnapshotAnyState, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getLiabilitySnapshotAnyState, arg.ID, arg.HouseholdID)
 	var i LiabilitySnapshot
 	err := row.Scan(
 		&i.ID,
@@ -241,7 +242,7 @@ type GetLiabilitySnapshotAtMonthParams struct {
 // Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
 // mechanism and the reasoning behind each guard.
 func (q *Queries) GetLiabilitySnapshotAtMonth(ctx context.Context, arg GetLiabilitySnapshotAtMonthParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, getLiabilitySnapshotAtMonth, arg.LiabilityID, arg.YearMonth, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getLiabilitySnapshotAtMonth, arg.LiabilityID, arg.YearMonth, arg.HouseholdID)
 	var i LiabilitySnapshot
 	err := row.Scan(
 		&i.ID,
@@ -277,7 +278,7 @@ type GetLiabilitySnapshotByIDParams struct {
 }
 
 func (q *Queries) GetLiabilitySnapshotByID(ctx context.Context, arg GetLiabilitySnapshotByIDParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, getLiabilitySnapshotByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getLiabilitySnapshotByID, arg.ID, arg.HouseholdID)
 	var i LiabilitySnapshot
 	err := row.Scan(
 		&i.ID,
@@ -326,7 +327,7 @@ type ListEligibleLiabilitiesForMonthRow struct {
 // institutional). Ordered by subtype then display name so rows arrive
 // pre-grouped.
 func (q *Queries) ListEligibleLiabilitiesForMonth(ctx context.Context, arg ListEligibleLiabilitiesForMonthParams) ([]ListEligibleLiabilitiesForMonthRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleLiabilitiesForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleLiabilitiesForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -345,6 +346,9 @@ func (q *Queries) ListEligibleLiabilitiesForMonth(ctx context.Context, arg ListE
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -374,7 +378,7 @@ type ListEligibleLiabilityIDsForMonthParams struct {
 // the Asset entry list: created_at is a record timestamp, not economic
 // existence, and gating on it would block legitimate backfill/onboarding.
 func (q *Queries) ListEligibleLiabilityIDsForMonth(ctx context.Context, arg ListEligibleLiabilityIDsForMonthParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listEligibleLiabilityIDsForMonth, arg.HouseholdID, arg.YearMonth)
+	rows, err := q.db.QueryContext(ctx, listEligibleLiabilityIDsForMonth, arg.HouseholdID, arg.YearMonth)
 	if err != nil {
 		return nil, err
 	}
@@ -386,6 +390,9 @@ func (q *Queries) ListEligibleLiabilityIDsForMonth(ctx context.Context, arg List
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -414,7 +421,7 @@ type ListLatestLiabilitySnapshotsByLiabilityIDsParams struct {
 
 // Batch fetch of the most-recent snapshot per liability, for list views.
 func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLatestLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, arg.LiabilityIds)
+	rows, err := q.db.QueryContext(ctx, listLatestLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, pq.Array(arg.LiabilityIds))
 	if err != nil {
 		return nil, err
 	}
@@ -440,6 +447,9 @@ func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -480,7 +490,7 @@ type ListLatestSnapshotsByLiabilityIDsAsOfMonthRow struct {
 // prefill for the entry list. Month-bounded so a value entered ahead of the
 // target does not leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByLiabilityIDsAsOfMonthParams) ([]ListLatestSnapshotsByLiabilityIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByLiabilityIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.LiabilityIds)
+	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByLiabilityIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.LiabilityIds))
 	if err != nil {
 		return nil, err
 	}
@@ -492,6 +502,9 @@ func (q *Queries) ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx context.Context
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -518,7 +531,7 @@ type ListLiabilitySnapshotsByLiabilityIDsParams struct {
 // graphs (epic #204). Ascending order is what LiabilityTimeSeries' carry-
 // forward sampling relies on; mirrors ListAssetSnapshotsByAssetIDs.
 func (q *Queries) ListLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, arg.LiabilityIds)
+	rows, err := q.db.QueryContext(ctx, listLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, pq.Array(arg.LiabilityIds))
 	if err != nil {
 		return nil, err
 	}
@@ -544,6 +557,9 @@ func (q *Queries) ListLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -568,7 +584,7 @@ type ListLiabilitySnapshotsForLiabilityParams struct {
 }
 
 func (q *Queries) ListLiabilitySnapshotsForLiability(ctx context.Context, arg ListLiabilitySnapshotsForLiabilityParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLiabilitySnapshotsForLiability, arg.LiabilityID, arg.HouseholdID)
+	rows, err := q.db.QueryContext(ctx, listLiabilitySnapshotsForLiability, arg.LiabilityID, arg.HouseholdID)
 	if err != nil {
 		return nil, err
 	}
@@ -595,6 +611,9 @@ func (q *Queries) ListLiabilitySnapshotsForLiability(ctx context.Context, arg Li
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -615,14 +634,14 @@ WHERE s.id = $3
 `
 
 type RestoreLiabilitySnapshotParams struct {
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 func (q *Queries) RestoreLiabilitySnapshot(ctx context.Context, arg RestoreLiabilitySnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreLiabilitySnapshot,
+	result, err := q.db.ExecContext(ctx, restoreLiabilitySnapshot,
 		arg.UpdatedBy,
 		arg.Now,
 		arg.ID,
@@ -631,7 +650,7 @@ func (q *Queries) RestoreLiabilitySnapshot(ctx context.Context, arg RestoreLiabi
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteLiabilitySnapshot = `-- name: SoftDeleteLiabilitySnapshot :execrows
@@ -648,14 +667,14 @@ WHERE s.id = $1
 `
 
 type SoftDeleteLiabilitySnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteLiabilitySnapshot(ctx context.Context, arg SoftDeleteLiabilitySnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteLiabilitySnapshot,
+	result, err := q.db.ExecContext(ctx, softDeleteLiabilitySnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -664,7 +683,7 @@ func (q *Queries) SoftDeleteLiabilitySnapshot(ctx context.Context, arg SoftDelet
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateLiabilitySnapshot = `-- name: UpdateLiabilitySnapshot :one
@@ -685,18 +704,18 @@ RETURNING s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date
 `
 
 type UpdateLiabilitySnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID       `json:"id"`
+	HouseholdID uuid.UUID       `json:"household_id"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	UpdatedBy   *uuid.UUID      `json:"updated_by"`
+	Now         dbtime.Instant  `json:"now"`
 }
 
 func (q *Queries) UpdateLiabilitySnapshot(ctx context.Context, arg UpdateLiabilitySnapshotParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, updateLiabilitySnapshot,
+	row := q.db.QueryRowContext(ctx, updateLiabilitySnapshot,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Amount,
@@ -749,16 +768,16 @@ RETURNING id, liability_id, year_month, amount, currency, as_of_date, descriptio
 `
 
 type UpsertLiabilitySnapshotParams struct {
-	ID          uuid.UUID          `json:"id"`
-	YearMonth   time.Time          `json:"year_month"`
-	Amount      decimal.Decimal    `json:"amount"`
-	Currency    string             `json:"currency"`
-	AsOfDate    *time.Time         `json:"as_of_date"`
-	Description *string            `json:"description"`
-	CreatedBy   *uuid.UUID         `json:"created_by"`
-	NewID       uuid.UUID          `json:"new_id"`
-	Now         pgtype.Timestamptz `json:"now"`
-	HouseholdID uuid.UUID          `json:"household_id"`
+	ID          uuid.UUID       `json:"id"`
+	YearMonth   time.Time       `json:"year_month"`
+	Amount      decimal.Decimal `json:"amount"`
+	Currency    string          `json:"currency"`
+	AsOfDate    *time.Time      `json:"as_of_date"`
+	Description *string         `json:"description"`
+	CreatedBy   *uuid.UUID      `json:"created_by"`
+	NewID       uuid.UUID       `json:"new_id"`
+	Now         dbtime.Instant  `json:"now"`
+	HouseholdID uuid.UUID       `json:"household_id"`
 }
 
 // UpsertLiabilitySnapshot inserts a snapshot or, when one already exists for
@@ -767,7 +786,7 @@ type UpsertLiabilitySnapshotParams struct {
 // targets the partial unique index, so its predicate (deleted_at IS NULL) is
 // repeated. created_by is only set on insert; updated_by always.
 func (q *Queries) UpsertLiabilitySnapshot(ctx context.Context, arg UpsertLiabilitySnapshotParams) (LiabilitySnapshot, error) {
-	row := q.db.QueryRow(ctx, upsertLiabilitySnapshot,
+	row := q.db.QueryRowContext(ctx, upsertLiabilitySnapshot,
 		arg.ID,
 		arg.YearMonth,
 		arg.Amount,

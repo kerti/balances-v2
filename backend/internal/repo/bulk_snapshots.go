@@ -160,8 +160,8 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk asset snapshots: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	var res BulkResult
 	for _, row := range p.Rows {
@@ -183,7 +183,7 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 		res.add(outcome)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk asset snapshots: commit: %w", err)
 	}
 	return res, nil, nil
@@ -326,8 +326,8 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk liability snapshots: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	var res BulkResult
 	for _, row := range p.Rows {
@@ -349,7 +349,7 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 		res.add(outcome)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk liability snapshots: commit: %w", err)
 	}
 	return res, nil, nil
@@ -488,8 +488,8 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk receivable snapshots: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	var res BulkResult
 	for _, row := range p.Rows {
@@ -511,7 +511,7 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 		res.add(outcome)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk receivable snapshots: commit: %w", err)
 	}
 	return res, nil, nil
@@ -665,8 +665,8 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk investment snapshots: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	var res BulkResult
 	for _, row := range p.Rows {
@@ -697,7 +697,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 		res.add(outcome)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk investment snapshots: commit: %w", err)
 	}
 	return res, nil, nil
@@ -894,8 +894,8 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk accrued snapshots: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 
 	var res BulkResult
 	for i, row := range p.Rows {
@@ -922,7 +922,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 		res.add(outcome)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk accrued snapshots: commit: %w", err)
 	}
 	return res, nil, nil

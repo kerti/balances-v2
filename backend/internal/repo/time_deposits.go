@@ -2,12 +2,12 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -252,9 +252,9 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 	// Belt + suspenders: a rollover source must belong to this household, else a
 	// crafted ID could flip another household's callout off (issue #29 / tenancy
 	// convention). The FK guarantees existence; this guarantees ownership.
@@ -263,7 +263,7 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 			ID:          *p.RolledFromInvestmentID,
 			HouseholdID: hid,
 		}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, sql.ErrNoRows) {
 				return nil, ErrNotFound
 			}
 			return nil, fmt.Errorf("verify rollover source: %w", err)
@@ -309,7 +309,7 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 		inv.TagID = p.TagID
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 
@@ -324,7 +324,7 @@ func (r *InvestmentRepo) GetTimeDeposit(ctx context.Context, id uuid.UUID) (*Tim
 
 	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -351,7 +351,7 @@ func (r *InvestmentRepo) GetTimeDeposit(ctx context.Context, id uuid.UUID) (*Tim
 		switch {
 		case err == nil:
 			td.RolledFrom = &RolloverRef{ID: src.ID, DisplayName: src.DisplayName}
-		case errors.Is(err, pgx.ErrNoRows):
+		case errors.Is(err, sql.ErrNoRows):
 			// dangling/cross-tenant source — leave RolledFrom nil
 		default:
 			return nil, fmt.Errorf("get rollover source: %w", err)
@@ -366,7 +366,7 @@ func (r *InvestmentRepo) GetTimeDeposit(ctx context.Context, id uuid.UUID) (*Tim
 	switch {
 	case err == nil:
 		td.RolledTo = &RolloverRef{ID: succ.ID, DisplayName: succ.DisplayName}
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		// no successor — leave RolledTo nil
 	default:
 		return nil, fmt.Errorf("get rollover successor: %w", err)
@@ -454,9 +454,9 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 	inv, err := qtx.UpdateInvestment(ctx, db.UpdateInvestmentParams{
 		ID:              id,
 		HouseholdID:     hid,
@@ -470,7 +470,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 		Now:             tx.Now,
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update investment: %w", err)
@@ -509,7 +509,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 	}
 	inv.TagID = tagID
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 
@@ -574,9 +574,9 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
-	qtx := r.q.WithTx(tx)
+	qtx := r.q.WithTx(tx.Tx)
 
 	// Both ends must exist, be ours, and be time deposits. A cross-tenant or
 	// wrong-subtype id is indistinguishable from a missing one (ErrNotFound).
@@ -604,7 +604,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 	}); {
 	case err == nil:
 		return nil, ErrInvalidRolloverLink
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		// no successor yet — good, proceed
 	default:
 		return nil, fmt.Errorf("check existing rollover successor: %w", err)
@@ -620,7 +620,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 		return nil, fmt.Errorf("set rollover source: %w", err)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}
 
@@ -635,7 +635,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 func getOwnedTimeDeposit(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (db.Investment, error) {
 	inv, err := q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: id, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return db.Investment{}, ErrNotFound
 		}
 		return db.Investment{}, err

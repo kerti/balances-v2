@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"database/sql"
 	"net/http"
 	"os"
 	"path"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/assets"
 	"github.com/kerti/balances-v2/backend/internal/auth"
@@ -26,7 +26,7 @@ import (
 )
 
 type Server struct {
-	pool            *pgxpool.Pool
+	pool            *sql.DB
 	cfg             *config.Config
 	authH           *auth.Handlers
 	assetsH         *assets.Handlers
@@ -62,7 +62,7 @@ type Handlers struct {
 	Tags           *tags.Handlers
 }
 
-func New(pool *pgxpool.Pool, cfg *config.Config, h Handlers) *Server {
+func New(pool *sql.DB, cfg *config.Config, h Handlers) *Server {
 	s := &Server{
 		pool:            pool,
 		cfg:             cfg,

@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const createSession = `-- name: CreateSession :one
@@ -22,15 +22,15 @@ RETURNING id, user_id, created_at, expires_at, last_seen_at, user_agent
 `
 
 type CreateSessionParams struct {
-	ID        string             `json:"id"`
-	UserID    uuid.UUID          `json:"user_id"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-	UserAgent *string            `json:"user_agent"`
-	Now       pgtype.Timestamptz `json:"now"`
+	ID        string         `json:"id"`
+	UserID    uuid.UUID      `json:"user_id"`
+	ExpiresAt dbtime.Instant `json:"expires_at"`
+	UserAgent *string        `json:"user_agent"`
+	Now       dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, createSession,
+	row := q.db.QueryRowContext(ctx, createSession,
 		arg.ID,
 		arg.UserID,
 		arg.ExpiresAt,
@@ -53,8 +53,8 @@ const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
 DELETE FROM sessions WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context, now pgtype.Timestamptz) error {
-	_, err := q.db.Exec(ctx, deleteExpiredSessions, now)
+func (q *Queries) DeleteExpiredSessions(ctx context.Context, now dbtime.Instant) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredSessions, now)
 	return err
 }
 
@@ -63,7 +63,7 @@ DELETE FROM sessions WHERE id = $1
 `
 
 func (q *Queries) DeleteSession(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteSession, id)
+	_, err := q.db.ExecContext(ctx, deleteSession, id)
 	return err
 }
 
@@ -75,7 +75,7 @@ DELETE FROM sessions WHERE user_id = $1
 // the reset boots any other (possibly attacker) session before the fresh one is
 // minted — the "reset because compromised" guarantee (ADR-0039, #282).
 func (q *Queries) DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteSessionsForUser, userID)
+	_, err := q.db.ExecContext(ctx, deleteSessionsForUser, userID)
 	return err
 }
 
@@ -87,8 +87,8 @@ WHERE id = $1 AND expires_at > $2
 `
 
 type GetSessionByIDParams struct {
-	ID  string             `json:"id"`
-	Now pgtype.Timestamptz `json:"now"`
+	ID  string         `json:"id"`
+	Now dbtime.Instant `json:"now"`
 }
 
 // id is SHA-256(bearer token) at rest (#361): a DB leak yields nothing usable,
@@ -96,7 +96,7 @@ type GetSessionByIDParams struct {
 // Callers hash the cookie value before every read/write; the cookie itself
 // keeps the plaintext.
 func (q *Queries) GetSessionByID(ctx context.Context, arg GetSessionByIDParams) (Session, error) {
-	row := q.db.QueryRow(ctx, getSessionByID, arg.ID, arg.Now)
+	row := q.db.QueryRowContext(ctx, getSessionByID, arg.ID, arg.Now)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -116,12 +116,12 @@ WHERE id = $2
 `
 
 type TouchSessionParams struct {
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-	ID        string             `json:"id"`
-	Now       pgtype.Timestamptz `json:"now"`
+	ExpiresAt dbtime.Instant `json:"expires_at"`
+	ID        string         `json:"id"`
+	Now       dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
-	_, err := q.db.Exec(ctx, touchSession, arg.ExpiresAt, arg.ID, arg.Now)
+	_, err := q.db.ExecContext(ctx, touchSession, arg.ExpiresAt, arg.ID, arg.Now)
 	return err
 }

@@ -127,8 +127,8 @@ type Config struct {
 	SMTPPassword     string `env:"SMTP_PASSWORD"`
 	EmailFromAddress string `env:"EMAIL_FROM_ADDRESS" envDefault:"noreply@balances.local"`
 
-	// DBMaxConns bounds the pgxpool's pool size explicitly rather than leaving
-	// it at pgx's default (4x GOMAXPROCS), which has no notion of a managed
+	// DBMaxConns bounds the connection pool's size explicitly rather than leaving
+	// it at database/sql's default (unbounded), which has no notion of a managed
 	// Postgres provider's own connection ceiling (e.g. Neon's pooled-connection
 	// limit) — an unbounded pool from several app instances can exhaust it.
 	// DBStatementTimeout is a server-side backstop (applied via the connection's

@@ -82,7 +82,7 @@ func (f undoTermFx) bondSnapshot(t *testing.T, month time.Time) *db.InvestmentSn
 func (f undoTermFx) liveSnapshots(t *testing.T, id uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := f.tdb.Pool.QueryRow(context.Background(),
+	if err := f.tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investment_snapshots WHERE investment_id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count snapshots: %v", err)
 	}
@@ -92,7 +92,7 @@ func (f undoTermFx) liveSnapshots(t *testing.T, id uuid.UUID) int {
 func (f undoTermFx) liveTxns(t *testing.T, id uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := f.tdb.Pool.QueryRow(context.Background(),
+	if err := f.tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count transactions: %v", err)
 	}
@@ -102,7 +102,7 @@ func (f undoTermFx) liveTxns(t *testing.T, id uuid.UUID) int {
 func (f undoTermFx) snapshotLive(t *testing.T, id uuid.UUID) bool {
 	t.Helper()
 	var n int
-	if err := f.tdb.Pool.QueryRow(context.Background(),
+	if err := f.tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM investment_snapshots WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count snapshot: %v", err)
 	}
@@ -111,7 +111,7 @@ func (f undoTermFx) snapshotLive(t *testing.T, id uuid.UUID) bool {
 
 func (f undoTermFx) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if _, err := f.tdb.Pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := f.tdb.Pool.ExecContext(context.Background(), sql, args...); err != nil {
 		t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -526,7 +526,7 @@ func (f undoTermFx) untouched(t *testing.T, id uuid.UUID, wantSnapshots int) {
 	t.Helper()
 	var status string
 	var terminated *time.Time
-	if err := f.tdb.Pool.QueryRow(context.Background(),
+	if err := f.tdb.Pool.QueryRowContext(context.Background(),
 		`SELECT status, terminated_at FROM investments WHERE id = $1`, id).Scan(&status, &terminated); err != nil {
 		t.Fatalf("read investment: %v", err)
 	}

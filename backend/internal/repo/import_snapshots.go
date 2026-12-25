@@ -2,16 +2,16 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -45,7 +45,7 @@ func (r *AssetRepo) AssetImportMeta(ctx context.Context, assetID uuid.UUID) (nam
 	}
 	row, err := r.q.GetAssetForImport(ctx, db.GetAssetForImportParams{ID: assetID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", ErrNotFound
 		}
 		return "", "", fmt.Errorf("asset import meta: %w", err)
@@ -73,7 +73,7 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 	// Ownership + existence: ErrNoRows means the asset isn't in this household
 	// (or is soft-deleted) -> 404, before we touch anything.
 	if _, err := r.q.GetAssetForImport(ctx, db.GetAssetForImportParams{ID: assetID, HouseholdID: hid}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("import: load asset: %w", err)
@@ -87,7 +87,7 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
 	// now is set once the transaction opens; the classification pass ignores it.
-	var now pgtype.Timestamptz
+	var now dbtime.Instant
 	params := func(row ImportSnapshotRow) db.CreateAssetSnapshotParams {
 		return db.CreateAssetSnapshotParams{
 			ID:          assetID,
@@ -129,8 +129,8 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 	now = tx.Now
 
 	var written ImportResult
@@ -149,7 +149,7 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("import: commit: %w", err)
 	}
 	return &written, nil
@@ -165,7 +165,7 @@ func (r *LiabilityRepo) LiabilityImportMeta(ctx context.Context, liabilityID uui
 	}
 	row, err := r.q.GetLiabilityForImport(ctx, db.GetLiabilityForImportParams{ID: liabilityID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", ErrNotFound
 		}
 		return "", "", fmt.Errorf("liability import meta: %w", err)
@@ -183,7 +183,7 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 	}
 
 	if _, err := r.q.GetLiabilityForImport(ctx, db.GetLiabilityForImportParams{ID: liabilityID, HouseholdID: hid}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("import: load liability: %w", err)
@@ -197,7 +197,7 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
 	// now is set once the transaction opens; the classification pass ignores it.
-	var now pgtype.Timestamptz
+	var now dbtime.Instant
 	params := func(row ImportSnapshotRow) db.CreateLiabilitySnapshotParams {
 		return db.CreateLiabilitySnapshotParams{
 			ID:          liabilityID,
@@ -239,8 +239,8 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 	now = tx.Now
 
 	var written ImportResult
@@ -259,7 +259,7 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("import: commit: %w", err)
 	}
 	return &written, nil
@@ -273,7 +273,7 @@ func (r *ReceivableRepo) ReceivableImportMeta(ctx context.Context, receivableID 
 	}
 	row, err := r.q.GetReceivableForImport(ctx, db.GetReceivableForImportParams{ID: receivableID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", ErrNotFound
 		}
 		return "", "", fmt.Errorf("receivable import meta: %w", err)
@@ -290,7 +290,7 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 	}
 
 	if _, err := r.q.GetReceivableForImport(ctx, db.GetReceivableForImportParams{ID: receivableID, HouseholdID: hid}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("import: load receivable: %w", err)
@@ -304,7 +304,7 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
 	// now is set once the transaction opens; the classification pass ignores it.
-	var now pgtype.Timestamptz
+	var now dbtime.Instant
 	params := func(row ImportSnapshotRow) db.CreateReceivableSnapshotParams {
 		return db.CreateReceivableSnapshotParams{
 			ID:          receivableID,
@@ -346,8 +346,8 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 	now = tx.Now
 
 	var written ImportResult
@@ -366,7 +366,7 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("import: commit: %w", err)
 	}
 	return &written, nil
@@ -398,7 +398,7 @@ func (r *InvestmentRepo) InvestmentImportMeta(ctx context.Context, investmentID 
 	}
 	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: investmentID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", "", ErrNotFound
 		}
 		return "", "", "", fmt.Errorf("investment import meta: %w", err)
@@ -418,7 +418,7 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 
 	inv, err := r.q.GetInvestmentByID(ctx, db.GetInvestmentByIDParams{ID: investmentID, HouseholdID: hid})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("import: load investment: %w", err)
@@ -460,7 +460,7 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
 	// now is set once the transaction opens; the classification pass ignores it.
-	var now pgtype.Timestamptz
+	var now dbtime.Instant
 	params := func(row ImportInvestmentSnapshotRow) db.CreateInvestmentSnapshotParams {
 		return db.CreateInvestmentSnapshotParams{
 			ID:              investmentID,
@@ -505,8 +505,8 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := r.q.WithTx(tx)
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.q.WithTx(tx.Tx)
 	now = tx.Now
 
 	var written ImportResult
@@ -525,7 +525,7 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("import: commit: %w", err)
 	}
 	return &written, nil

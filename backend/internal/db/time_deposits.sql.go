@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -35,7 +36,7 @@ type CreateTimeDepositDetailsParams struct {
 }
 
 func (q *Queries) CreateTimeDepositDetails(ctx context.Context, arg CreateTimeDepositDetailsParams) (TimeDepositDetail, error) {
-	row := q.db.QueryRow(ctx, createTimeDepositDetails,
+	row := q.db.QueryRowContext(ctx, createTimeDepositDetails,
 		arg.InvestmentID,
 		arg.BankName,
 		arg.Principal,
@@ -66,7 +67,7 @@ WHERE investment_id = $1
 `
 
 func (q *Queries) GetTimeDepositDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (TimeDepositDetail, error) {
-	row := q.db.QueryRow(ctx, getTimeDepositDetailsByInvestmentID, investmentID)
+	row := q.db.QueryRowContext(ctx, getTimeDepositDetailsByInvestmentID, investmentID)
 	var i TimeDepositDetail
 	err := row.Scan(
 		&i.InvestmentID,
@@ -95,7 +96,7 @@ type ListTimeDepositDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListTimeDepositDetailsByInvestmentIDs(ctx context.Context, arg ListTimeDepositDetailsByInvestmentIDsParams) ([]TimeDepositDetail, error) {
-	rows, err := q.db.Query(ctx, listTimeDepositDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listTimeDepositDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +117,9 @@ func (q *Queries) ListTimeDepositDetailsByInvestmentIDs(ctx context.Context, arg
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -148,7 +152,7 @@ type UpdateTimeDepositDetailsParams struct {
 }
 
 func (q *Queries) UpdateTimeDepositDetails(ctx context.Context, arg UpdateTimeDepositDetailsParams) (TimeDepositDetail, error) {
-	row := q.db.QueryRow(ctx, updateTimeDepositDetails,
+	row := q.db.QueryRowContext(ctx, updateTimeDepositDetails,
 		arg.InvestmentID,
 		arg.BankName,
 		arg.Principal,

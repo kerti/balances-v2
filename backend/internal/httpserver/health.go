@@ -19,7 +19,7 @@ type healthzResponse struct {
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	var dbTime time.Time
-	if err := s.pool.QueryRow(r.Context(), "SELECT now()").Scan(&dbTime); err != nil {
+	if err := s.pool.QueryRowContext(r.Context(), "SELECT now()").Scan(&dbTime); err != nil {
 		slog.Error("healthz db unreachable", "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

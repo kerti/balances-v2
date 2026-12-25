@@ -5,14 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
-func stamp(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+func stamp(t time.Time) dbtime.Instant { return dbtime.NewInstant(t) }
 
 // TestNeedsRegen_EqualityIsStale: instants are coarse (ADR-0060 R3), so a report
 // generated in the same instant as an input write may predate that write by
@@ -27,20 +26,20 @@ func TestNeedsRegen_EqualityIsStale(t *testing.T) {
 	version := reportEngineVersion
 	watermark := time.Date(2026, time.March, 10, 9, 0, 0, 123000000, time.UTC)
 	reports := []monthlyReportData{{yearMonth: month}}
-	existing := func(generated pgtype.Timestamptz) []db.MonthlyReport {
+	existing := func(generated dbtime.Instant) []db.MonthlyReport {
 		return []db.MonthlyReport{{YearMonth: month, GeneratedAt: generated, EngineVersion: &version}}
 	}
 
 	cases := []struct {
 		name      string
-		generated pgtype.Timestamptz
+		generated dbtime.Instant
 		watermark time.Time
 		want      bool
 	}{
 		{"generated after the watermark is fresh", stamp(watermark.Add(time.Millisecond)), watermark, false},
 		{"generated at the watermark's instant is stale", stamp(watermark), watermark, true},
 		{"generated before the watermark is stale", stamp(watermark.Add(-time.Millisecond)), watermark, true},
-		{"a missing generated_at is stale", pgtype.Timestamptz{}, watermark, true},
+		{"a missing generated_at is stale", dbtime.Instant{}, watermark, true},
 		{"no inputs (epoch watermark) is fresh", stamp(watermark), time.Unix(0, 0).UTC(), false},
 	}
 	for _, c := range cases {
@@ -77,7 +76,7 @@ func TestCurrentMonth_UserZoneAtTheAppClock(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.zone+" "+c.at.Format(time.RFC3339), func(t *testing.T) {
-			if _, err := tdb.Pool.Exec(ctx, "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
+			if _, err := tdb.Pool.ExecContext(ctx, "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
 				t.Fatalf("set zone: %v", err)
 			}
 			at := c.at

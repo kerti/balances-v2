@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,7 +29,7 @@ type CreateGoldDetailsParams struct {
 }
 
 func (q *Queries) CreateGoldDetails(ctx context.Context, arg CreateGoldDetailsParams) (GoldDetail, error) {
-	row := q.db.QueryRow(ctx, createGoldDetails, arg.InvestmentID, arg.Form, arg.Purity)
+	row := q.db.QueryRowContext(ctx, createGoldDetails, arg.InvestmentID, arg.Form, arg.Purity)
 	var i GoldDetail
 	err := row.Scan(&i.InvestmentID, &i.Form, &i.Purity)
 	return i, err
@@ -41,7 +42,7 @@ WHERE investment_id = $1
 `
 
 func (q *Queries) GetGoldDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (GoldDetail, error) {
-	row := q.db.QueryRow(ctx, getGoldDetailsByInvestmentID, investmentID)
+	row := q.db.QueryRowContext(ctx, getGoldDetailsByInvestmentID, investmentID)
 	var i GoldDetail
 	err := row.Scan(&i.InvestmentID, &i.Form, &i.Purity)
 	return i, err
@@ -61,7 +62,7 @@ type ListGoldDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, arg ListGoldDetailsByInvestmentIDsParams) ([]GoldDetail, error) {
-	rows, err := q.db.Query(ctx, listGoldDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listGoldDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +74,9 @@ func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, arg ListGo
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -95,7 +99,7 @@ type UpdateGoldDetailsParams struct {
 }
 
 func (q *Queries) UpdateGoldDetails(ctx context.Context, arg UpdateGoldDetailsParams) (GoldDetail, error) {
-	row := q.db.QueryRow(ctx, updateGoldDetails, arg.InvestmentID, arg.Form, arg.Purity)
+	row := q.db.QueryRowContext(ctx, updateGoldDetails, arg.InvestmentID, arg.Form, arg.Purity)
 	var i GoldDetail
 	err := row.Scan(&i.InvestmentID, &i.Form, &i.Purity)
 	return i, err

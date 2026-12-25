@@ -2,6 +2,7 @@ package income_test
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -27,7 +27,7 @@ import (
 type handlerHarness struct {
 	router *chi.Mux
 	user   db.User
-	pool   *pgxpool.Pool
+	pool   *sql.DB
 }
 
 func newHarness(t *testing.T) *handlerHarness {

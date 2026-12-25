@@ -19,7 +19,7 @@ import (
 func (h *handlerHarness) rawSnapshotCount(t *testing.T, receivableID uuid.UUID) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM receivable_snapshots WHERE receivable_id = $1 AND deleted_at IS NULL`,
 		receivableID).Scan(&n)
 	if err != nil {
@@ -35,7 +35,7 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, receivableID uuid.UUID) 
 func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, receivableID uuid.UUID, yearMonth string) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM receivable_snapshots
 		 WHERE receivable_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		receivableID, yearMonth+"-01").Scan(&n)
@@ -48,7 +48,7 @@ func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, receivableID uui
 func (h *handlerHarness) rawSnapshotAmount(t *testing.T, receivableID uuid.UUID, yearMonth string) decimal.Decimal {
 	t.Helper()
 	var amt decimal.Decimal
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount FROM receivable_snapshots
 		 WHERE receivable_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		receivableID, yearMonth+"-01").Scan(&amt)

@@ -2,16 +2,13 @@ package dbtx_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
-
-type stubTx struct{ pgx.Tx }
 
 // orderedPool records the order of "begin" and the clock reading.
 type orderedPool struct {
@@ -19,12 +16,12 @@ type orderedPool struct {
 	err    error
 }
 
-func (p orderedPool) Begin(context.Context) (pgx.Tx, error) {
+func (p orderedPool) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
 	*p.events = append(*p.events, "begin")
 	if p.err != nil {
 		return nil, p.err
 	}
-	return stubTx{}, nil
+	return &sql.Tx{}, nil
 }
 
 // TestBegin_ReadsTheClockAfterTheTransactionBegins: the lock comes first, the

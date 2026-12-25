@@ -265,7 +265,7 @@ func TestUpdateInvestmentLifecycle_AllowsEditingAnAlreadyUnsettleableStatus(t *t
 	id := stock.Investment.ID
 
 	// Simulate what a restore writes: straight to the row, bypassing the repo.
-	if _, err := tdb.Pool.Exec(context.Background(),
+	if _, err := tdb.Pool.ExecContext(context.Background(),
 		"UPDATE investments SET status = 'matured', terminated_at = $2 WHERE id = $1",
 		id, day(2026, time.March, 15)); err != nil {
 		t.Fatalf("seed unsettleable status: %v", err)
@@ -342,7 +342,7 @@ func TestUpdateInvestmentLifecycle_SettlementIsAtomicWithTheFlip(t *testing.T) {
 	// Both halves rolled back. Read raw: a repo getter would re-derive
 	// visibility and could agree by accident.
 	var status string
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		"SELECT status FROM investments WHERE id = $1", id).Scan(&status); err != nil {
 		t.Fatalf("read status: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestUpdateInvestmentLifecycle_SettlementIsAtomicWithTheFlip(t *testing.T) {
 	}
 
 	var sells int
-	if err := tdb.Pool.QueryRow(context.Background(),
+	if err := tdb.Pool.QueryRowContext(context.Background(),
 		"SELECT count(*) FROM investment_transactions WHERE investment_id = $1 AND transaction_type = 'sell'",
 		id).Scan(&sells); err != nil {
 		t.Fatalf("count sells: %v", err)

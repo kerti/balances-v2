@@ -22,7 +22,7 @@ touching the area it governs.
 | [0015](0015-react-with-vite-typescript-tanstack-query-and-shadcn-ui.md) | React + Vite + TS + TanStack Query + shadcn/ui | frontend stack |
 | [0016](0016-mobile-as-pwa-with-capacitor-upgrade-path.md) | Ship mobile as a PWA; Capacitor is the upgrade path | mobile |
 | [0017](0017-google-oauth-server-side-sessions-and-email-token-invitations.md) | Google OAuth, server-side sessions, email-token invites | auth |
-| [0018](0018-pgx-and-sqlc-for-typed-postgres-access.md) | pgx + sqlc for typed Postgres access | backend data |
+| [0018](0018-pgx-and-sqlc-for-typed-postgres-access.md) | pgx + sqlc for typed Postgres access. **Amended by 0060** (slice 4: pgx's native API is replaced by `database/sql` over pgx's stdlib driver, `Instant`/`Date` column types, one error classifier; the engine and mapping parts follow in slice 6) | backend data |
 | [0019](0019-goose-for-migrations-embedded-in-the-app-binary.md) | goose migrations embedded in the app binary | migrations |
 | [0020](0020-backend-miscellany-validator-env-slog-resend.md) | Backend libs: validator, env-config, slog, Resend mail | backend infra |
 | [0021](0021-testing-strategy.md) | Testing strategy across the stack (amended 2026-10-07: `go-cmp` never adopted — assertions are stdlib `testing` only; `testify` still rejected) | tests |

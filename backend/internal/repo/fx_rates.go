@@ -2,17 +2,16 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dberr"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -20,12 +19,12 @@ import (
 // scoped; year_month + currency are the identity, so a duplicate create is a
 // conflict (edit the existing rate instead).
 type FxRateRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewFxRateRepo(pool *pgxpool.Pool, opts ...Option) *FxRateRepo {
+func NewFxRateRepo(pool *sql.DB, opts ...Option) *FxRateRepo {
 	return &FxRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -50,8 +49,7 @@ func (r *FxRateRepo) CreateFxRate(ctx context.Context, p CreateFxRateParams) (*d
 		Now:         r.clock.Now(),
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		if dberr.IsUnique(err) {
 			return nil, ErrFxRateExists
 		}
 		return nil, fmt.Errorf("create fx rate: %w", err)
@@ -84,7 +82,7 @@ func (r *FxRateRepo) UpdateFxRate(ctx context.Context, id uuid.UUID, rate decima
 		Now: r.clock.Now(),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update fx rate: %w", err)

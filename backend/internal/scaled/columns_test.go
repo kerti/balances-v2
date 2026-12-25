@@ -64,14 +64,14 @@ func TestColumns_lookup(t *testing.T) {
 // covers: INV-CONTRACT-08
 func TestColumns_matchThePostgresSchema(t *testing.T) {
 	pool := testutil.NewTestDB(t).Pool
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.QueryContext(context.Background(), `
 		SELECT table_name, column_name, numeric_scale
 		FROM information_schema.columns
 		WHERE table_schema = 'public' AND data_type = 'numeric'`)
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	inSchema := map[string]int32{}
 	for rows.Next() {

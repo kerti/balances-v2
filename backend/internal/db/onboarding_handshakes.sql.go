@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const createOnboardingHandshake = `-- name: CreateOnboardingHandshake :one
@@ -22,20 +22,20 @@ RETURNING id, google_sub, email, display_name, picture_url, seed_locale, hint_in
 `
 
 type CreateOnboardingHandshakeParams struct {
-	ID               string             `json:"id"`
-	GoogleSub        *string            `json:"google_sub"`
-	Email            string             `json:"email"`
-	DisplayName      string             `json:"display_name"`
-	PictureUrl       *string            `json:"picture_url"`
-	SeedLocale       string             `json:"seed_locale"`
-	HintInvitationID *uuid.UUID         `json:"hint_invitation_id"`
-	PasswordHash     *string            `json:"password_hash"`
-	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
-	Now              pgtype.Timestamptz `json:"now"`
+	ID               string         `json:"id"`
+	GoogleSub        *string        `json:"google_sub"`
+	Email            string         `json:"email"`
+	DisplayName      string         `json:"display_name"`
+	PictureUrl       *string        `json:"picture_url"`
+	SeedLocale       string         `json:"seed_locale"`
+	HintInvitationID *uuid.UUID     `json:"hint_invitation_id"`
+	PasswordHash     *string        `json:"password_hash"`
+	ExpiresAt        dbtime.Instant `json:"expires_at"`
+	Now              dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateOnboardingHandshake(ctx context.Context, arg CreateOnboardingHandshakeParams) (OnboardingHandshake, error) {
-	row := q.db.QueryRow(ctx, createOnboardingHandshake,
+	row := q.db.QueryRowContext(ctx, createOnboardingHandshake,
 		arg.ID,
 		arg.GoogleSub,
 		arg.Email,
@@ -67,8 +67,8 @@ const deleteExpiredOnboardingHandshakes = `-- name: DeleteExpiredOnboardingHands
 DELETE FROM onboarding_handshakes WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context, now pgtype.Timestamptz) error {
-	_, err := q.db.Exec(ctx, deleteExpiredOnboardingHandshakes, now)
+func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context, now dbtime.Instant) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredOnboardingHandshakes, now)
 	return err
 }
 
@@ -77,7 +77,7 @@ DELETE FROM onboarding_handshakes WHERE id = $1
 `
 
 func (q *Queries) DeleteOnboardingHandshake(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteOnboardingHandshake, id)
+	_, err := q.db.ExecContext(ctx, deleteOnboardingHandshake, id)
 	return err
 }
 
@@ -88,12 +88,12 @@ WHERE id = $1 AND expires_at > $2
 `
 
 type GetOnboardingHandshakeParams struct {
-	ID  string             `json:"id"`
-	Now pgtype.Timestamptz `json:"now"`
+	ID  string         `json:"id"`
+	Now dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) GetOnboardingHandshake(ctx context.Context, arg GetOnboardingHandshakeParams) (OnboardingHandshake, error) {
-	row := q.db.QueryRow(ctx, getOnboardingHandshake, arg.ID, arg.Now)
+	row := q.db.QueryRowContext(ctx, getOnboardingHandshake, arg.ID, arg.Now)
 	var i OnboardingHandshake
 	err := row.Scan(
 		&i.ID,

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,27 +28,27 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type CreateLiabilityParams struct {
-	HouseholdID      uuid.UUID          `json:"household_id"`
-	DisplayName      string             `json:"display_name"`
-	Description      *string            `json:"description"`
-	Subtype          string             `json:"subtype"`
-	OwnershipType    string             `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
-	NativeCurrency   string             `json:"native_currency"`
-	CounterpartyName string             `json:"counterparty_name"`
-	Principal        *decimal.Decimal   `json:"principal"`
-	InterestRate     *decimal.Decimal   `json:"interest_rate"`
-	TermMonths       *int32             `json:"term_months"`
-	StartDate        *time.Time         `json:"start_date"`
-	MaturityDate     *time.Time         `json:"maturity_date"`
-	CreatedBy        *uuid.UUID         `json:"created_by"`
-	EntryType        string             `json:"entry_type"`
-	NewID            uuid.UUID          `json:"new_id"`
-	Now              pgtype.Timestamptz `json:"now"`
+	HouseholdID      uuid.UUID        `json:"household_id"`
+	DisplayName      string           `json:"display_name"`
+	Description      *string          `json:"description"`
+	Subtype          string           `json:"subtype"`
+	OwnershipType    string           `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"`
+	NativeCurrency   string           `json:"native_currency"`
+	CounterpartyName string           `json:"counterparty_name"`
+	Principal        *decimal.Decimal `json:"principal"`
+	InterestRate     *decimal.Decimal `json:"interest_rate"`
+	TermMonths       *int32           `json:"term_months"`
+	StartDate        *time.Time       `json:"start_date"`
+	MaturityDate     *time.Time       `json:"maturity_date"`
+	CreatedBy        *uuid.UUID       `json:"created_by"`
+	EntryType        string           `json:"entry_type"`
+	NewID            uuid.UUID        `json:"new_id"`
+	Now              dbtime.Instant   `json:"now"`
 }
 
 func (q *Queries) CreateLiability(ctx context.Context, arg CreateLiabilityParams) (Liability, error) {
-	row := q.db.QueryRow(ctx, createLiability,
+	row := q.db.QueryRowContext(ctx, createLiability,
 		arg.HouseholdID,
 		arg.DisplayName,
 		arg.Description,
@@ -109,7 +109,7 @@ type GetLiabilityByIDParams struct {
 }
 
 func (q *Queries) GetLiabilityByID(ctx context.Context, arg GetLiabilityByIDParams) (Liability, error) {
-	row := q.db.QueryRow(ctx, getLiabilityByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getLiabilityByID, arg.ID, arg.HouseholdID)
 	var i Liability
 	err := row.Scan(
 		&i.ID,
@@ -155,7 +155,7 @@ type ListLiabilitiesByHouseholdParams struct {
 }
 
 func (q *Queries) ListLiabilitiesByHousehold(ctx context.Context, arg ListLiabilitiesByHouseholdParams) ([]Liability, error) {
-	rows, err := q.db.Query(ctx, listLiabilitiesByHousehold, arg.HouseholdID, arg.Subtype)
+	rows, err := q.db.QueryContext(ctx, listLiabilitiesByHousehold, arg.HouseholdID, arg.Subtype)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +193,9 @@ func (q *Queries) ListLiabilitiesByHousehold(ctx context.Context, arg ListLiabil
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -208,16 +211,16 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreLiabilityParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreLiability undoes a position delete (ADR-0058 §2); its cascaded
 // snapshots are restored first, in the same transaction.
 func (q *Queries) RestoreLiability(ctx context.Context, arg RestoreLiabilityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreLiability,
+	result, err := q.db.ExecContext(ctx, restoreLiability,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -226,7 +229,7 @@ func (q *Queries) RestoreLiability(ctx context.Context, arg RestoreLiabilityPara
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteLiability = `-- name: SoftDeleteLiability :execrows
@@ -238,14 +241,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteLiabilityParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteLiability(ctx context.Context, arg SoftDeleteLiabilityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteLiability,
+	result, err := q.db.ExecContext(ctx, softDeleteLiability,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -254,7 +257,7 @@ func (q *Queries) SoftDeleteLiability(ctx context.Context, arg SoftDeleteLiabili
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateLiability = `-- name: UpdateLiability :one
@@ -279,25 +282,25 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateLiabilityParams struct {
-	ID               uuid.UUID          `json:"id"`
-	HouseholdID      uuid.UUID          `json:"household_id"`
-	DisplayName      string             `json:"display_name"`
-	Description      *string            `json:"description"`
-	OwnershipType    string             `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
-	CounterpartyName string             `json:"counterparty_name"`
-	Principal        *decimal.Decimal   `json:"principal"`
-	InterestRate     *decimal.Decimal   `json:"interest_rate"`
-	TermMonths       *int32             `json:"term_months"`
-	StartDate        *time.Time         `json:"start_date"`
-	MaturityDate     *time.Time         `json:"maturity_date"`
-	UpdatedBy        *uuid.UUID         `json:"updated_by"`
-	EntryType        *string            `json:"entry_type"`
-	Now              pgtype.Timestamptz `json:"now"`
+	ID               uuid.UUID        `json:"id"`
+	HouseholdID      uuid.UUID        `json:"household_id"`
+	DisplayName      string           `json:"display_name"`
+	Description      *string          `json:"description"`
+	OwnershipType    string           `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"`
+	CounterpartyName string           `json:"counterparty_name"`
+	Principal        *decimal.Decimal `json:"principal"`
+	InterestRate     *decimal.Decimal `json:"interest_rate"`
+	TermMonths       *int32           `json:"term_months"`
+	StartDate        *time.Time       `json:"start_date"`
+	MaturityDate     *time.Time       `json:"maturity_date"`
+	UpdatedBy        *uuid.UUID       `json:"updated_by"`
+	EntryType        *string          `json:"entry_type"`
+	Now              dbtime.Instant   `json:"now"`
 }
 
 func (q *Queries) UpdateLiability(ctx context.Context, arg UpdateLiabilityParams) (Liability, error) {
-	row := q.db.QueryRow(ctx, updateLiability,
+	row := q.db.QueryRowContext(ctx, updateLiability,
 		arg.ID,
 		arg.HouseholdID,
 		arg.DisplayName,
@@ -356,17 +359,17 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateLiabilityLifecycleParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Status          string             `json:"status"`
-	TerminatedAt    *time.Time         `json:"terminated_at"`
-	TerminationNote *string            `json:"termination_note"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Status          string         `json:"status"`
+	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminationNote *string        `json:"termination_note"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateLiabilityLifecycle(ctx context.Context, arg UpdateLiabilityLifecycleParams) (Liability, error) {
-	row := q.db.QueryRow(ctx, updateLiabilityLifecycle,
+	row := q.db.QueryRowContext(ctx, updateLiabilityLifecycle,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Status,

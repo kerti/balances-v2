@@ -2,13 +2,13 @@ package backup
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
@@ -113,15 +113,15 @@ func (h *Handlers) handleEraseHousehold(w http.ResponseWriter, r *http.Request) 
 // EraseHousehold permanently deletes hid and everything under it in one
 // transaction, reusing wipeHousehold — the same primitive Restore uses to
 // clear a Household before loading — with nothing loaded after it (ADR-0040).
-func EraseHousehold(ctx context.Context, pool *pgxpool.Pool, hid uuid.UUID) error {
-	tx, err := pool.Begin(ctx)
+func EraseHousehold(ctx context.Context, pool *sql.DB, hid uuid.UUID) error {
+	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("erase: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := wipeHousehold(ctx, tx, hid); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return tx.Commit()
 }

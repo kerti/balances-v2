@@ -2,17 +2,16 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dberr"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -21,12 +20,12 @@ import (
 // dimension), so a duplicate create is a conflict (edit the existing rate
 // instead). The rate is an annualized percentage and may be negative (deflation).
 type InflationRateRepo struct {
-	pool  *pgxpool.Pool
+	pool  *sql.DB
 	q     *db.Queries
 	clock dbtx.Clock
 }
 
-func NewInflationRateRepo(pool *pgxpool.Pool, opts ...Option) *InflationRateRepo {
+func NewInflationRateRepo(pool *sql.DB, opts ...Option) *InflationRateRepo {
 	return &InflationRateRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
@@ -49,8 +48,7 @@ func (r *InflationRateRepo) CreateInflationRate(ctx context.Context, p CreateInf
 		Now:         r.clock.Now(),
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		if dberr.IsUnique(err) {
 			return nil, ErrInflationRateExists
 		}
 		return nil, fmt.Errorf("create inflation rate: %w", err)
@@ -83,7 +81,7 @@ func (r *InflationRateRepo) UpdateInflationRate(ctx context.Context, id uuid.UUI
 		Now: r.clock.Now(),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("update inflation rate: %w", err)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -35,7 +36,7 @@ type CreateBondDetailsParams struct {
 }
 
 func (q *Queries) CreateBondDetails(ctx context.Context, arg CreateBondDetailsParams) (BondDetail, error) {
-	row := q.db.QueryRow(ctx, createBondDetails,
+	row := q.db.QueryRowContext(ctx, createBondDetails,
 		arg.InvestmentID,
 		arg.BondType,
 		arg.SeriesCode,
@@ -66,7 +67,7 @@ WHERE investment_id = $1
 `
 
 func (q *Queries) GetBondDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (BondDetail, error) {
-	row := q.db.QueryRow(ctx, getBondDetailsByInvestmentID, investmentID)
+	row := q.db.QueryRowContext(ctx, getBondDetailsByInvestmentID, investmentID)
 	var i BondDetail
 	err := row.Scan(
 		&i.InvestmentID,
@@ -95,7 +96,7 @@ type ListBondDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListBondDetailsByInvestmentIDs(ctx context.Context, arg ListBondDetailsByInvestmentIDsParams) ([]BondDetail, error) {
-	rows, err := q.db.Query(ctx, listBondDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listBondDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +117,9 @@ func (q *Queries) ListBondDetailsByInvestmentIDs(ctx context.Context, arg ListBo
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -148,7 +152,7 @@ type UpdateBondDetailsParams struct {
 }
 
 func (q *Queries) UpdateBondDetails(ctx context.Context, arg UpdateBondDetailsParams) (BondDetail, error) {
-	row := q.db.QueryRow(ctx, updateBondDetails,
+	row := q.db.QueryRowContext(ctx, updateBondDetails,
 		arg.InvestmentID,
 		arg.BondType,
 		arg.SeriesCode,

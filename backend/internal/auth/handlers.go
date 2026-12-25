@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,13 +15,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/clientip"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
@@ -80,7 +79,7 @@ type Config struct {
 	// Pool backs the multi-statement local-invite accept (#281), which consumes
 	// the invitation and creates the User+credential in one transaction so a
 	// failure can't burn the single-use link without minting an account.
-	Pool         *pgxpool.Pool
+	Pool         *sql.DB
 	Google       GoogleConfig
 	SessionTTL   time.Duration
 	CookieSecure bool
@@ -96,7 +95,7 @@ type Config struct {
 
 type Handlers struct {
 	q                *db.Queries
-	pool             *pgxpool.Pool
+	pool             *sql.DB
 	googleOAuth      googleOAuthClient
 	googleEnabled    bool
 	localEnabled     bool
@@ -355,7 +354,7 @@ func (h *Handlers) handleCallback(w http.ResponseWriter, r *http.Request) {
 				inviteIgnored = true
 			}
 		}
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows):
 		// Brand-new Google identity. The founder-vs-join decision moves *after*
 		// identity verification to an explicit gate (ADR-0038): record a
 		// short-lived onboarding handshake and bounce to the SPA instead of
@@ -407,7 +406,7 @@ func (h *Handlers) IssueSession(ctx context.Context, w http.ResponseWriter, user
 	if _, err := h.q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        HashToken(sessionID),
 		UserID:    userID,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt: dbtime.NewInstant(expiresAt),
 		UserAgent: ua,
 		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {

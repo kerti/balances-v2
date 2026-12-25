@@ -25,7 +25,7 @@ chi router  ──  middleware chain (backend/internal/httpserver/server.go)
 Handler        internal/<domain>/   — decode, validate (go-playground/validator), authz
    │                                  scope to the caller's Household, map errors → httperr envelope
    ▼
-Repo           internal/repo/       — SQL via sqlc-generated internal/db/ (pgx pool)
+Repo           internal/repo/       — SQL via sqlc-generated internal/db/ (database/sql over pgx stdlib)
    │                                  every query filtered by household_id (ADR-0005 row-level tenancy)
    ▼
 Postgres       migrations embedded in the binary, applied by goose on boot (ADR-0019)

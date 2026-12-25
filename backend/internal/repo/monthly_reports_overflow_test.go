@@ -45,7 +45,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 	rawReports := func() int {
 		t.Helper()
 		var n int
-		if err := tdb.Pool.QueryRow(context.Background(),
+		if err := tdb.Pool.QueryRowContext(context.Background(),
 			`SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, alice.HouseholdID).Scan(&n); err != nil {
 			t.Fatalf("count reports: %v", err)
 		}
@@ -73,13 +73,13 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 	type cachedRow struct{ month, nwTotal, generatedAt string }
 	cached := func() []cachedRow {
 		t.Helper()
-		rows, err := tdb.Pool.Query(context.Background(),
+		rows, err := tdb.Pool.QueryContext(context.Background(),
 			`SELECT year_month::text, nw_total::text, generated_at::text FROM monthly_reports
 			 WHERE household_id = $1 ORDER BY year_month`, alice.HouseholdID)
 		if err != nil {
 			t.Fatalf("read cache: %v", err)
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var out []cachedRow
 		for rows.Next() {
 			var c cachedRow
@@ -120,7 +120,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 
 	t.Run("an overflow with no earlier cache fails and stores nothing", func(t *testing.T) {
 		// Start from an empty cache so "nothing stored" is observable.
-		if _, err := tdb.Pool.Exec(context.Background(), `DELETE FROM monthly_reports WHERE household_id = $1`, alice.HouseholdID); err != nil {
+		if _, err := tdb.Pool.ExecContext(context.Background(), `DELETE FROM monthly_reports WHERE household_id = $1`, alice.HouseholdID); err != nil {
 			t.Fatalf("clear cache: %v", err)
 		}
 		rows, err := r.ListReports(aliceCtx)
@@ -147,7 +147,7 @@ func TestMonthlyReportRepo_figureOverflowFailsTheRegenerationAndStoresNothing(t 
 	})
 
 	t.Run("editing an input clears it", func(t *testing.T) {
-		if _, err := tdb.Pool.Exec(context.Background(),
+		if _, err := tdb.Pool.ExecContext(context.Background(),
 			`UPDATE asset_snapshots SET amount = 0, updated_at = now() WHERE id = $1`, snapshotIDs[len(snapshotIDs)-1]); err != nil {
 			t.Fatalf("edit: %v", err)
 		}

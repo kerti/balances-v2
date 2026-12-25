@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
@@ -310,12 +310,12 @@ func TestMintGoldenFixture(t *testing.T) {
 // is an earlier cycle's close row, which would restore a reactivated Position
 // to 0 — the thing INV-LIFECYCLE-04 forbids.
 func TestV4ToV5LinksDisplacedSnapshots(t *testing.T) {
-	ts := func(s string) pgtype.Timestamptz {
+	ts := func(s string) dbtime.Instant {
 		v, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {
 			t.Fatalf("parse %q: %v", s, err)
 		}
-		return pgtype.Timestamptz{Time: v, Valid: true}
+		return dbtime.NewInstant(v)
 	}
 	var (
 		asset     = uuid.New()

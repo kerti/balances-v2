@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const createMutualFundDetails = `-- name: CreateMutualFundDetails :one
@@ -28,7 +29,7 @@ type CreateMutualFundDetailsParams struct {
 }
 
 func (q *Queries) CreateMutualFundDetails(ctx context.Context, arg CreateMutualFundDetailsParams) (MutualFundDetail, error) {
-	row := q.db.QueryRow(ctx, createMutualFundDetails,
+	row := q.db.QueryRowContext(ctx, createMutualFundDetails,
 		arg.InvestmentID,
 		arg.FundCode,
 		arg.FundManager,
@@ -51,7 +52,7 @@ WHERE investment_id = $1
 `
 
 func (q *Queries) GetMutualFundDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (MutualFundDetail, error) {
-	row := q.db.QueryRow(ctx, getMutualFundDetailsByInvestmentID, investmentID)
+	row := q.db.QueryRowContext(ctx, getMutualFundDetailsByInvestmentID, investmentID)
 	var i MutualFundDetail
 	err := row.Scan(
 		&i.InvestmentID,
@@ -76,7 +77,7 @@ type ListMutualFundDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, arg ListMutualFundDetailsByInvestmentIDsParams) ([]MutualFundDetail, error) {
-	rows, err := q.db.Query(ctx, listMutualFundDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listMutualFundDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +94,9 @@ func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, arg 
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -117,7 +121,7 @@ type UpdateMutualFundDetailsParams struct {
 }
 
 func (q *Queries) UpdateMutualFundDetails(ctx context.Context, arg UpdateMutualFundDetailsParams) (MutualFundDetail, error) {
-	row := q.db.QueryRow(ctx, updateMutualFundDetails,
+	row := q.db.QueryRowContext(ctx, updateMutualFundDetails,
 		arg.InvestmentID,
 		arg.FundCode,
 		arg.FundManager,

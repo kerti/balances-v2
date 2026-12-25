@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 const createAsset = `-- name: CreateAsset :one
@@ -25,21 +25,21 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type CreateAssetParams struct {
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	DisplayName     string             `json:"display_name"`
-	Description     *string            `json:"description"`
-	Subtype         string             `json:"subtype"`
-	OwnershipType   string             `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
-	NativeCurrency  string             `json:"native_currency"`
-	CreatedBy       *uuid.UUID         `json:"created_by"`
-	EntryType       string             `json:"entry_type"`
-	NewID           uuid.UUID          `json:"new_id"`
-	Now             pgtype.Timestamptz `json:"now"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	DisplayName     string         `json:"display_name"`
+	Description     *string        `json:"description"`
+	Subtype         string         `json:"subtype"`
+	OwnershipType   string         `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID     `json:"sole_owner_user_id"`
+	NativeCurrency  string         `json:"native_currency"`
+	CreatedBy       *uuid.UUID     `json:"created_by"`
+	EntryType       string         `json:"entry_type"`
+	NewID           uuid.UUID      `json:"new_id"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset, error) {
-	row := q.db.QueryRow(ctx, createAsset,
+	row := q.db.QueryRowContext(ctx, createAsset,
 		arg.HouseholdID,
 		arg.DisplayName,
 		arg.Description,
@@ -88,7 +88,7 @@ type GetAssetByIDParams struct {
 }
 
 func (q *Queries) GetAssetByID(ctx context.Context, arg GetAssetByIDParams) (Asset, error) {
-	row := q.db.QueryRow(ctx, getAssetByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getAssetByID, arg.ID, arg.HouseholdID)
 	var i Asset
 	err := row.Scan(
 		&i.ID,
@@ -128,7 +128,7 @@ type ListAssetsByHouseholdParams struct {
 }
 
 func (q *Queries) ListAssetsByHousehold(ctx context.Context, arg ListAssetsByHouseholdParams) ([]Asset, error) {
-	rows, err := q.db.Query(ctx, listAssetsByHousehold, arg.HouseholdID, arg.Subtype)
+	rows, err := q.db.QueryContext(ctx, listAssetsByHousehold, arg.HouseholdID, arg.Subtype)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +160,9 @@ func (q *Queries) ListAssetsByHousehold(ctx context.Context, arg ListAssetsByHou
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -175,11 +178,11 @@ WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL
 `
 
 type RestoreAssetParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Subtype     string             `json:"subtype"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Subtype     string         `json:"subtype"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreAsset undoes a position delete (ADR-0058 §2). The subtype is part of
@@ -187,7 +190,7 @@ type RestoreAssetParams struct {
 // restore twin of the Delete{Subtype} guard). The cascaded snapshots are
 // restored first, by CascadeRestoreAssetSnapshots, in the same transaction.
 func (q *Queries) RestoreAsset(ctx context.Context, arg RestoreAssetParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreAsset,
+	result, err := q.db.ExecContext(ctx, restoreAsset,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -197,7 +200,7 @@ func (q *Queries) RestoreAsset(ctx context.Context, arg RestoreAssetParams) (int
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteAsset = `-- name: SoftDeleteAsset :execrows
@@ -209,14 +212,14 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteAssetParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteAsset(ctx context.Context, arg SoftDeleteAssetParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteAsset,
+	result, err := q.db.ExecContext(ctx, softDeleteAsset,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -225,7 +228,7 @@ func (q *Queries) SoftDeleteAsset(ctx context.Context, arg SoftDeleteAssetParams
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateAsset = `-- name: UpdateAsset :one
@@ -249,19 +252,19 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateAssetParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	DisplayName     string             `json:"display_name"`
-	Description     *string            `json:"description"`
-	OwnershipType   string             `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	EntryType       *string            `json:"entry_type"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	DisplayName     string         `json:"display_name"`
+	Description     *string        `json:"description"`
+	OwnershipType   string         `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID     `json:"sole_owner_user_id"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	EntryType       *string        `json:"entry_type"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset, error) {
-	row := q.db.QueryRow(ctx, updateAsset,
+	row := q.db.QueryRowContext(ctx, updateAsset,
 		arg.ID,
 		arg.HouseholdID,
 		arg.DisplayName,
@@ -308,17 +311,17 @@ RETURNING id, household_id, display_name, description, subtype, ownership_type, 
 `
 
 type UpdateAssetLifecycleParams struct {
-	ID              uuid.UUID          `json:"id"`
-	HouseholdID     uuid.UUID          `json:"household_id"`
-	Status          string             `json:"status"`
-	TerminatedAt    *time.Time         `json:"terminated_at"`
-	TerminationNote *string            `json:"termination_note"`
-	UpdatedBy       *uuid.UUID         `json:"updated_by"`
-	Now             pgtype.Timestamptz `json:"now"`
+	ID              uuid.UUID      `json:"id"`
+	HouseholdID     uuid.UUID      `json:"household_id"`
+	Status          string         `json:"status"`
+	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminationNote *string        `json:"termination_note"`
+	UpdatedBy       *uuid.UUID     `json:"updated_by"`
+	Now             dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateAssetLifecycle(ctx context.Context, arg UpdateAssetLifecycleParams) (Asset, error) {
-	row := q.db.QueryRow(ctx, updateAssetLifecycle,
+	row := q.db.QueryRowContext(ctx, updateAssetLifecycle,
 		arg.ID,
 		arg.HouseholdID,
 		arg.Status,

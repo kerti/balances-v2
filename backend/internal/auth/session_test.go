@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
@@ -137,7 +137,7 @@ func TestSessionMiddleware(t *testing.T) {
 		_, err := h.q.CreateSession(context.Background(), db.CreateSessionParams{
 			ID:        HashToken(sessionID),
 			UserID:    h.user.ID,
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-1 * time.Hour), Valid: true},
+			ExpiresAt: dbtime.NewInstant(time.Now().Add(-1 * time.Hour)),
 			Now:       testutil.Now(),
 		})
 		if err != nil {
@@ -163,7 +163,7 @@ func TestSessionMiddleware(t *testing.T) {
 		_, err := h.q.CreateSession(context.Background(), db.CreateSessionParams{
 			ID:        HashToken(sessionID),
 			UserID:    h.user.ID,
-			ExpiresAt: pgtype.Timestamptz{Time: originalExpiry, Valid: true},
+			ExpiresAt: dbtime.NewInstant(originalExpiry),
 			Now:       testutil.Now(),
 		})
 		if err != nil {

@@ -19,7 +19,7 @@ import (
 func (h *handlerHarness) rawSnapshotCount(t *testing.T, liabilityID uuid.UUID) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM liability_snapshots WHERE liability_id = $1 AND deleted_at IS NULL`,
 		liabilityID).Scan(&n)
 	if err != nil {
@@ -35,7 +35,7 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, liabilityID uuid.UUID) i
 func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, liabilityID uuid.UUID, yearMonth string) int {
 	t.Helper()
 	var n int
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM liability_snapshots
 		 WHERE liability_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		liabilityID, yearMonth+"-01").Scan(&n)
@@ -48,7 +48,7 @@ func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, liabilityID uuid
 func (h *handlerHarness) rawSnapshotAmount(t *testing.T, liabilityID uuid.UUID, yearMonth string) decimal.Decimal {
 	t.Helper()
 	var amt decimal.Decimal
-	err := h.pool.QueryRow(context.Background(),
+	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount FROM liability_snapshots
 		 WHERE liability_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
 		liabilityID, yearMonth+"-01").Scan(&amt)

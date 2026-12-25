@@ -20,7 +20,7 @@ WHERE token_hash = $1;
 -- name: ConsumeInvitationByTokenHash :one
 -- Single-use atomic consume for the local set-password accept (#281): marks the
 -- invitation used iff it is still pending AND unexpired, returning the row. A
--- consumed/expired/forwarded-after-use link matches zero rows (pgx.ErrNoRows),
+-- consumed/expired/forwarded-after-use link matches zero rows (sql.ErrNoRows),
 -- so it can never create a second account — the guard is the WHERE, not a prior
 -- read. Mirrors MarkInvitationUsed but conditional and by hash.
 UPDATE household_invitations

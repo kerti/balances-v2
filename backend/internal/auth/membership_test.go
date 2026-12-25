@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
@@ -29,7 +29,7 @@ func seedInvitationFor(t *testing.T, h *authHarness, inviter db.User, email stri
 		InvitedEmail: email,
 		TokenHash:    tokenHash,
 		CreatedBy:    inviter.ID,
-		ExpiresAt:    pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt:    dbtime.NewInstant(expiresAt),
 		NewID:        uuid.New(),
 		Now:          testutil.Now(),
 	})
@@ -44,7 +44,7 @@ func seedInvitationFor(t *testing.T, h *authHarness, inviter db.User, email stri
 func countInvitations(t *testing.T, h *authHarness, id uuid.UUID) int {
 	t.Helper()
 	var n int
-	if err := h.pool.QueryRow(context.Background(),
+	if err := h.pool.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM household_invitations WHERE id = $1`, id).Scan(&n); err != nil {
 		t.Fatalf("count invitations: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestMembership_ListsMembersAndPendingInvites(t *testing.T) {
 	active := h.seedLocalUser(t, "active@example.com", "the-existing-passphrase")
 	dormant := h.seedDormantMember(t, "dormant@example.com")
 	gone := h.seedDormantMember(t, "gone@example.com")
-	if _, err := h.pool.Exec(context.Background(),
+	if _, err := h.pool.ExecContext(context.Background(),
 		`UPDATE users SET deleted_at = now() WHERE id = $1`, gone.ID); err != nil {
 		t.Fatalf("soft-delete member: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestMembership_ListsMembersAndPendingInvites(t *testing.T) {
 	pendingID, _ := seedInvitationFor(t, h, h.user, "pending@example.com", time.Now().Add(time.Hour))
 	seedInvitationFor(t, h, h.user, "expired@example.com", time.Now().Add(-time.Minute))
 	_, usedToken := seedInvitationFor(t, h, h.user, "used@example.com", time.Now().Add(time.Hour))
-	if _, err := h.pool.Exec(context.Background(),
+	if _, err := h.pool.ExecContext(context.Background(),
 		`UPDATE household_invitations SET used_at = now() WHERE token_hash = $1`, HashToken(usedToken)); err != nil {
 		t.Fatalf("mark used: %v", err)
 	}

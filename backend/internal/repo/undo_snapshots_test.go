@@ -2,11 +2,11 @@ package repo_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -28,7 +28,7 @@ type undoSnapOps struct {
 	undoReplace func(ctx context.Context, restoreID, replacementID uuid.UUID) error
 }
 
-func undoSnapOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []undoSnapOps {
+func undoSnapOpsFor(pool *sql.DB, opts ...repo.Option) []undoSnapOps {
 	ar := repo.NewAssetRepo(pool, opts...)
 	lr := repo.NewLiabilityRepo(pool, opts...)
 	rr := repo.NewReceivableRepo(pool, opts...)
@@ -43,7 +43,7 @@ func undoSnapOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []undoSnapOps {
 type undoSnapEnv struct {
 	g        replaceGroup
 	ops      undoSnapOps
-	pool     *pgxpool.Pool
+	pool     *sql.DB
 	alice    context.Context
 	bob      context.Context
 	position uuid.UUID
@@ -396,7 +396,7 @@ func TestUndoDeleteSnapshot_NotUnderDeletedPosition(t *testing.T) {
 		if err := e.ops.del(e.alice, id); err != nil {
 			t.Fatalf("delete: %v", err)
 		}
-		if _, err := e.pool.Exec(context.Background(), "UPDATE "+parentOf[e.g.table]+" SET deleted_at = now() WHERE id = $1", e.position); err != nil {
+		if _, err := e.pool.ExecContext(context.Background(), "UPDATE "+parentOf[e.g.table]+" SET deleted_at = now() WHERE id = $1", e.position); err != nil {
 			t.Fatalf("delete position: %v", err)
 		}
 

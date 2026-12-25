@@ -3,6 +3,7 @@ package liabilities_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -31,7 +31,7 @@ var fakeNow = func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.U
 type handlerHarness struct {
 	router *chi.Mux
 	user   db.User
-	pool   *pgxpool.Pool
+	pool   *sql.DB
 }
 
 func newHarness(t *testing.T) *handlerHarness {

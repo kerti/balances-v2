@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -65,7 +65,7 @@ func mustSeedInvitation(t *testing.T, h *authHarness, email string, expiresAt ti
 		InvitedEmail: email,
 		TokenHash:    tokenHash,
 		CreatedBy:    h.user.ID,
-		ExpiresAt:    pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt:    dbtime.NewInstant(expiresAt),
 		NewID:        uuid.New(),
 		Now:          testutil.Now(),
 	})

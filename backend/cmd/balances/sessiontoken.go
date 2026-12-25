@@ -2,18 +2,16 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
@@ -39,16 +37,16 @@ func sessionTokenCmd(args []string) error {
 	}
 
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := sql.Open("pgx", cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
-	defer pool.Close()
+	defer func() { _ = pool.Close() }()
 	q := db.New(pool)
 
 	user, err := q.GetUserByEmail(ctx, email)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("no user with email %q", email)
 		}
 		return fmt.Errorf("look up user: %w", err)
@@ -63,7 +61,7 @@ func sessionTokenCmd(args []string) error {
 	if _, err := q.CreateSession(ctx, db.CreateSessionParams{
 		ID:        auth.HashToken(plaintext),
 		UserID:    user.ID,
-		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		ExpiresAt: dbtime.NewInstant(expiresAt),
 		Now:       dbtx.Timestamp(now),
 	}); err != nil {
 		return fmt.Errorf("create session: %w", err)

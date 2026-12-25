@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,10 +29,10 @@ WHERE t.investment_id = $1
 `
 
 type CascadeRestoreInvestmentTransactionsParams struct {
-	InvestmentID uuid.UUID          `json:"investment_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	InvestmentID uuid.UUID      `json:"investment_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeRestoreInvestmentTransactions is the transaction half of an investment
@@ -39,7 +40,7 @@ type CascadeRestoreInvestmentTransactionsParams struct {
 // `deleted_at` as the still-deleted parent) and leaves ones deleted earlier by
 // hand. See CascadeRestoreInvestmentSnapshots.
 func (q *Queries) CascadeRestoreInvestmentTransactions(ctx context.Context, arg CascadeRestoreInvestmentTransactionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentTransactions,
+	result, err := q.db.ExecContext(ctx, cascadeRestoreInvestmentTransactions,
 		arg.InvestmentID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -48,7 +49,7 @@ func (q *Queries) CascadeRestoreInvestmentTransactions(ctx context.Context, arg 
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const cascadeSoftDeleteInvestmentTransactions = `-- name: CascadeSoftDeleteInvestmentTransactions :execrows
@@ -65,10 +66,10 @@ WHERE t.investment_id = $1
 `
 
 type CascadeSoftDeleteInvestmentTransactionsParams struct {
-	InvestmentID uuid.UUID          `json:"investment_id"`
-	HouseholdID  uuid.UUID          `json:"household_id"`
-	UpdatedBy    *uuid.UUID         `json:"updated_by"`
-	Now          pgtype.Timestamptz `json:"now"`
+	InvestmentID uuid.UUID      `json:"investment_id"`
+	HouseholdID  uuid.UUID      `json:"household_id"`
+	UpdatedBy    *uuid.UUID     `json:"updated_by"`
+	Now          dbtime.Instant `json:"now"`
 }
 
 // CascadeSoftDeleteInvestmentTransactions tombstones every live transaction of
@@ -77,7 +78,7 @@ type CascadeSoftDeleteInvestmentTransactionsParams struct {
 // (INV-SOFT-DELETE-05). This is the table the confirmed #575 orphan lived in:
 // a duplicate investment deleted 17s after creation kept its live `buy`.
 func (q *Queries) CascadeSoftDeleteInvestmentTransactions(ctx context.Context, arg CascadeSoftDeleteInvestmentTransactionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentTransactions,
+	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteInvestmentTransactions,
 		arg.InvestmentID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -86,7 +87,7 @@ func (q *Queries) CascadeSoftDeleteInvestmentTransactions(ctx context.Context, a
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const createInvestmentTransaction = `-- name: CreateInvestmentTransaction :one
@@ -109,22 +110,22 @@ RETURNING id, investment_id, transaction_type, transaction_date, currency, descr
 `
 
 type CreateInvestmentTransactionParams struct {
-	ID                   uuid.UUID          `json:"id"`
-	TransactionType      string             `json:"transaction_type"`
-	TransactionDate      time.Time          `json:"transaction_date"`
-	Currency             string             `json:"currency"`
-	Description          *string            `json:"description"`
-	Amount               *decimal.Decimal   `json:"amount"`
-	Quantity             *decimal.Decimal   `json:"quantity"`
-	PricePerUnit         *decimal.Decimal   `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal   `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal   `json:"interest_amount"`
-	PrincipalDisposition *string            `json:"principal_disposition"`
-	InterestDisposition  *string            `json:"interest_disposition"`
-	CreatedBy            *uuid.UUID         `json:"created_by"`
-	NewID                uuid.UUID          `json:"new_id"`
-	Now                  pgtype.Timestamptz `json:"now"`
-	HouseholdID          uuid.UUID          `json:"household_id"`
+	ID                   uuid.UUID        `json:"id"`
+	TransactionType      string           `json:"transaction_type"`
+	TransactionDate      time.Time        `json:"transaction_date"`
+	Currency             string           `json:"currency"`
+	Description          *string          `json:"description"`
+	Amount               *decimal.Decimal `json:"amount"`
+	Quantity             *decimal.Decimal `json:"quantity"`
+	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
+	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
+	InterestAmount       *decimal.Decimal `json:"interest_amount"`
+	PrincipalDisposition *string          `json:"principal_disposition"`
+	InterestDisposition  *string          `json:"interest_disposition"`
+	CreatedBy            *uuid.UUID       `json:"created_by"`
+	NewID                uuid.UUID        `json:"new_id"`
+	Now                  dbtime.Instant   `json:"now"`
+	HouseholdID          uuid.UUID        `json:"household_id"`
 }
 
 // All transaction queries verify the parent investment belongs to the
@@ -135,7 +136,7 @@ type CreateInvestmentTransactionParams struct {
 // constraint and at the subtype level by the repository (per ADR-0003 +
 // ADR-0009 + ADR-0022).
 func (q *Queries) CreateInvestmentTransaction(ctx context.Context, arg CreateInvestmentTransactionParams) (InvestmentTransaction, error) {
-	row := q.db.QueryRow(ctx, createInvestmentTransaction,
+	row := q.db.QueryRowContext(ctx, createInvestmentTransaction,
 		arg.ID,
 		arg.TransactionType,
 		arg.TransactionDate,
@@ -193,7 +194,7 @@ type GetInvestmentTransactionByIDParams struct {
 }
 
 func (q *Queries) GetInvestmentTransactionByID(ctx context.Context, arg GetInvestmentTransactionByIDParams) (InvestmentTransaction, error) {
-	row := q.db.QueryRow(ctx, getInvestmentTransactionByID, arg.ID, arg.HouseholdID)
+	row := q.db.QueryRowContext(ctx, getInvestmentTransactionByID, arg.ID, arg.HouseholdID)
 	var i InvestmentTransaction
 	err := row.Scan(
 		&i.ID,
@@ -239,7 +240,7 @@ type ListInvestmentTransactionsByInvestmentIDsParams struct {
 // household again through the parent (ADR-0060 R5), as the snapshot batches do.
 // Ascending by date so the repo can replay the avg-cost ledger in order.
 func (q *Queries) ListInvestmentTransactionsByInvestmentIDs(ctx context.Context, arg ListInvestmentTransactionsByInvestmentIDsParams) ([]InvestmentTransaction, error) {
-	rows, err := q.db.Query(ctx, listInvestmentTransactionsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
+	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +271,9 @@ func (q *Queries) ListInvestmentTransactionsByInvestmentIDs(ctx context.Context,
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -294,7 +298,7 @@ type ListInvestmentTransactionsForInvestmentParams struct {
 }
 
 func (q *Queries) ListInvestmentTransactionsForInvestment(ctx context.Context, arg ListInvestmentTransactionsForInvestmentParams) ([]InvestmentTransaction, error) {
-	rows, err := q.db.Query(ctx, listInvestmentTransactionsForInvestment, arg.InvestmentID, arg.HouseholdID)
+	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsForInvestment, arg.InvestmentID, arg.HouseholdID)
 	if err != nil {
 		return nil, err
 	}
@@ -326,6 +330,9 @@ func (q *Queries) ListInvestmentTransactionsForInvestment(ctx context.Context, a
 		}
 		items = append(items, i)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -346,17 +353,17 @@ WHERE t.id = $1
 `
 
 type RestoreInvestmentTransactionParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 // RestoreInvestmentTransaction undoes a single-transaction delete (ADR-0058 §2).
 // The investment must still be live in the caller's household. `updated_at`
 // moves so the report watermark picks the restore up.
 func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreInvestmentTransactionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInvestmentTransaction,
+	result, err := q.db.ExecContext(ctx, restoreInvestmentTransaction,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -365,7 +372,7 @@ func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreI
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const softDeleteInvestmentTransaction = `-- name: SoftDeleteInvestmentTransaction :execrows
@@ -382,14 +389,14 @@ WHERE t.id = $1
 `
 
 type SoftDeleteInvestmentTransactionParams struct {
-	ID          uuid.UUID          `json:"id"`
-	HouseholdID uuid.UUID          `json:"household_id"`
-	UpdatedBy   *uuid.UUID         `json:"updated_by"`
-	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestmentTransaction(ctx context.Context, arg SoftDeleteInvestmentTransactionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestmentTransaction,
+	result, err := q.db.ExecContext(ctx, softDeleteInvestmentTransaction,
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
@@ -398,7 +405,7 @@ func (q *Queries) SoftDeleteInvestmentTransaction(ctx context.Context, arg SoftD
 	if err != nil {
 		return 0, err
 	}
-	return result.RowsAffected(), nil
+	return result.RowsAffected()
 }
 
 const updateInvestmentTransaction = `-- name: UpdateInvestmentTransaction :one
@@ -425,24 +432,24 @@ RETURNING t.id, t.investment_id, t.transaction_type, t.transaction_date, t.curre
 `
 
 type UpdateInvestmentTransactionParams struct {
-	ID                   uuid.UUID          `json:"id"`
-	HouseholdID          uuid.UUID          `json:"household_id"`
-	TransactionDate      time.Time          `json:"transaction_date"`
-	Currency             string             `json:"currency"`
-	Description          *string            `json:"description"`
-	Amount               *decimal.Decimal   `json:"amount"`
-	Quantity             *decimal.Decimal   `json:"quantity"`
-	PricePerUnit         *decimal.Decimal   `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal   `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal   `json:"interest_amount"`
-	PrincipalDisposition *string            `json:"principal_disposition"`
-	InterestDisposition  *string            `json:"interest_disposition"`
-	UpdatedBy            *uuid.UUID         `json:"updated_by"`
-	Now                  pgtype.Timestamptz `json:"now"`
+	ID                   uuid.UUID        `json:"id"`
+	HouseholdID          uuid.UUID        `json:"household_id"`
+	TransactionDate      time.Time        `json:"transaction_date"`
+	Currency             string           `json:"currency"`
+	Description          *string          `json:"description"`
+	Amount               *decimal.Decimal `json:"amount"`
+	Quantity             *decimal.Decimal `json:"quantity"`
+	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
+	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
+	InterestAmount       *decimal.Decimal `json:"interest_amount"`
+	PrincipalDisposition *string          `json:"principal_disposition"`
+	InterestDisposition  *string          `json:"interest_disposition"`
+	UpdatedBy            *uuid.UUID       `json:"updated_by"`
+	Now                  dbtime.Instant   `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentTransaction(ctx context.Context, arg UpdateInvestmentTransactionParams) (InvestmentTransaction, error) {
-	row := q.db.QueryRow(ctx, updateInvestmentTransaction,
+	row := q.db.QueryRowContext(ctx, updateInvestmentTransaction,
 		arg.ID,
 		arg.HouseholdID,
 		arg.TransactionDate,
