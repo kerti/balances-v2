@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
@@ -83,6 +84,8 @@ func (h *Handlers) handleCreateInvitation(w http.ResponseWriter, r *http.Request
 		TokenHash:    tokenHash,
 		CreatedBy:    inviter.ID,
 		ExpiresAt:    pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		NewID:        uuid.New(),
+		Now:          dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		slog.Error("create invitation", "err", err)

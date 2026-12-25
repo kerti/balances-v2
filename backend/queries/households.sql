@@ -5,9 +5,9 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateHousehold :one
 INSERT INTO households (
-    display_name, reporting_currency
+    id, display_name, reporting_currency, created_at, updated_at
 ) VALUES (
-    $1, $2
+    sqlc.arg(new_id), $1, $2, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -18,7 +18,7 @@ SET display_name             = $2,
     multi_currency_enabled   = $4,
     assumed_annual_inflation = $5,
     updated_by               = $6,
-    updated_at               = now()
+    updated_at               = sqlc.arg(now)
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING *;
 

@@ -10,21 +10,23 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
 const assignAssetTag = `-- name: AssignAssetTag :execrows
 
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignAssetTagParams struct {
-	TagID       *uuid.UUID `json:"tag_id"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // ----- assignment (one per shared Position table) -------------------------
@@ -37,6 +39,7 @@ func (q *Queries) AssignAssetTag(ctx context.Context, arg AssignAssetTagParams) 
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -47,15 +50,16 @@ func (q *Queries) AssignAssetTag(ctx context.Context, arg AssignAssetTagParams) 
 const assignAssetsTag = `-- name: AssignAssetsTag :execrows
 
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignAssetsTagParams struct {
-	TagID       *uuid.UUID  `json:"tag_id"`
-	Column2     []uuid.UUID `json:"column_2"`
-	HouseholdID uuid.UUID   `json:"household_id"`
-	UpdatedBy   *uuid.UUID  `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	Column2     []uuid.UUID        `json:"column_2"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // ----- batch assignment (Tags page, #853) ----------------------------------
@@ -68,6 +72,7 @@ func (q *Queries) AssignAssetsTag(ctx context.Context, arg AssignAssetsTagParams
 		arg.Column2,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -77,15 +82,16 @@ func (q *Queries) AssignAssetsTag(ctx context.Context, arg AssignAssetsTagParams
 
 const assignInvestmentTag = `-- name: AssignInvestmentTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignInvestmentTagParams struct {
-	TagID       *uuid.UUID `json:"tag_id"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignInvestmentTag(ctx context.Context, arg AssignInvestmentTagParams) (int64, error) {
@@ -94,6 +100,7 @@ func (q *Queries) AssignInvestmentTag(ctx context.Context, arg AssignInvestmentT
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -103,15 +110,16 @@ func (q *Queries) AssignInvestmentTag(ctx context.Context, arg AssignInvestmentT
 
 const assignInvestmentsTag = `-- name: AssignInvestmentsTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignInvestmentsTagParams struct {
-	TagID       *uuid.UUID  `json:"tag_id"`
-	Column2     []uuid.UUID `json:"column_2"`
-	HouseholdID uuid.UUID   `json:"household_id"`
-	UpdatedBy   *uuid.UUID  `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	Column2     []uuid.UUID        `json:"column_2"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignInvestmentsTag(ctx context.Context, arg AssignInvestmentsTagParams) (int64, error) {
@@ -120,6 +128,7 @@ func (q *Queries) AssignInvestmentsTag(ctx context.Context, arg AssignInvestment
 		arg.Column2,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -129,15 +138,16 @@ func (q *Queries) AssignInvestmentsTag(ctx context.Context, arg AssignInvestment
 
 const assignLiabilitiesTag = `-- name: AssignLiabilitiesTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignLiabilitiesTagParams struct {
-	TagID       *uuid.UUID  `json:"tag_id"`
-	Column2     []uuid.UUID `json:"column_2"`
-	HouseholdID uuid.UUID   `json:"household_id"`
-	UpdatedBy   *uuid.UUID  `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	Column2     []uuid.UUID        `json:"column_2"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignLiabilitiesTag(ctx context.Context, arg AssignLiabilitiesTagParams) (int64, error) {
@@ -146,6 +156,7 @@ func (q *Queries) AssignLiabilitiesTag(ctx context.Context, arg AssignLiabilitie
 		arg.Column2,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -155,15 +166,16 @@ func (q *Queries) AssignLiabilitiesTag(ctx context.Context, arg AssignLiabilitie
 
 const assignLiabilityTag = `-- name: AssignLiabilityTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignLiabilityTagParams struct {
-	TagID       *uuid.UUID `json:"tag_id"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignLiabilityTag(ctx context.Context, arg AssignLiabilityTagParams) (int64, error) {
@@ -172,6 +184,7 @@ func (q *Queries) AssignLiabilityTag(ctx context.Context, arg AssignLiabilityTag
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -181,15 +194,16 @@ func (q *Queries) AssignLiabilityTag(ctx context.Context, arg AssignLiabilityTag
 
 const assignReceivableTag = `-- name: AssignReceivableTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignReceivableTagParams struct {
-	TagID       *uuid.UUID `json:"tag_id"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignReceivableTag(ctx context.Context, arg AssignReceivableTagParams) (int64, error) {
@@ -198,6 +212,7 @@ func (q *Queries) AssignReceivableTag(ctx context.Context, arg AssignReceivableT
 		arg.ID,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -207,15 +222,16 @@ func (q *Queries) AssignReceivableTag(ctx context.Context, arg AssignReceivableT
 
 const assignReceivablesTag = `-- name: AssignReceivablesTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = $5
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
 `
 
 type AssignReceivablesTagParams struct {
-	TagID       *uuid.UUID  `json:"tag_id"`
-	Column2     []uuid.UUID `json:"column_2"`
-	HouseholdID uuid.UUID   `json:"household_id"`
-	UpdatedBy   *uuid.UUID  `json:"updated_by"`
+	TagID       *uuid.UUID         `json:"tag_id"`
+	Column2     []uuid.UUID        `json:"column_2"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) AssignReceivablesTag(ctx context.Context, arg AssignReceivablesTagParams) (int64, error) {
@@ -224,6 +240,7 @@ func (q *Queries) AssignReceivablesTag(ctx context.Context, arg AssignReceivable
 		arg.Column2,
 		arg.HouseholdID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -293,18 +310,20 @@ func (q *Queries) ClearReceivableTag(ctx context.Context, arg ClearReceivableTag
 
 const createTag = `-- name: CreateTag :one
 INSERT INTO tags (
-    household_id, name, color, created_by, updated_by
+    id, household_id, name, color, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $4
+    $5, $1, $2, $3, $4, $4, $6, $6
 )
 RETURNING id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateTagParams struct {
-	HouseholdID uuid.UUID  `json:"household_id"`
-	Name        string     `json:"name"`
-	Color       string     `json:"color"`
-	CreatedBy   *uuid.UUID `json:"created_by"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Name        string             `json:"name"`
+	Color       string             `json:"color"`
+	CreatedBy   *uuid.UUID         `json:"created_by"`
+	NewID       uuid.UUID          `json:"new_id"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (Tag, error) {
@@ -313,6 +332,8 @@ func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (Tag, erro
 		arg.Name,
 		arg.Color,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 	)
 	var i Tag
 	err := row.Scan(
@@ -367,11 +388,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM asset_snapshots
         WHERE asset_id = a.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= $2::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE a.household_id = $1 AND a.deleted_at IS NULL
-      AND (a.terminated_at IS NULL OR a.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (a.terminated_at IS NULL OR a.terminated_at >= $2::date)
 
     UNION ALL
 
@@ -381,11 +402,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM liability_snapshots
         WHERE liability_id = l.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= $2::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE l.household_id = $1 AND l.deleted_at IS NULL
-      AND (l.terminated_at IS NULL OR l.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (l.terminated_at IS NULL OR l.terminated_at >= $2::date)
 
     UNION ALL
 
@@ -395,11 +416,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM receivable_snapshots
         WHERE receivable_id = r.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= $2::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE r.household_id = $1 AND r.deleted_at IS NULL
-      AND (r.terminated_at IS NULL OR r.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (r.terminated_at IS NULL OR r.terminated_at >= $2::date)
 
     UNION ALL
 
@@ -409,14 +430,19 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM investment_snapshots
         WHERE investment_id = i.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= $2::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE i.household_id = $1 AND i.deleted_at IS NULL
-      AND (i.terminated_at IS NULL OR i.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (i.terminated_at IS NULL OR i.terminated_at >= $2::date)
 ) items
 ORDER BY lower(display_name), id
 `
+
+type ListTaggableItemsByHouseholdParams struct {
+	HouseholdID uuid.UUID `json:"household_id"`
+	MonthStart  time.Time `json:"month_start"`
+}
 
 type ListTaggableItemsByHouseholdRow struct {
 	Grp          string          `json:"grp"`
@@ -437,8 +463,8 @@ type ListTaggableItemsByHouseholdRow struct {
 // currency/amount into nulls, since sqlc cannot see a LEFT JOIN null through a
 // UNION) so it can
 // be tagged before its first month is recorded.
-func (q *Queries) ListTaggableItemsByHousehold(ctx context.Context, householdID uuid.UUID) ([]ListTaggableItemsByHouseholdRow, error) {
-	rows, err := q.db.Query(ctx, listTaggableItemsByHousehold, householdID)
+func (q *Queries) ListTaggableItemsByHousehold(ctx context.Context, arg ListTaggableItemsByHouseholdParams) ([]ListTaggableItemsByHouseholdRow, error) {
+	rows, err := q.db.Query(ctx, listTaggableItemsByHousehold, arg.HouseholdID, arg.MonthStart)
 	if err != nil {
 		return nil, err
 	}
@@ -506,20 +532,26 @@ func (q *Queries) ListTagsByHousehold(ctx context.Context, householdID uuid.UUID
 
 const softDeleteTag = `-- name: SoftDeleteTag :execrows
 UPDATE tags
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteTagParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteTag(ctx context.Context, arg SoftDeleteTagParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteTag, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteTag,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -531,17 +563,18 @@ UPDATE tags
 SET name       = $3,
     color      = $4,
     updated_by = $5,
-    updated_at = now()
+    updated_at = $6
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type UpdateTagParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	Name        string     `json:"name"`
-	Color       string     `json:"color"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	Name        string             `json:"name"`
+	Color       string             `json:"color"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, error) {
@@ -551,6 +584,7 @@ func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, erro
 		arg.Name,
 		arg.Color,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Tag
 	err := row.Scan(

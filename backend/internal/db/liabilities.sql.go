@@ -10,38 +10,41 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
 const createLiability = `-- name: CreateLiability :one
 INSERT INTO liabilities (
-    household_id, display_name, description, subtype,
+    id, household_id, display_name, description, subtype,
     ownership_type, sole_owner_user_id, native_currency,
     counterparty_name, principal, interest_rate,
     term_months, start_date, maturity_date,
-    created_by, updated_by, entry_type
+    created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15
+    $16, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $17, $17
 )
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, principal, interest_rate, term_months, start_date, maturity_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type CreateLiabilityParams struct {
-	HouseholdID      uuid.UUID        `json:"household_id"`
-	DisplayName      string           `json:"display_name"`
-	Description      *string          `json:"description"`
-	Subtype          string           `json:"subtype"`
-	OwnershipType    string           `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"`
-	NativeCurrency   string           `json:"native_currency"`
-	CounterpartyName string           `json:"counterparty_name"`
-	Principal        *decimal.Decimal `json:"principal"`
-	InterestRate     *decimal.Decimal `json:"interest_rate"`
-	TermMonths       *int32           `json:"term_months"`
-	StartDate        *time.Time       `json:"start_date"`
-	MaturityDate     *time.Time       `json:"maturity_date"`
-	CreatedBy        *uuid.UUID       `json:"created_by"`
-	EntryType        string           `json:"entry_type"`
+	HouseholdID      uuid.UUID          `json:"household_id"`
+	DisplayName      string             `json:"display_name"`
+	Description      *string            `json:"description"`
+	Subtype          string             `json:"subtype"`
+	OwnershipType    string             `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
+	NativeCurrency   string             `json:"native_currency"`
+	CounterpartyName string             `json:"counterparty_name"`
+	Principal        *decimal.Decimal   `json:"principal"`
+	InterestRate     *decimal.Decimal   `json:"interest_rate"`
+	TermMonths       *int32             `json:"term_months"`
+	StartDate        *time.Time         `json:"start_date"`
+	MaturityDate     *time.Time         `json:"maturity_date"`
+	CreatedBy        *uuid.UUID         `json:"created_by"`
+	EntryType        string             `json:"entry_type"`
+	NewID            uuid.UUID          `json:"new_id"`
+	Now              pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateLiability(ctx context.Context, arg CreateLiabilityParams) (Liability, error) {
@@ -61,6 +64,8 @@ func (q *Queries) CreateLiability(ctx context.Context, arg CreateLiabilityParams
 		arg.MaturityDate,
 		arg.CreatedBy,
 		arg.EntryType,
+		arg.NewID,
+		arg.Now,
 	)
 	var i Liability
 	err := row.Scan(
@@ -141,7 +146,7 @@ FROM liabilities
 WHERE household_id = $1
   AND ($2::text IS NULL OR subtype = $2::text)
   AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 type ListLiabilitiesByHouseholdParams struct {
@@ -198,20 +203,26 @@ const restoreLiability = `-- name: RestoreLiability :execrows
 UPDATE liabilities
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreLiabilityParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreLiability undoes a position delete (ADR-0058 §2); its cascaded
 // snapshots are restored first, in the same transaction.
 func (q *Queries) RestoreLiability(ctx context.Context, arg RestoreLiabilityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreLiability, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, restoreLiability,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -220,20 +231,26 @@ func (q *Queries) RestoreLiability(ctx context.Context, arg RestoreLiabilityPara
 
 const softDeleteLiability = `-- name: SoftDeleteLiability :execrows
 UPDATE liabilities
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteLiabilityParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteLiability(ctx context.Context, arg SoftDeleteLiabilityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteLiability, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteLiability,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -256,26 +273,27 @@ SET display_name       = $3,
     -- Editable after the fact — the only remedy for a mis-declared birth
     -- (ADR-0053 §3); see the note on UpdateAsset for why COALESCE.
     entry_type         = COALESCE($14::text, entry_type),
-    updated_at         = now()
+    updated_at         = $15
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, principal, interest_rate, term_months, start_date, maturity_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateLiabilityParams struct {
-	ID               uuid.UUID        `json:"id"`
-	HouseholdID      uuid.UUID        `json:"household_id"`
-	DisplayName      string           `json:"display_name"`
-	Description      *string          `json:"description"`
-	OwnershipType    string           `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID       `json:"sole_owner_user_id"`
-	CounterpartyName string           `json:"counterparty_name"`
-	Principal        *decimal.Decimal `json:"principal"`
-	InterestRate     *decimal.Decimal `json:"interest_rate"`
-	TermMonths       *int32           `json:"term_months"`
-	StartDate        *time.Time       `json:"start_date"`
-	MaturityDate     *time.Time       `json:"maturity_date"`
-	UpdatedBy        *uuid.UUID       `json:"updated_by"`
-	EntryType        *string          `json:"entry_type"`
+	ID               uuid.UUID          `json:"id"`
+	HouseholdID      uuid.UUID          `json:"household_id"`
+	DisplayName      string             `json:"display_name"`
+	Description      *string            `json:"description"`
+	OwnershipType    string             `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
+	CounterpartyName string             `json:"counterparty_name"`
+	Principal        *decimal.Decimal   `json:"principal"`
+	InterestRate     *decimal.Decimal   `json:"interest_rate"`
+	TermMonths       *int32             `json:"term_months"`
+	StartDate        *time.Time         `json:"start_date"`
+	MaturityDate     *time.Time         `json:"maturity_date"`
+	UpdatedBy        *uuid.UUID         `json:"updated_by"`
+	EntryType        *string            `json:"entry_type"`
+	Now              pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateLiability(ctx context.Context, arg UpdateLiabilityParams) (Liability, error) {
@@ -294,6 +312,7 @@ func (q *Queries) UpdateLiability(ctx context.Context, arg UpdateLiabilityParams
 		arg.MaturityDate,
 		arg.UpdatedBy,
 		arg.EntryType,
+		arg.Now,
 	)
 	var i Liability
 	err := row.Scan(
@@ -331,18 +350,19 @@ SET status           = $3,
     terminated_at    = $4,
     termination_note = $5,
     updated_by       = $6,
-    updated_at       = now()
+    updated_at       = $7
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, principal, interest_rate, term_months, start_date, maturity_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateLiabilityLifecycleParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	Status          string     `json:"status"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TerminationNote *string    `json:"termination_note"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	Status          string             `json:"status"`
+	TerminatedAt    *time.Time         `json:"terminated_at"`
+	TerminationNote *string            `json:"termination_note"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateLiabilityLifecycle(ctx context.Context, arg UpdateLiabilityLifecycleParams) (Liability, error) {
@@ -353,6 +373,7 @@ func (q *Queries) UpdateLiabilityLifecycle(ctx context.Context, arg UpdateLiabil
 		arg.TerminatedAt,
 		arg.TerminationNote,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Liability
 	err := row.Scan(

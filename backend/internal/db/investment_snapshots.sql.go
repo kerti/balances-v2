@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -17,7 +18,7 @@ const cascadeRestoreInvestmentSnapshots = `-- name: CascadeRestoreInvestmentSnap
 UPDATE investment_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments p
 WHERE s.investment_id = $1
   AND s.investment_id = p.id
@@ -27,19 +28,25 @@ WHERE s.investment_id = $1
 `
 
 type CascadeRestoreInvestmentSnapshotsParams struct {
-	InvestmentID uuid.UUID  `json:"investment_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	InvestmentID uuid.UUID          `json:"investment_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeRestoreInvestmentSnapshots is the child half of a position undo-delete. It
 // restores exactly the snapshots the position delete cascaded: those whose
-// `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+// `deleted_at` equals the parent's (both stamped from one clock reading). A
 // snapshot the user deleted or replaced earlier carries a different timestamp
 // and stays archived. Runs *before* the parent UPDATE, while the parent is still
 // deleted: the mirror of CascadeSoftDeleteInvestmentSnapshots.
 func (q *Queries) CascadeRestoreInvestmentSnapshots(ctx context.Context, arg CascadeRestoreInvestmentSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentSnapshots, arg.InvestmentID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentSnapshots,
+		arg.InvestmentID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -48,9 +55,9 @@ func (q *Queries) CascadeRestoreInvestmentSnapshots(ctx context.Context, arg Cas
 
 const cascadeSoftDeleteInvestmentSnapshots = `-- name: CascadeSoftDeleteInvestmentSnapshots :execrows
 UPDATE investment_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE s.investment_id = $1
   AND s.investment_id = i.id
@@ -60,9 +67,10 @@ WHERE s.investment_id = $1
 `
 
 type CascadeSoftDeleteInvestmentSnapshotsParams struct {
-	InvestmentID uuid.UUID  `json:"investment_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	InvestmentID uuid.UUID          `json:"investment_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeSoftDeleteInvestmentSnapshots tombstones every live snapshot of one
@@ -71,7 +79,12 @@ type CascadeSoftDeleteInvestmentSnapshotsParams struct {
 // Investment is the one group with a second child table; the cascade is only
 // complete alongside CascadeSoftDeleteInvestmentTransactions.
 func (q *Queries) CascadeSoftDeleteInvestmentSnapshots(ctx context.Context, arg CascadeSoftDeleteInvestmentSnapshotsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentSnapshots, arg.InvestmentID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentSnapshots,
+		arg.InvestmentID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -83,32 +96,34 @@ const createInvestmentSnapshot = `-- name: CreateInvestmentSnapshot :one
 WITH owned_investment AS (
     SELECT i.id AS iid
     FROM investments i
-    WHERE i.id = $1 AND i.household_id = $12::uuid AND i.deleted_at IS NULL
+    WHERE i.id = $1 AND i.household_id = $14::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_snapshots (
-    investment_id, year_month, amount, currency,
+    id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
-    created_by, updated_by, supersedes
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11
+SELECT $11, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $12, $13, $13
 FROM owned_investment
 RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	YearMonth       time.Time        `json:"year_month"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	CreatedBy       *uuid.UUID       `json:"created_by"`
-	Supersedes      *uuid.UUID       `json:"supersedes"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
+	ID              uuid.UUID          `json:"id"`
+	YearMonth       time.Time          `json:"year_month"`
+	Amount          decimal.Decimal    `json:"amount"`
+	Currency        string             `json:"currency"`
+	Quantity        *decimal.Decimal   `json:"quantity"`
+	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
+	AsOfDate        *time.Time         `json:"as_of_date"`
+	Description     *string            `json:"description"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	NewID           uuid.UUID          `json:"new_id"`
+	Supersedes      *uuid.UUID         `json:"supersedes"`
+	Now             pgtype.Timestamptz `json:"now"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
 }
 
 // All snapshot queries verify the parent investment belongs to the requesting
@@ -130,7 +145,9 @@ func (q *Queries) CreateInvestmentSnapshot(ctx context.Context, arg CreateInvest
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
 		arg.Supersedes,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i InvestmentSnapshot
@@ -831,23 +848,29 @@ const restoreInvestmentSnapshot = `-- name: RestoreInvestmentSnapshot :execrows
 UPDATE investment_snapshots s
 SET deleted_at = NULL,
     updated_by = $1,
-    updated_at = now()
+    updated_at = $2
 FROM investments i
-WHERE s.id = $2
+WHERE s.id = $3
   AND s.investment_id = i.id
-  AND i.household_id = $3::uuid
+  AND i.household_id = $4::uuid
   AND i.deleted_at IS NULL
   AND s.deleted_at IS NOT NULL
 `
 
 type RestoreInvestmentSnapshotParams struct {
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
 }
 
 func (q *Queries) RestoreInvestmentSnapshot(ctx context.Context, arg RestoreInvestmentSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInvestmentSnapshot, arg.UpdatedBy, arg.ID, arg.HouseholdID)
+	result, err := q.db.Exec(ctx, restoreInvestmentSnapshot,
+		arg.UpdatedBy,
+		arg.Now,
+		arg.ID,
+		arg.HouseholdID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -856,9 +879,9 @@ func (q *Queries) RestoreInvestmentSnapshot(ctx context.Context, arg RestoreInve
 
 const softDeleteInvestmentSnapshot = `-- name: SoftDeleteInvestmentSnapshot :execrows
 UPDATE investment_snapshots s
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE s.id = $1
   AND s.investment_id = i.id
@@ -868,13 +891,19 @@ WHERE s.id = $1
 `
 
 type SoftDeleteInvestmentSnapshotParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestmentSnapshot(ctx context.Context, arg SoftDeleteInvestmentSnapshotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestmentSnapshot, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteInvestmentSnapshot,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -891,7 +920,7 @@ SET amount           = $3,
     as_of_date       = $8,
     description      = $9,
     updated_by       = $10,
-    updated_at       = now()
+    updated_at       = $11
 FROM investments i
 WHERE s.id = $1
   AND s.investment_id = i.id
@@ -902,16 +931,17 @@ RETURNING s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity,
 `
 
 type UpdateInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	UpdatedBy       *uuid.UUID       `json:"updated_by"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	Amount          decimal.Decimal    `json:"amount"`
+	Currency        string             `json:"currency"`
+	Quantity        *decimal.Decimal   `json:"quantity"`
+	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
+	AsOfDate        *time.Time         `json:"as_of_date"`
+	Description     *string            `json:"description"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentSnapshot(ctx context.Context, arg UpdateInvestmentSnapshotParams) (InvestmentSnapshot, error) {
@@ -926,6 +956,7 @@ func (q *Queries) UpdateInvestmentSnapshot(ctx context.Context, arg UpdateInvest
 		arg.AsOfDate,
 		arg.Description,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i InvestmentSnapshot
 	err := row.Scan(
@@ -953,15 +984,15 @@ const upsertInvestmentSnapshot = `-- name: UpsertInvestmentSnapshot :one
 WITH owned_investment AS (
     SELECT i.id AS iid
     FROM investments i
-    WHERE i.id = $1 AND i.household_id = $11::uuid AND i.deleted_at IS NULL
+    WHERE i.id = $1 AND i.household_id = $13::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_snapshots (
-    investment_id, year_month, amount, currency,
+    id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
-    created_by, updated_by
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10
+SELECT $11, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $12, $12
 FROM owned_investment
 ON CONFLICT (investment_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -973,22 +1004,24 @@ DO UPDATE SET
     as_of_date       = EXCLUDED.as_of_date,
     description      = EXCLUDED.description,
     updated_by       = EXCLUDED.updated_by,
-    updated_at       = now()
+    updated_at       = $12
 RETURNING id, investment_id, year_month, amount, currency, quantity, price_per_unit, accrued_interest, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertInvestmentSnapshotParams struct {
-	ID              uuid.UUID        `json:"id"`
-	YearMonth       time.Time        `json:"year_month"`
-	Amount          decimal.Decimal  `json:"amount"`
-	Currency        string           `json:"currency"`
-	Quantity        *decimal.Decimal `json:"quantity"`
-	PricePerUnit    *decimal.Decimal `json:"price_per_unit"`
-	AccruedInterest *decimal.Decimal `json:"accrued_interest"`
-	AsOfDate        *time.Time       `json:"as_of_date"`
-	Description     *string          `json:"description"`
-	CreatedBy       *uuid.UUID       `json:"created_by"`
-	HouseholdID     uuid.UUID        `json:"household_id"`
+	ID              uuid.UUID          `json:"id"`
+	YearMonth       time.Time          `json:"year_month"`
+	Amount          decimal.Decimal    `json:"amount"`
+	Currency        string             `json:"currency"`
+	Quantity        *decimal.Decimal   `json:"quantity"`
+	PricePerUnit    *decimal.Decimal   `json:"price_per_unit"`
+	AccruedInterest *decimal.Decimal   `json:"accrued_interest"`
+	AsOfDate        *time.Time         `json:"as_of_date"`
+	Description     *string            `json:"description"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
+	NewID           uuid.UUID          `json:"new_id"`
+	Now             pgtype.Timestamptz `json:"now"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
 }
 
 // UpsertInvestmentSnapshot inserts a snapshot or, when one already exists for
@@ -1010,6 +1043,8 @@ func (q *Queries) UpsertInvestmentSnapshot(ctx context.Context, arg UpsertInvest
 		arg.AsOfDate,
 		arg.Description,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i InvestmentSnapshot

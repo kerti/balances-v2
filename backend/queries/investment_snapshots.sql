@@ -13,12 +13,12 @@ WITH owned_investment AS (
     WHERE i.id = $1 AND i.household_id = sqlc.arg('household_id')::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_snapshots (
-    investment_id, year_month, amount, currency,
+    id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
-    created_by, updated_by, supersedes
+    created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, sqlc.narg('supersedes')
+SELECT sqlc.arg(new_id), owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, sqlc.narg('supersedes'), sqlc.arg(now), sqlc.arg(now)
 FROM owned_investment
 RETURNING *;
 
@@ -51,7 +51,7 @@ SET amount           = $3,
     as_of_date       = $8,
     description      = $9,
     updated_by       = $10,
-    updated_at       = now()
+    updated_at       = sqlc.arg(now)
 FROM investments i
 WHERE s.id = $1
   AND s.investment_id = i.id
@@ -79,9 +79,9 @@ ORDER BY investment_id, year_month;
 
 -- name: SoftDeleteInvestmentSnapshot :execrows
 UPDATE investment_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE s.id = $1
   AND s.investment_id = i.id
@@ -96,9 +96,9 @@ WHERE s.id = $1
 -- complete alongside CascadeSoftDeleteInvestmentTransactions.
 -- name: CascadeSoftDeleteInvestmentSnapshots :execrows
 UPDATE investment_snapshots s
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE s.investment_id = $1
   AND s.investment_id = i.id
@@ -120,12 +120,12 @@ WITH owned_investment AS (
     WHERE i.id = $1 AND i.household_id = sqlc.arg('household_id')::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_snapshots (
-    investment_id, year_month, amount, currency,
+    id, investment_id, year_month, amount, currency,
     quantity, price_per_unit, accrued_interest,
     as_of_date, description,
-    created_by, updated_by
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10
+SELECT sqlc.arg(new_id), owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, sqlc.arg(now), sqlc.arg(now)
 FROM owned_investment
 ON CONFLICT (investment_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
@@ -137,7 +137,7 @@ DO UPDATE SET
     as_of_date       = EXCLUDED.as_of_date,
     description      = EXCLUDED.description,
     updated_by       = EXCLUDED.updated_by,
-    updated_at       = now()
+    updated_at       = sqlc.arg(now)
 RETURNING *;
 
 -- ----- bulk monthly-entry, qty×price shape (ADR-0046, #423) ------------------
@@ -313,7 +313,7 @@ WHERE s.investment_id = sqlc.arg('investment_id')
 UPDATE investment_snapshots s
 SET deleted_at = NULL,
     updated_by = sqlc.arg('updated_by'),
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments i
 WHERE s.id = sqlc.arg('id')
   AND s.investment_id = i.id
@@ -333,7 +333,7 @@ WHERE s.id = $1
 
 -- CascadeRestoreInvestmentSnapshots is the child half of a position undo-delete. It
 -- restores exactly the snapshots the position delete cascaded: those whose
--- `deleted_at` equals the parent's (both stamped by one transaction's now()). A
+-- `deleted_at` equals the parent's (both stamped from one clock reading). A
 -- snapshot the user deleted or replaced earlier carries a different timestamp
 -- and stays archived. Runs *before* the parent UPDATE, while the parent is still
 -- deleted: the mirror of CascadeSoftDeleteInvestmentSnapshots.
@@ -341,7 +341,7 @@ WHERE s.id = $1
 UPDATE investment_snapshots s
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 FROM investments p
 WHERE s.investment_id = $1
   AND s.investment_id = p.id

@@ -29,7 +29,7 @@ WHERE household_id = $1 AND (year_month < $2 OR year_month > $3);
 
 -- name: UpsertMonthlyReport :one
 INSERT INTO monthly_reports (
-    household_id, year_month, generated_at,
+    id, household_id, year_month, generated_at,
     nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments,
     earned_income_total, earned_income_salary, earned_income_business,
     earned_income_rental, earned_income_pension, earned_income_gift, earned_income_tax_refund,
@@ -51,7 +51,7 @@ INSERT INTO monthly_reports (
     write_offs, write_off_positions, unsettled_terminations,
     tracking_changes, tracking_change_positions
 ) VALUES (
-    $1, $2, now(),
+    sqlc.arg(new_id), $1, $2, sqlc.arg(now),
     $3, $4, $5, $6, $7,
     $8, $9, $10, $11, $12, $13, $14, $15, $16,
     $17, $18, $19, $20, $21, $22,
@@ -70,7 +70,7 @@ INSERT INTO monthly_reports (
     $51, $52
 )
 ON CONFLICT (household_id, year_month) DO UPDATE SET
-    generated_at                   = now(),
+    generated_at                   = sqlc.arg(now),
     nw_total                       = EXCLUDED.nw_total,
     nw_assets                      = EXCLUDED.nw_assets,
     nw_liabilities                 = EXCLUDED.nw_liabilities,
@@ -156,7 +156,7 @@ SELECT COALESCE(GREATEST(
     (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1),
     (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1),
     (SELECT MAX(updated_at) FROM households   WHERE id = $1)
-), to_timestamp(0))::timestamptz AS max_updated_at;
+), '1970-01-01 00:00:00+00'::timestamptz)::timestamptz AS max_updated_at;
 
 -- ----- engine inputs: positions (lifecycle + ownership) -------------------
 -- terminated_at NULL => active (biconditional CHECK, migration 00012); the

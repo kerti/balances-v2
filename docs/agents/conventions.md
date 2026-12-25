@@ -28,6 +28,24 @@ Not ADRs because they're tactical, but load-bearing:
 - **Transaction wrapping.** No `pool.Begin` in `Create{Liability|Receivable}` (no extension table to
   also write). **Wrap when there is** (e.g. `CreateBankAccount` writes assets + bank_account_details).
   Applies to all five investment subtypes.
+- **Instants and ids come from Go, one clock reading per unit of work** (ADR-0060 R2). No query reads
+  `now()` or `CURRENT_DATE` or relies on a `DEFAULT now()` / `gen_random_uuid()`: every `INSERT` supplies
+  its `id` (`uuid.New()`) and its `created_at` / `updated_at`, every `UPDATE` that stamps an instant takes
+  it as the `now` parameter, and `queries_guard_test.go` (`internal/dbtx`) fails a query that does not.
+  **Open a transaction with `dbtx.Begin(ctx, pool, clock)`, never `pool.Begin`, and hand `tx.Now` to
+  every statement in it**: the helper begins first and reads the clock once afterwards (on Postgres the
+  "lock" is the begin; `BEGIN IMMEDIATE` takes its place in the swap, and a reading taken *before* a wait for
+  the lock would date a row earlier than one a competing transaction committed meanwhile). Never call the
+  clock a second time inside a unit: the cascade-undo queries (`s.deleted_at = p.deleted_at`) and
+  `archivedWith` (a displaced Snapshot's `deleted_at` equals its replacement's `created_at`) find rows by
+  the **identical** instant. A helper called from inside a unit takes `now` as a parameter (see
+  `snapshotUndoOps`, `closeSnapshotOps`, `assignTag`); a single-statement write reads `r.clock.Now()` once.
+  A fixture or test that calls the generated queries directly passes `testutil.Now()`. Repos take
+  `repo.WithClock(fn)` (default `time.Now`); a fake clock advances once per reading, so "once per unit of
+  work" is checkable. Instants are coarse (milliseconds after the swap), so equal instants are ordinary:
+  every `ORDER BY` on an instant ends in `, id`, and a staleness check counts equality as stale
+  (`needsRegen`). "This month" is `currentMonthIn`: the first of the month at the clock in the requesting
+  User's `time_zone`, never the database session's.
 - **Snapshot UI is split by shape (three forks).** Amount-only (asset, liability, receivable) →
   `Create/EditSnapshotDialog` + `SnapshotRow`. Quantity+price (stock, mutual_fund, gold) →
   `Create/EditQuantityPriceSnapshotDialog` + `QuantityPriceSnapshotRow`. Accrued-interest (bond,

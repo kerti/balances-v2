@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -37,20 +38,27 @@ func (q *Queries) CountForeignCurrencyPositions(ctx context.Context, arg CountFo
 
 const createHousehold = `-- name: CreateHousehold :one
 INSERT INTO households (
-    display_name, reporting_currency
+    id, display_name, reporting_currency, created_at, updated_at
 ) VALUES (
-    $1, $2
+    $3, $1, $2, $4, $4
 )
 RETURNING id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 `
 
 type CreateHouseholdParams struct {
-	DisplayName       string `json:"display_name"`
-	ReportingCurrency string `json:"reporting_currency"`
+	DisplayName       string             `json:"display_name"`
+	ReportingCurrency string             `json:"reporting_currency"`
+	NewID             uuid.UUID          `json:"new_id"`
+	Now               pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams) (Household, error) {
-	row := q.db.QueryRow(ctx, createHousehold, arg.DisplayName, arg.ReportingCurrency)
+	row := q.db.QueryRow(ctx, createHousehold,
+		arg.DisplayName,
+		arg.ReportingCurrency,
+		arg.NewID,
+		arg.Now,
+	)
 	var i Household
 	err := row.Scan(
 		&i.ID,
@@ -98,18 +106,19 @@ SET display_name             = $2,
     multi_currency_enabled   = $4,
     assumed_annual_inflation = $5,
     updated_by               = $6,
-    updated_at               = now()
+    updated_at               = $7
 WHERE id = $1 AND deleted_at IS NULL
 RETURNING id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 `
 
 type UpdateHouseholdSettingsParams struct {
-	ID                     uuid.UUID       `json:"id"`
-	DisplayName            string          `json:"display_name"`
-	ReportingCurrency      string          `json:"reporting_currency"`
-	MultiCurrencyEnabled   bool            `json:"multi_currency_enabled"`
-	AssumedAnnualInflation decimal.Decimal `json:"assumed_annual_inflation"`
-	UpdatedBy              *uuid.UUID      `json:"updated_by"`
+	ID                     uuid.UUID          `json:"id"`
+	DisplayName            string             `json:"display_name"`
+	ReportingCurrency      string             `json:"reporting_currency"`
+	MultiCurrencyEnabled   bool               `json:"multi_currency_enabled"`
+	AssumedAnnualInflation decimal.Decimal    `json:"assumed_annual_inflation"`
+	UpdatedBy              *uuid.UUID         `json:"updated_by"`
+	Now                    pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateHouseholdSettings(ctx context.Context, arg UpdateHouseholdSettingsParams) (Household, error) {
@@ -120,6 +129,7 @@ func (q *Queries) UpdateHouseholdSettings(ctx context.Context, arg UpdateHouseho
 		arg.MultiCurrencyEnabled,
 		arg.AssumedAnnualInflation,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Household
 	err := row.Scan(

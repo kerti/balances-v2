@@ -14,6 +14,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -78,6 +79,7 @@ func validDemoResetToken(r *http.Request, want string) bool {
 // wipe+reseed. A failure here only ever affects the demo (recoverable by
 // re-running the reset), never a real Household.
 func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, hid uuid.UUID, email, password string) error {
+	now := dbtx.Clock(nil).Now()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("demo reset: begin wipe tx: %w", err)
@@ -93,6 +95,8 @@ func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, 
 	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       "Demo Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               now,
 	})
 	if err != nil {
 		return fmt.Errorf("demo reset: create household: %w", err)
@@ -108,6 +112,7 @@ func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, 
 		ReportingCurrency:      household.ReportingCurrency,
 		MultiCurrencyEnabled:   true,
 		AssumedAnnualInflation: household.AssumedAnnualInflation,
+		Now:                    now,
 	}); err != nil {
 		return fmt.Errorf("demo reset: enable multi-currency: %w", err)
 	}
@@ -122,6 +127,8 @@ func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, 
 		Email:       email,
 		Locale:      "en-GB",
 		TimeZone:    demoTimeZone,
+		NewID:       uuid.New(),
+		Now:         now,
 	})
 	if err != nil {
 		return fmt.Errorf("demo reset: create demo user: %w", err)
@@ -129,6 +136,7 @@ func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, 
 	if _, err := q.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 		UserID:       demoUser.ID,
 		PasswordHash: hash,
+		Now:          now,
 	}); err != nil {
 		return fmt.Errorf("demo reset: set demo credential: %w", err)
 	}
@@ -144,6 +152,8 @@ func resetDemoHousehold(ctx context.Context, pool *pgxpool.Pool, q *db.Queries, 
 		Locale:      "en-GB",
 		TimeZone:    demoTimeZone,
 		CreatedBy:   &demoUser.ID,
+		NewID:       uuid.New(),
+		Now:         now,
 	})
 	if err != nil {
 		return fmt.Errorf("demo reset: create second member: %w", err)

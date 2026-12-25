@@ -193,7 +193,7 @@ func replaceAssetSnapshot(ctx context.Context, qtx *db.Queries, user uuid.UUID, 
 		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{
-			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user,
+			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
 		if err != nil {
 			return db.AssetSnapshot{}, nil, 0, fmt.Errorf("archive asset snapshot: %w", err)
@@ -230,7 +230,7 @@ func replaceLiabilitySnapshot(ctx context.Context, qtx *db.Queries, user uuid.UU
 		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{
-			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user,
+			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
 		if err != nil {
 			return db.LiabilitySnapshot{}, nil, 0, fmt.Errorf("archive liability snapshot: %w", err)
@@ -266,7 +266,7 @@ func replaceReceivableSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{
-			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user,
+			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
 		if err != nil {
 			return db.ReceivableSnapshot{}, nil, 0, fmt.Errorf("archive receivable snapshot: %w", err)
@@ -302,7 +302,7 @@ func replaceInvestmentSnapshot(ctx context.Context, qtx *db.Queries, user uuid.U
 		}
 		p.Supersedes = carriedSupersedes(cur.Supersedes, p.Amount)
 		rows, err := qtx.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{
-			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user,
+			ID: cur.ID, HouseholdID: p.HouseholdID, UpdatedBy: &user, Now: p.Now,
 		})
 		if err != nil {
 			return db.InvestmentSnapshot{}, nil, 0, fmt.Errorf("archive investment snapshot: %w", err)

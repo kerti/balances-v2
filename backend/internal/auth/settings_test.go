@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 func TestHandleUpdateHouseholdSettings(t *testing.T) {
@@ -73,6 +75,8 @@ func TestHandleUpdateHouseholdSettings(t *testing.T) {
 			HouseholdID: h.user.HouseholdID, DisplayName: "USD acct", Subtype: "bank_account",
 			OwnershipType: "joint", NativeCurrency: "USD", CreatedBy: &h.user.ID,
 			EntryType: "acquired",
+			NewID:     uuid.New(),
+			Now:       testutil.Now(),
 		}); err != nil {
 			t.Fatalf("seed USD asset: %v", err)
 		}

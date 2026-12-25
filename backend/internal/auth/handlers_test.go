@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // covers: INV-AUTH-02
@@ -107,6 +109,8 @@ func TestHandleListHouseholdMembers(t *testing.T) {
 		Locale:      "id-ID",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &h.user.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed second household member: %v", err)
@@ -147,6 +151,8 @@ func TestHandleListHouseholdMembers(t *testing.T) {
 		carolHH, err := carolQ.CreateHousehold(context.Background(), db.CreateHouseholdParams{
 			DisplayName:       "Carol's Household",
 			ReportingCurrency: "IDR",
+			NewID:             uuid.New(),
+			Now:               testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("create carol household: %v", err)
@@ -158,6 +164,8 @@ func TestHandleListHouseholdMembers(t *testing.T) {
 			GoogleSub:   "test-sub-carol",
 			Locale:      "id-ID",
 			TimeZone:    "Asia/Jakarta",
+			NewID:       uuid.New(),
+			Now:         testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("create carol: %v", err)
@@ -182,6 +190,7 @@ func TestHandleLogout(t *testing.T) {
 			ID:        HashToken(sessionID),
 			UserID:    h.user.ID,
 			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(30 * time.Minute), Valid: true},
+			Now:       testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("seed session: %v", err)

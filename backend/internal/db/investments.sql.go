@@ -10,31 +10,34 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createInvestment = `-- name: CreateInvestment :one
 INSERT INTO investments (
-    household_id, display_name, description, subtype,
+    id, household_id, display_name, description, subtype,
     ownership_type, sole_owner_user_id, native_currency, risk_profile,
-    rolled_from_investment_id, created_by, updated_by, entry_type
+    rolled_from_investment_id, created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11
+    $12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $13, $13
 )
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, risk_profile, rolled_from_investment_id, tag_id, entry_type
 `
 
 type CreateInvestmentParams struct {
-	HouseholdID            uuid.UUID  `json:"household_id"`
-	DisplayName            string     `json:"display_name"`
-	Description            *string    `json:"description"`
-	Subtype                string     `json:"subtype"`
-	OwnershipType          string     `json:"ownership_type"`
-	SoleOwnerUserID        *uuid.UUID `json:"sole_owner_user_id"`
-	NativeCurrency         string     `json:"native_currency"`
-	RiskProfile            string     `json:"risk_profile"`
-	RolledFromInvestmentID *uuid.UUID `json:"rolled_from_investment_id"`
-	CreatedBy              *uuid.UUID `json:"created_by"`
-	EntryType              string     `json:"entry_type"`
+	HouseholdID            uuid.UUID          `json:"household_id"`
+	DisplayName            string             `json:"display_name"`
+	Description            *string            `json:"description"`
+	Subtype                string             `json:"subtype"`
+	OwnershipType          string             `json:"ownership_type"`
+	SoleOwnerUserID        *uuid.UUID         `json:"sole_owner_user_id"`
+	NativeCurrency         string             `json:"native_currency"`
+	RiskProfile            string             `json:"risk_profile"`
+	RolledFromInvestmentID *uuid.UUID         `json:"rolled_from_investment_id"`
+	CreatedBy              *uuid.UUID         `json:"created_by"`
+	EntryType              string             `json:"entry_type"`
+	NewID                  uuid.UUID          `json:"new_id"`
+	Now                    pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateInvestment(ctx context.Context, arg CreateInvestmentParams) (Investment, error) {
@@ -50,6 +53,8 @@ func (q *Queries) CreateInvestment(ctx context.Context, arg CreateInvestmentPara
 		arg.RolledFromInvestmentID,
 		arg.CreatedBy,
 		arg.EntryType,
+		arg.NewID,
+		arg.Now,
 	)
 	var i Investment
 	err := row.Scan(
@@ -121,7 +126,7 @@ SELECT id, display_name FROM investments
 WHERE rolled_from_investment_id = $1
   AND household_id = $2
   AND deleted_at IS NULL
-ORDER BY created_at
+ORDER BY created_at, id
 LIMIT 1
 `
 
@@ -152,7 +157,7 @@ FROM investments
 WHERE household_id = $1
   AND ($2::text IS NULL OR subtype = $2::text)
   AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 type ListInvestmentsByHouseholdParams struct {
@@ -205,15 +210,16 @@ const restoreInvestment = `-- name: RestoreInvestment :execrows
 UPDATE investments
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $5
 WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL
 `
 
 type RestoreInvestmentParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
-	Subtype     string     `json:"subtype"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Subtype     string             `json:"subtype"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreInvestment undoes a position delete (ADR-0058 §2). The subtype is part
@@ -226,6 +232,7 @@ func (q *Queries) RestoreInvestment(ctx context.Context, arg RestoreInvestmentPa
 		arg.HouseholdID,
 		arg.UpdatedBy,
 		arg.Subtype,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -237,16 +244,17 @@ const setRolloverSource = `-- name: SetRolloverSource :one
 UPDATE investments
 SET rolled_from_investment_id = $3,
     updated_by                = $4,
-    updated_at                = now()
+    updated_at                = $5
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, risk_profile, rolled_from_investment_id, tag_id, entry_type
 `
 
 type SetRolloverSourceParams struct {
-	ID                     uuid.UUID  `json:"id"`
-	HouseholdID            uuid.UUID  `json:"household_id"`
-	RolledFromInvestmentID *uuid.UUID `json:"rolled_from_investment_id"`
-	UpdatedBy              *uuid.UUID `json:"updated_by"`
+	ID                     uuid.UUID          `json:"id"`
+	HouseholdID            uuid.UUID          `json:"household_id"`
+	RolledFromInvestmentID *uuid.UUID         `json:"rolled_from_investment_id"`
+	UpdatedBy              *uuid.UUID         `json:"updated_by"`
+	Now                    pgtype.Timestamptz `json:"now"`
 }
 
 // Stamps an existing investment's rolled_from_investment_id, the manual
@@ -260,6 +268,7 @@ func (q *Queries) SetRolloverSource(ctx context.Context, arg SetRolloverSourcePa
 		arg.HouseholdID,
 		arg.RolledFromInvestmentID,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Investment
 	err := row.Scan(
@@ -289,20 +298,26 @@ func (q *Queries) SetRolloverSource(ctx context.Context, arg SetRolloverSourcePa
 
 const softDeleteInvestment = `-- name: SoftDeleteInvestment :execrows
 UPDATE investments
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteInvestmentParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestment(ctx context.Context, arg SoftDeleteInvestmentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestment, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteInvestment,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -320,21 +335,22 @@ SET display_name       = $3,
     -- Editable after the fact — the only remedy for a mis-declared birth
     -- (ADR-0053 §3); see the note on UpdateAsset for why COALESCE.
     entry_type         = COALESCE($9::text, entry_type),
-    updated_at         = now()
+    updated_at         = $10
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, risk_profile, rolled_from_investment_id, tag_id, entry_type
 `
 
 type UpdateInvestmentParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	DisplayName     string     `json:"display_name"`
-	Description     *string    `json:"description"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	RiskProfile     string     `json:"risk_profile"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
-	EntryType       *string    `json:"entry_type"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	DisplayName     string             `json:"display_name"`
+	Description     *string            `json:"description"`
+	OwnershipType   string             `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID         `json:"sole_owner_user_id"`
+	RiskProfile     string             `json:"risk_profile"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	EntryType       *string            `json:"entry_type"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateInvestment(ctx context.Context, arg UpdateInvestmentParams) (Investment, error) {
@@ -348,6 +364,7 @@ func (q *Queries) UpdateInvestment(ctx context.Context, arg UpdateInvestmentPara
 		arg.RiskProfile,
 		arg.UpdatedBy,
 		arg.EntryType,
+		arg.Now,
 	)
 	var i Investment
 	err := row.Scan(
@@ -381,18 +398,19 @@ SET status           = $3,
     terminated_at    = $4,
     termination_note = $5,
     updated_by       = $6,
-    updated_at       = now()
+    updated_at       = $7
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, risk_profile, rolled_from_investment_id, tag_id, entry_type
 `
 
 type UpdateInvestmentLifecycleParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	Status          string     `json:"status"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TerminationNote *string    `json:"termination_note"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	Status          string             `json:"status"`
+	TerminatedAt    *time.Time         `json:"terminated_at"`
+	TerminationNote *string            `json:"termination_note"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentLifecycle(ctx context.Context, arg UpdateInvestmentLifecycleParams) (Investment, error) {
@@ -403,6 +421,7 @@ func (q *Queries) UpdateInvestmentLifecycle(ctx context.Context, arg UpdateInves
 		arg.TerminatedAt,
 		arg.TerminationNote,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Investment
 	err := row.Scan(

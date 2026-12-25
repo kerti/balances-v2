@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Stock is the aggregate returned by Get/Create — the core investment row
@@ -78,7 +79,7 @@ func (r *InvestmentRepo) CreateStock(ctx context.Context, p CreateStockParams) (
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -96,6 +97,8 @@ func (r *InvestmentRepo) CreateStock(ctx context.Context, p CreateStockParams) (
 		RiskProfile:     p.RiskProfile,
 		CreatedBy:       &user,
 		EntryType:       entryTypeOrDefault(p.EntryType),
+		NewID:           uuid.New(),
+		Now:             tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create investment: %w", err)
@@ -111,7 +114,7 @@ func (r *InvestmentRepo) CreateStock(ctx context.Context, p CreateStockParams) (
 	}
 
 	if p.TagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID, tx.Now); err != nil {
 			return nil, err
 		}
 		inv.TagID = p.TagID
@@ -222,7 +225,7 @@ func (r *InvestmentRepo) UpdateStock(ctx context.Context, id uuid.UUID, p Update
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -239,6 +242,7 @@ func (r *InvestmentRepo) UpdateStock(ctx context.Context, id uuid.UUID, p Update
 		RiskProfile:     p.RiskProfile,
 		UpdatedBy:       &user,
 		EntryType:       p.EntryType,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -259,7 +263,7 @@ func (r *InvestmentRepo) UpdateStock(ctx context.Context, id uuid.UUID, p Update
 		return nil, fmt.Errorf("update stock_details: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}

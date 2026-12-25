@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -82,6 +83,7 @@ func settlementParams(inv db.Investment, txnType string, s InvestmentSettlement,
 		TransactionType: txnType,
 		TransactionDate: terminatedAt,
 		Currency:        inv.NativeCurrency,
+		NewID:           uuid.New(),
 	}
 	switch txnType {
 	case TxnTypeSell:
@@ -125,6 +127,7 @@ func writeSettlement(
 	p LifecycleParams,
 	s InvestmentSettlement,
 	user, hid uuid.UUID,
+	now pgtype.Timestamptz,
 ) error {
 	if inv.Status != StatusActive || p.Status == StatusActive || p.TerminatedAt == nil {
 		return fmt.Errorf("%w: only an active position can be settled on termination", ErrPositionNotActive)
@@ -139,6 +142,7 @@ func writeSettlement(
 	}
 	params.CreatedBy = &user
 	params.HouseholdID = hid
+	params.Now = now
 	if _, err := qtx.CreateInvestmentTransaction(ctx, params); err != nil {
 		return fmt.Errorf("settlement transaction on termination: %w", err)
 	}

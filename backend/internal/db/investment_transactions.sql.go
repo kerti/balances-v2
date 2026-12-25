@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -17,7 +18,7 @@ const cascadeRestoreInvestmentTransactions = `-- name: CascadeRestoreInvestmentT
 UPDATE investment_transactions t
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE t.investment_id = $1
   AND t.investment_id = i.id
@@ -27,9 +28,10 @@ WHERE t.investment_id = $1
 `
 
 type CascadeRestoreInvestmentTransactionsParams struct {
-	InvestmentID uuid.UUID  `json:"investment_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	InvestmentID uuid.UUID          `json:"investment_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeRestoreInvestmentTransactions is the transaction half of an investment
@@ -37,7 +39,12 @@ type CascadeRestoreInvestmentTransactionsParams struct {
 // `deleted_at` as the still-deleted parent) and leaves ones deleted earlier by
 // hand. See CascadeRestoreInvestmentSnapshots.
 func (q *Queries) CascadeRestoreInvestmentTransactions(ctx context.Context, arg CascadeRestoreInvestmentTransactionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentTransactions, arg.InvestmentID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeRestoreInvestmentTransactions,
+		arg.InvestmentID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -46,9 +53,9 @@ func (q *Queries) CascadeRestoreInvestmentTransactions(ctx context.Context, arg 
 
 const cascadeSoftDeleteInvestmentTransactions = `-- name: CascadeSoftDeleteInvestmentTransactions :execrows
 UPDATE investment_transactions t
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE t.investment_id = $1
   AND t.investment_id = i.id
@@ -58,9 +65,10 @@ WHERE t.investment_id = $1
 `
 
 type CascadeSoftDeleteInvestmentTransactionsParams struct {
-	InvestmentID uuid.UUID  `json:"investment_id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	UpdatedBy    *uuid.UUID `json:"updated_by"`
+	InvestmentID uuid.UUID          `json:"investment_id"`
+	HouseholdID  uuid.UUID          `json:"household_id"`
+	UpdatedBy    *uuid.UUID         `json:"updated_by"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // CascadeSoftDeleteInvestmentTransactions tombstones every live transaction of
@@ -69,7 +77,12 @@ type CascadeSoftDeleteInvestmentTransactionsParams struct {
 // (INV-SOFT-DELETE-05). This is the table the confirmed #575 orphan lived in:
 // a duplicate investment deleted 17s after creation kept its live `buy`.
 func (q *Queries) CascadeSoftDeleteInvestmentTransactions(ctx context.Context, arg CascadeSoftDeleteInvestmentTransactionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentTransactions, arg.InvestmentID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, cascadeSoftDeleteInvestmentTransactions,
+		arg.InvestmentID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -81,35 +94,37 @@ const createInvestmentTransaction = `-- name: CreateInvestmentTransaction :one
 WITH owned_investment AS (
     SELECT i.id AS iid
     FROM investments i
-    WHERE i.id = $1 AND i.household_id = $14::uuid AND i.deleted_at IS NULL
+    WHERE i.id = $1 AND i.household_id = $16::uuid AND i.deleted_at IS NULL
 )
 INSERT INTO investment_transactions (
-    investment_id, transaction_type, transaction_date, currency, description,
+    id, investment_id, transaction_type, transaction_date, currency, description,
     amount, quantity, price_per_unit,
     principal_amount, interest_amount,
     principal_disposition, interest_disposition,
-    created_by, updated_by
+    created_by, updated_by, created_at, updated_at
 )
-SELECT owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13
+SELECT $14, owned_investment.iid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $15, $15
 FROM owned_investment
 RETURNING id, investment_id, transaction_type, transaction_date, currency, description, amount, quantity, price_per_unit, principal_amount, interest_amount, principal_disposition, interest_disposition, created_by, created_at, updated_by, updated_at, deleted_at
 `
 
 type CreateInvestmentTransactionParams struct {
-	ID                   uuid.UUID        `json:"id"`
-	TransactionType      string           `json:"transaction_type"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	Currency             string           `json:"currency"`
-	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
-	CreatedBy            *uuid.UUID       `json:"created_by"`
-	HouseholdID          uuid.UUID        `json:"household_id"`
+	ID                   uuid.UUID          `json:"id"`
+	TransactionType      string             `json:"transaction_type"`
+	TransactionDate      time.Time          `json:"transaction_date"`
+	Currency             string             `json:"currency"`
+	Description          *string            `json:"description"`
+	Amount               *decimal.Decimal   `json:"amount"`
+	Quantity             *decimal.Decimal   `json:"quantity"`
+	PricePerUnit         *decimal.Decimal   `json:"price_per_unit"`
+	PrincipalAmount      *decimal.Decimal   `json:"principal_amount"`
+	InterestAmount       *decimal.Decimal   `json:"interest_amount"`
+	PrincipalDisposition *string            `json:"principal_disposition"`
+	InterestDisposition  *string            `json:"interest_disposition"`
+	CreatedBy            *uuid.UUID         `json:"created_by"`
+	NewID                uuid.UUID          `json:"new_id"`
+	Now                  pgtype.Timestamptz `json:"now"`
+	HouseholdID          uuid.UUID          `json:"household_id"`
 }
 
 // All transaction queries verify the parent investment belongs to the
@@ -134,6 +149,8 @@ func (q *Queries) CreateInvestmentTransaction(ctx context.Context, arg CreateInv
 		arg.PrincipalDisposition,
 		arg.InterestDisposition,
 		arg.CreatedBy,
+		arg.NewID,
+		arg.Now,
 		arg.HouseholdID,
 	)
 	var i InvestmentTransaction
@@ -205,7 +222,7 @@ const listInvestmentTransactionsByInvestmentIDs = `-- name: ListInvestmentTransa
 SELECT id, investment_id, transaction_type, transaction_date, currency, description, amount, quantity, price_per_unit, principal_amount, interest_amount, principal_disposition, interest_disposition, created_by, created_at, updated_by, updated_at, deleted_at
 FROM investment_transactions
 WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, transaction_date, created_at
+ORDER BY investment_id, transaction_date, created_at, id
 `
 
 // Batch fetch of all (non-deleted) transactions across many investments, for
@@ -260,7 +277,7 @@ WHERE t.investment_id = $1
   AND i.household_id = $2
   AND i.deleted_at IS NULL
   AND t.deleted_at IS NULL
-ORDER BY t.transaction_date DESC, t.created_at DESC
+ORDER BY t.transaction_date DESC, t.created_at DESC, t.id
 `
 
 type ListInvestmentTransactionsForInvestmentParams struct {
@@ -311,7 +328,7 @@ const restoreInvestmentTransaction = `-- name: RestoreInvestmentTransaction :exe
 UPDATE investment_transactions t
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -321,16 +338,22 @@ WHERE t.id = $1
 `
 
 type RestoreInvestmentTransactionParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreInvestmentTransaction undoes a single-transaction delete (ADR-0058 §2).
 // The investment must still be live in the caller's household. `updated_at`
 // moves so the report watermark picks the restore up.
 func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreInvestmentTransactionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreInvestmentTransaction, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, restoreInvestmentTransaction,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -339,9 +362,9 @@ func (q *Queries) RestoreInvestmentTransaction(ctx context.Context, arg RestoreI
 
 const softDeleteInvestmentTransaction = `-- name: SoftDeleteInvestmentTransaction :execrows
 UPDATE investment_transactions t
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -351,13 +374,19 @@ WHERE t.id = $1
 `
 
 type SoftDeleteInvestmentTransactionParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteInvestmentTransaction(ctx context.Context, arg SoftDeleteInvestmentTransactionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteInvestmentTransaction, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteInvestmentTransaction,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -377,7 +406,7 @@ SET transaction_date      = $3,
     principal_disposition = $11,
     interest_disposition  = $12,
     updated_by            = $13,
-    updated_at            = now()
+    updated_at            = $14
 FROM investments i
 WHERE t.id = $1
   AND t.investment_id = i.id
@@ -388,19 +417,20 @@ RETURNING t.id, t.investment_id, t.transaction_type, t.transaction_date, t.curre
 `
 
 type UpdateInvestmentTransactionParams struct {
-	ID                   uuid.UUID        `json:"id"`
-	HouseholdID          uuid.UUID        `json:"household_id"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	Currency             string           `json:"currency"`
-	Description          *string          `json:"description"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PricePerUnit         *decimal.Decimal `json:"price_per_unit"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
-	UpdatedBy            *uuid.UUID       `json:"updated_by"`
+	ID                   uuid.UUID          `json:"id"`
+	HouseholdID          uuid.UUID          `json:"household_id"`
+	TransactionDate      time.Time          `json:"transaction_date"`
+	Currency             string             `json:"currency"`
+	Description          *string            `json:"description"`
+	Amount               *decimal.Decimal   `json:"amount"`
+	Quantity             *decimal.Decimal   `json:"quantity"`
+	PricePerUnit         *decimal.Decimal   `json:"price_per_unit"`
+	PrincipalAmount      *decimal.Decimal   `json:"principal_amount"`
+	InterestAmount       *decimal.Decimal   `json:"interest_amount"`
+	PrincipalDisposition *string            `json:"principal_disposition"`
+	InterestDisposition  *string            `json:"interest_disposition"`
+	UpdatedBy            *uuid.UUID         `json:"updated_by"`
+	Now                  pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateInvestmentTransaction(ctx context.Context, arg UpdateInvestmentTransactionParams) (InvestmentTransaction, error) {
@@ -418,6 +448,7 @@ func (q *Queries) UpdateInvestmentTransaction(ctx context.Context, arg UpdateInv
 		arg.PrincipalDisposition,
 		arg.InterestDisposition,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i InvestmentTransaction
 	err := row.Scan(

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
@@ -113,6 +114,7 @@ func (h *Handlers) issueResetToken(ctx context.Context, email string) {
 		TokenHash: tokenHash,
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:       dbtx.Timestamp(h.now()),
 	}); err != nil {
 		slog.Error("reset request: create token", "err", err)
 		return
@@ -251,7 +253,7 @@ var errResetTokenInvalid = errors.New("reset token not valid")
 // user's other outstanding reset tokens. Returns errResetTokenInvalid when the
 // conditional consume matches nothing; that rolls everything back.
 func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordHash string) (uuid.UUID, error) {
-	tx, err := h.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, h.pool, h.now)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -259,7 +261,7 @@ func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordH
 
 	qtx := h.q.WithTx(tx)
 
-	row, err := qtx.ConsumePasswordResetToken(ctx, tokenHash)
+	row, err := qtx.ConsumePasswordResetToken(ctx, db.ConsumePasswordResetTokenParams{TokenHash: tokenHash, Now: tx.Now})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, errResetTokenInvalid
@@ -270,6 +272,7 @@ func (h *Handlers) commitPasswordReset(ctx context.Context, tokenHash, passwordH
 	if _, err := qtx.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 		UserID:       row.UserID,
 		PasswordHash: passwordHash,
+		Now:          tx.Now,
 	}); err != nil {
 		return uuid.Nil, err
 	}

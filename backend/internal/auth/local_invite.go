@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
 
@@ -154,7 +156,7 @@ var (
 // errInviteNotAcceptable when the conditional consume matches nothing, and
 // errInviteEmailTaken on the email-uniqueness clash; both roll the consume back.
 func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHash, seedLocale string) (db.User, error) {
-	tx, err := h.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, h.pool, h.now)
 	if err != nil {
 		return db.User{}, err
 	}
@@ -162,7 +164,7 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 
 	qtx := h.q.WithTx(tx)
 
-	invite, err := qtx.ConsumeInvitationByTokenHash(ctx, tokenHash)
+	invite, err := qtx.ConsumeInvitationByTokenHash(ctx, db.ConsumeInvitationByTokenHashParams{TokenHash: tokenHash, Now: tx.Now})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.User{}, errInviteNotAcceptable
@@ -178,6 +180,8 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 		TimeZone:    "Asia/Jakarta",
 		PictureUrl:  nil,
 		CreatedBy:   &invite.CreatedBy,
+		NewID:       uuid.New(),
+		Now:         tx.Now,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -189,6 +193,7 @@ func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHas
 	if _, err := qtx.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 		UserID:       user.ID,
 		PasswordHash: passwordHash,
+		Now:          tx.Now,
 	}); err != nil {
 		return db.User{}, err
 	}

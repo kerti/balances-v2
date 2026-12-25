@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // ImportSnapshotRow is one snapshot to write during a bulk import. It mirrors
@@ -84,6 +86,8 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 	if err != nil {
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
+	// now is set once the transaction opens; the classification pass ignores it.
+	var now pgtype.Timestamptz
 	params := func(row ImportSnapshotRow) db.CreateAssetSnapshotParams {
 		return db.CreateAssetSnapshotParams{
 			ID:          assetID,
@@ -94,6 +98,8 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         now,
 		}
 	}
 
@@ -119,12 +125,13 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 		return &res, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
+	now = tx.Now
 
 	var written ImportResult
 	for _, row := range rows {
@@ -189,6 +196,8 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 	if err != nil {
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
+	// now is set once the transaction opens; the classification pass ignores it.
+	var now pgtype.Timestamptz
 	params := func(row ImportSnapshotRow) db.CreateLiabilitySnapshotParams {
 		return db.CreateLiabilitySnapshotParams{
 			ID:          liabilityID,
@@ -199,6 +208,8 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         now,
 		}
 	}
 
@@ -224,12 +235,13 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 		return &res, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
+	now = tx.Now
 
 	var written ImportResult
 	for _, row := range rows {
@@ -291,6 +303,8 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 	if err != nil {
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
+	// now is set once the transaction opens; the classification pass ignores it.
+	var now pgtype.Timestamptz
 	params := func(row ImportSnapshotRow) db.CreateReceivableSnapshotParams {
 		return db.CreateReceivableSnapshotParams{
 			ID:          receivableID,
@@ -301,6 +315,8 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         now,
 		}
 	}
 
@@ -326,12 +342,13 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 		return &res, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
+	now = tx.Now
 
 	var written ImportResult
 	for _, row := range rows {
@@ -440,6 +457,8 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 	if err != nil {
 		return nil, fmt.Errorf("import: list existing snapshots: %w", err)
 	}
+	// now is set once the transaction opens; the classification pass ignores it.
+	var now pgtype.Timestamptz
 	params := func(row ImportInvestmentSnapshotRow) db.CreateInvestmentSnapshotParams {
 		return db.CreateInvestmentSnapshotParams{
 			ID:              investmentID,
@@ -453,6 +472,8 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 			Description:     row.Description,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
+			NewID:           uuid.New(),
+			Now:             now,
 		}
 	}
 
@@ -478,12 +499,13 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 		return &res, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := r.q.WithTx(tx)
+	now = tx.Now
 
 	var written ImportResult
 	for _, row := range rows {

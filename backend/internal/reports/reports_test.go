@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -43,6 +44,8 @@ func newHarness(t *testing.T) (*chi.Mux, db.User) {
 		HouseholdID: user.HouseholdID, DisplayName: "Acct", Subtype: "bank_account",
 		OwnershipType: "joint", NativeCurrency: "IDR", CreatedBy: &user.ID,
 		EntryType: repo.EntryTypeAcquired,
+		NewID:     uuid.New(),
+		Now:       testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateAsset: %v", err)
@@ -51,6 +54,8 @@ func newHarness(t *testing.T) (*chi.Mux, db.User) {
 		ID: asset.ID, HouseholdID: user.HouseholdID,
 		YearMonth: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
 		Amount:    decimal.NewFromInt(100), Currency: "IDR", CreatedBy: &user.ID,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	}); err != nil {
 		t.Fatalf("CreateAssetSnapshot: %v", err)
 	}

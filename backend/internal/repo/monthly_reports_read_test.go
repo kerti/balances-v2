@@ -107,6 +107,7 @@ func TestMonthlyReportRepo_MonthRangeCoherence(t *testing.T) {
 	t.Run("deleting the earliest snapshot prunes the leading months", func(t *testing.T) {
 		n, err := q.SoftDeleteAssetSnapshot(context.Background(), db.SoftDeleteAssetSnapshotParams{
 			ID: janSnap, HouseholdID: alice.HouseholdID, UpdatedBy: &alice.ID,
+			Now: testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("SoftDeleteAssetSnapshot: %v", err)

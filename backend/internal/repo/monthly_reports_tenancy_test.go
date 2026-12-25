@@ -34,6 +34,8 @@ func TestMonthlyReportRepo(t *testing.T) {
 		HouseholdID: alice.HouseholdID, // Bob shares Alice's household
 		DisplayName: "Bob", Email: "bob-hh@example.com", GoogleSub: "test-sub-bob-hh",
 		Locale: "id-ID", TimeZone: "Asia/Jakarta", CreatedBy: &alice.ID,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create bob: %v", err)
@@ -141,6 +143,7 @@ func TestMonthlyReportRepo(t *testing.T) {
 		if _, err := q.UpdateAssetSnapshot(context.Background(), db.UpdateAssetSnapshotParams{
 			ID: janSnap, HouseholdID: alice.HouseholdID,
 			Amount: decimal.NewFromInt(150), Currency: "IDR", UpdatedBy: &alice.ID,
+			Now: testutil.Now(),
 		}); err != nil {
 			t.Fatalf("UpdateAssetSnapshot: %v", err)
 		}
@@ -227,6 +230,8 @@ func createAsset(t *testing.T, q *db.Queries, hid uuid.UUID, createdBy, soleOwne
 		HouseholdID: hid, DisplayName: "Acct", Subtype: "bank_account",
 		OwnershipType: ownership, SoleOwnerUserID: soleOwner, NativeCurrency: "IDR", CreatedBy: createdBy,
 		EntryType: repo.EntryTypeAcquired,
+		NewID:     uuid.New(),
+		Now:       testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateAsset: %v", err)
@@ -239,6 +244,8 @@ func createAssetSnapshot(t *testing.T, q *db.Queries, hid, assetID uuid.UUID, mo
 	s, err := q.CreateAssetSnapshot(context.Background(), db.CreateAssetSnapshotParams{
 		ID: assetID, HouseholdID: hid, YearMonth: month,
 		Amount: decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: nil,
+		NewID: uuid.New(),
+		Now:   testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("CreateAssetSnapshot: %v", err)

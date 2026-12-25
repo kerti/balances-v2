@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // RolloverRef is the minimal pointer to a neighbour in a rollover chain — just
@@ -232,7 +233,7 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 		return nil, ErrInvalidDepositTerm
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -265,6 +266,8 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 		RolledFromInvestmentID: p.RolledFromInvestmentID,
 		CreatedBy:              &user,
 		EntryType:              entryTypeOrDefault(p.EntryType),
+		NewID:                  uuid.New(),
+		Now:                    tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create investment: %w", err)
@@ -285,7 +288,7 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 	}
 
 	if p.TagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.TagID, tx.Now); err != nil {
 			return nil, err
 		}
 		inv.TagID = p.TagID
@@ -432,7 +435,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 		return nil, ErrInvalidDepositTerm
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -449,6 +452,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 		RiskProfile:     p.RiskProfile,
 		UpdatedBy:       &user,
 		EntryType:       p.EntryType,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -484,7 +488,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 		return nil, fmt.Errorf("update time_deposit_details: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupInvestment, inv.ID, p.Tag, inv.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +555,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 		return nil, ErrInvalidRolloverLink
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -596,6 +600,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 		HouseholdID:            hid,
 		RolledFromInvestmentID: &sourceID,
 		UpdatedBy:              &user,
+		Now:                    tx.Now,
 	}); err != nil {
 		return nil, fmt.Errorf("set rollover source: %w", err)
 	}

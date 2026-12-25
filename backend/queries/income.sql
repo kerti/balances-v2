@@ -1,10 +1,10 @@
 -- name: CreateIncome :one
 INSERT INTO income (
-    household_id, date, amount, currency, category, description,
+    id, household_id, date, amount, currency, category, description,
     ownership_type, sole_owner_user_id, regularity,
-    created_by, updated_by
+    created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10
+    sqlc.arg(new_id), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -18,7 +18,7 @@ SELECT *
 FROM income
 WHERE household_id = $1
   AND deleted_at IS NULL
-ORDER BY date DESC, created_at DESC;
+ORDER BY date DESC, created_at DESC, id;
 
 -- name: UpdateIncome :one
 UPDATE income
@@ -31,15 +31,15 @@ SET date               = $3,
     sole_owner_user_id = $9,
     regularity         = $10,
     updated_by         = $11,
-    updated_at         = now()
+    updated_at         = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SoftDeleteIncome :execrows
 UPDATE income
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 
 -- RestoreIncome undoes a single-row delete (ADR-0058 §2). `updated_at` moves so
@@ -48,5 +48,5 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 UPDATE income
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL;

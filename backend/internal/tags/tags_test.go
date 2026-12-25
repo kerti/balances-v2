@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
@@ -44,6 +45,8 @@ func TestTagsHandlers_Breakdown(t *testing.T) {
 		a, err := q.CreateAsset(ctx, db.CreateAssetParams{
 			HouseholdID: u.HouseholdID, DisplayName: "Acct", Subtype: "bank_account",
 			OwnershipType: "joint", NativeCurrency: "IDR", CreatedBy: &u.ID, EntryType: repo.EntryTypeAcquired,
+			NewID: uuid.New(),
+			Now:   testutil.Now(),
 		})
 		if err != nil {
 			t.Fatalf("CreateAsset: %v", err)
@@ -51,6 +54,8 @@ func TestTagsHandlers_Breakdown(t *testing.T) {
 		if _, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 			ID: a.ID, HouseholdID: u.HouseholdID, YearMonth: jan,
 			Amount: decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: &u.ID,
+			NewID: uuid.New(),
+			Now:   testutil.Now(),
 		}); err != nil {
 			t.Fatalf("CreateAssetSnapshot: %v", err)
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // BankAccount is the aggregate returned by Get/Create — the core asset row
@@ -155,7 +156,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -171,6 +172,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 		SoleOwnerUserID: p.SoleOwnerUserID,
 		UpdatedBy:       &user,
 		EntryType:       p.EntryType,
+		Now:             tx.Now,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -192,7 +194,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 		return nil, fmt.Errorf("update bank_account_details: %w", err)
 	}
 
-	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupAsset, asset.ID, p.Tag, asset.TagID)
+	tagID, err := applyTagChange(ctx, qtx, hid, user, TagGroupAsset, asset.ID, p.Tag, asset.TagID, tx.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +325,7 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 		return nil, err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -340,6 +342,8 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 		NativeCurrency:  p.NativeCurrency,
 		CreatedBy:       &user,
 		EntryType:       entryTypeOrDefault(p.EntryType),
+		NewID:           uuid.New(),
+		Now:             tx.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create asset: %w", err)
@@ -356,7 +360,7 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 	}
 
 	if tagID != nil {
-		if err := assignTag(ctx, qtx, hid, user, TagGroupAsset, asset.ID, tagID); err != nil {
+		if err := assignTag(ctx, qtx, hid, user, TagGroupAsset, asset.ID, tagID, tx.Now); err != nil {
 			return nil, err
 		}
 		asset.TagID = tagID // reflect the assignment in the returned aggregate
@@ -372,6 +376,8 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		}); err != nil {
 			return nil, fmt.Errorf("import: upsert %s: %w", row.YearMonth.Format("2006-01"), err)
 		}

@@ -41,6 +41,7 @@ func TestMonthlyReportRepo_PDFInputReads(t *testing.T) {
 			ID: alice.HouseholdID, DisplayName: "AlicePDF's Household", ReportingCurrency: "IDR",
 			MultiCurrencyEnabled: false, AssumedAnnualInflation: decimal.RequireFromString("5.25"),
 			UpdatedBy: &alice.ID,
+			Now:       testutil.Now(),
 		}); err != nil {
 			t.Fatalf("UpdateHouseholdSettings: %v", err)
 		}

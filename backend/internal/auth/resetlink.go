@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Operator-CLI set-password mint (ADR-0039, #284). `balances reset-password
@@ -71,11 +72,13 @@ func MintResetPasswordLink(ctx context.Context, q *db.Queries, frontendURL, rawE
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	expiresAt = time.Now().Add(RelayTokenTTL)
+	now := time.Now()
+	expiresAt = now.Add(RelayTokenTTL)
 	if _, err := q.CreatePasswordResetToken(ctx, db.CreatePasswordResetTokenParams{
 		TokenHash: tokenHash,
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:       dbtx.Timestamp(now),
 	}); err != nil {
 		return "", time.Time{}, err
 	}

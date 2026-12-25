@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // ptr returns a pointer to a decimal, for the nullable income-statement
@@ -46,12 +47,13 @@ const reportEngineVersion int32 = 6
 // The compute itself lives in the pure engine (monthly_reports_engine.go); this
 // type only fetches inputs, decides staleness, and upserts.
 type MonthlyReportRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewMonthlyReportRepo(pool *pgxpool.Pool) *MonthlyReportRepo {
-	return &MonthlyReportRepo{pool: pool, q: db.New(pool)}
+func NewMonthlyReportRepo(pool *pgxpool.Pool, opts ...Option) *MonthlyReportRepo {
+	return &MonthlyReportRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 // ListReports refreshes the household's reports if stale, then returns them
@@ -215,9 +217,12 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 
 // needsRegen is the coarse-but-correct slice-1 staleness check: regenerate the
 // whole household when the materialized month set differs from the engine's,
-// any materialized row predates the input watermark, or any row was written by
-// a different engine version (ADR-0006 conservative rule — over-regenerates
-// cheaply for one household, never serves stale).
+// any materialized row is not newer than the input watermark, or any row was
+// written by a different engine version (ADR-0006 conservative rule —
+// over-regenerates cheaply for one household, never serves stale). Equality
+// counts as stale: instants are coarse (ADR-0060 R3) and a regeneration and an
+// input write in the same instant must not read as fresh, at worst one extra
+// regeneration.
 func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, watermark pgtype.Timestamptz) bool {
 	if len(existing) != len(reports) {
 		return true
@@ -234,7 +239,7 @@ func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, waterm
 		if !ok {
 			return true
 		}
-		if !gen.Valid || gen.Time.Before(watermark.Time) {
+		if !gen.Valid || !gen.Time.After(watermark.Time) {
 			return true
 		}
 	}
@@ -244,7 +249,7 @@ func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, waterm
 // writeReports prunes out-of-range cache rows and upserts every generated month
 // in one transaction.
 func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, first, last time.Time, reports []monthlyReportData) error {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin report write: %w", err)
 	}
@@ -259,7 +264,7 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 		return fmt.Errorf("prune monthly reports: %w", err)
 	}
 	for _, rep := range reports {
-		params, err := buildUpsertParams(hid, rep)
+		params, err := buildUpsertParams(hid, rep, tx.Now)
 		if err != nil {
 			return err
 		}
@@ -276,7 +281,7 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 // writeReport upserts a single month without pruning — the per-month rebuild
 // path (RebuildMonth), where neighbouring cached months must stay intact.
 func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep monthlyReportData) error {
-	params, err := buildUpsertParams(hid, rep)
+	params, err := buildUpsertParams(hid, rep, r.clock.Now())
 	if err != nil {
 		return err
 	}
@@ -290,7 +295,7 @@ func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep 
 // income-statement columns are always-computed except on the first-month
 // baseline, where investment_return/asset_value_change/living_expenses stay nil
 // (ADR-0006).
-func buildUpsertParams(hid uuid.UUID, rep monthlyReportData) (db.UpsertMonthlyReportParams, error) {
+func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now pgtype.Timestamptz) (db.UpsertMonthlyReportParams, error) {
 	ub, err := json.Marshal(rep.userBreakdowns)
 	if err != nil {
 		return db.UpsertMonthlyReportParams{}, fmt.Errorf("marshal user breakdowns: %w", err)
@@ -368,6 +373,8 @@ func buildUpsertParams(hid uuid.UUID, rep monthlyReportData) (db.UpsertMonthlyRe
 		InvestmentValueLow:         ptr(rep.investmentValue.low),
 		InvestmentValueMedium:      ptr(rep.investmentValue.medium),
 		InvestmentValueHigh:        ptr(rep.investmentValue.high),
+		NewID:                      uuid.New(),
+		Now:                        now,
 	}
 	ev := reportEngineVersion
 	params.EngineVersion = &ev
@@ -450,11 +457,19 @@ func (r *MonthlyReportRepo) generate(ctx context.Context, hid uuid.UUID) ([]mont
 	return generateMonthlyReports(in), nil
 }
 
-// currentMonth is the first of the month containing now() in the requesting
-// user's time zone (ADR-0006). A bad/unknown zone falls back to UTC rather than
-// failing the dashboard.
+// currentMonth is the first of the month containing the clock's instant in the
+// requesting user's time zone (ADR-0006).
 func (r *MonthlyReportRepo) currentMonth(ctx context.Context, uid uuid.UUID) (time.Time, error) {
-	u, err := r.q.GetUserByID(ctx, uid)
+	return currentMonthIn(ctx, r.q, r.clock, uid)
+}
+
+// currentMonthIn is the one place "this month" is decided: the first of the
+// month containing the clock's instant in the user's time zone. A bad/unknown
+// zone falls back to UTC rather than failing the dashboard. The reports and the
+// Tags page's taggable items share it, so a database session's zone (what
+// CURRENT_DATE used) never decides the month (ADR-0060 R2).
+func currentMonthIn(ctx context.Context, q *db.Queries, clock dbtx.Clock, uid uuid.UUID) (time.Time, error) {
+	u, err := q.GetUserByID(ctx, uid)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("load user for time zone: %w", err)
 	}
@@ -462,7 +477,7 @@ func (r *MonthlyReportRepo) currentMonth(ctx context.Context, uid uuid.UUID) (ti
 	if err != nil {
 		loc = time.UTC
 	}
-	now := time.Now().In(loc)
+	now := clock.Time().In(loc)
 	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC), nil
 }
 

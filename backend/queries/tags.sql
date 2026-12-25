@@ -1,8 +1,8 @@
 -- name: CreateTag :one
 INSERT INTO tags (
-    household_id, name, color, created_by, updated_by
+    id, household_id, name, color, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $4
+    sqlc.arg(new_id), $1, $2, $3, $4, $4, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -22,15 +22,15 @@ UPDATE tags
 SET name       = $3,
     color      = $4,
     updated_by = $5,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SoftDeleteTag :execrows
 UPDATE tags
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 
 -- ----- assignment (one per shared Position table) -------------------------
@@ -40,22 +40,22 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 
 -- name: AssignAssetTag :execrows
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignLiabilityTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignReceivableTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignInvestmentTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL;
 
 -- ----- batch assignment (Tags page, #853) ----------------------------------
@@ -65,22 +65,22 @@ WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignAssetsTag :execrows
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignLiabilitiesTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignReceivablesTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL;
 
 -- name: AssignInvestmentsTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = now()
+SET tag_id = $1, updated_by = $4, updated_at = sqlc.arg(now)
 WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL;
 
 -- ----- taggable items (Tags page expand + picker) ---------------------------
@@ -100,11 +100,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM asset_snapshots
         WHERE asset_id = a.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= sqlc.arg(month_start)::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE a.household_id = $1 AND a.deleted_at IS NULL
-      AND (a.terminated_at IS NULL OR a.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (a.terminated_at IS NULL OR a.terminated_at >= sqlc.arg(month_start)::date)
 
     UNION ALL
 
@@ -114,11 +114,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM liability_snapshots
         WHERE liability_id = l.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= sqlc.arg(month_start)::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE l.household_id = $1 AND l.deleted_at IS NULL
-      AND (l.terminated_at IS NULL OR l.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (l.terminated_at IS NULL OR l.terminated_at >= sqlc.arg(month_start)::date)
 
     UNION ALL
 
@@ -128,11 +128,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM receivable_snapshots
         WHERE receivable_id = r.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= sqlc.arg(month_start)::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE r.household_id = $1 AND r.deleted_at IS NULL
-      AND (r.terminated_at IS NULL OR r.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (r.terminated_at IS NULL OR r.terminated_at >= sqlc.arg(month_start)::date)
 
     UNION ALL
 
@@ -142,11 +142,11 @@ SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, term
     LEFT JOIN LATERAL (
         SELECT amount, currency FROM investment_snapshots
         WHERE investment_id = i.id AND deleted_at IS NULL
-          AND year_month <= date_trunc('month', CURRENT_DATE)::date
+          AND year_month <= sqlc.arg(month_start)::date
         ORDER BY year_month DESC LIMIT 1
     ) ls ON true
     WHERE i.household_id = $1 AND i.deleted_at IS NULL
-      AND (i.terminated_at IS NULL OR i.terminated_at >= date_trunc('month', CURRENT_DATE)::date)
+      AND (i.terminated_at IS NULL OR i.terminated_at >= sqlc.arg(month_start)::date)
 ) items
 ORDER BY lower(display_name), id;
 

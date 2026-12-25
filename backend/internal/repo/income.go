@@ -12,18 +12,20 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // IncomeRepo wraps the generated queries for the Income flow-event entity.
 // Per ADR-0008, Income is a flat flow event — no subtype, no snapshots, no
 // transactions, no extension tables — so this repo is small.
 type IncomeRepo struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
+	pool  *pgxpool.Pool
+	q     *db.Queries
+	clock dbtx.Clock
 }
 
-func NewIncomeRepo(pool *pgxpool.Pool) *IncomeRepo {
-	return &IncomeRepo{pool: pool, q: db.New(pool)}
+func NewIncomeRepo(pool *pgxpool.Pool, opts ...Option) *IncomeRepo {
+	return &IncomeRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
 }
 
 type CreateIncomeParams struct {
@@ -64,6 +66,8 @@ func (r *IncomeRepo) CreateIncome(ctx context.Context, p CreateIncomeParams) (*d
 		SoleOwnerUserID: p.SoleOwnerUserID,
 		Regularity:      p.Regularity,
 		CreatedBy:       &user,
+		NewID:           uuid.New(),
+		Now:             r.clock.Now(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create income: %w", err)
@@ -79,7 +83,7 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create income bulk: begin tx: %w", err)
 	}
@@ -98,6 +102,8 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 			SoleOwnerUserID: p.SoleOwnerUserID,
 			Regularity:      p.Regularity,
 			CreatedBy:       &user,
+			NewID:           uuid.New(),
+			Now:             tx.Now,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create income bulk: %w", err)
@@ -157,6 +163,7 @@ func (r *IncomeRepo) UpdateIncome(ctx context.Context, id uuid.UUID, p UpdateInc
 		SoleOwnerUserID: p.SoleOwnerUserID,
 		Regularity:      p.Regularity,
 		UpdatedBy:       &user,
+		Now:             r.clock.Now(),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -176,6 +183,7 @@ func (r *IncomeRepo) DeleteIncome(ctx context.Context, id uuid.UUID) error {
 		ID:          id,
 		HouseholdID: hid,
 		UpdatedBy:   &user,
+		Now:         r.clock.Now(),
 	})
 	if err != nil {
 		return fmt.Errorf("soft delete income: %w", err)

@@ -12,6 +12,8 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
+
+	"github.com/google/uuid"
 )
 
 // eraseReq builds and serves a JSON erase request against the given handler.
@@ -45,6 +47,8 @@ func TestEraseHousehold_HappyPath(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &alice.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed peer: %v", err)
@@ -181,6 +185,8 @@ func TestEraseHousehold_NonFounderForbidden(t *testing.T) {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &alice.ID,
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed peer: %v", err)

@@ -14,9 +14,9 @@ import (
 
 const createOnboardingHandshake = `-- name: CreateOnboardingHandshake :one
 INSERT INTO onboarding_handshakes (
-    id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, password_hash, expires_at
+    id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, password_hash, expires_at, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
 RETURNING id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, created_at, expires_at, password_hash
 `
@@ -31,6 +31,7 @@ type CreateOnboardingHandshakeParams struct {
 	HintInvitationID *uuid.UUID         `json:"hint_invitation_id"`
 	PasswordHash     *string            `json:"password_hash"`
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	Now              pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateOnboardingHandshake(ctx context.Context, arg CreateOnboardingHandshakeParams) (OnboardingHandshake, error) {
@@ -44,6 +45,7 @@ func (q *Queries) CreateOnboardingHandshake(ctx context.Context, arg CreateOnboa
 		arg.HintInvitationID,
 		arg.PasswordHash,
 		arg.ExpiresAt,
+		arg.Now,
 	)
 	var i OnboardingHandshake
 	err := row.Scan(
@@ -62,11 +64,11 @@ func (q *Queries) CreateOnboardingHandshake(ctx context.Context, arg CreateOnboa
 }
 
 const deleteExpiredOnboardingHandshakes = `-- name: DeleteExpiredOnboardingHandshakes :exec
-DELETE FROM onboarding_handshakes WHERE expires_at <= now()
+DELETE FROM onboarding_handshakes WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteExpiredOnboardingHandshakes)
+func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context, now pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, deleteExpiredOnboardingHandshakes, now)
 	return err
 }
 
@@ -82,11 +84,16 @@ func (q *Queries) DeleteOnboardingHandshake(ctx context.Context, id string) erro
 const getOnboardingHandshake = `-- name: GetOnboardingHandshake :one
 SELECT id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, created_at, expires_at, password_hash
 FROM onboarding_handshakes
-WHERE id = $1 AND expires_at > now()
+WHERE id = $1 AND expires_at > $2
 `
 
-func (q *Queries) GetOnboardingHandshake(ctx context.Context, id string) (OnboardingHandshake, error) {
-	row := q.db.QueryRow(ctx, getOnboardingHandshake, id)
+type GetOnboardingHandshakeParams struct {
+	ID  string             `json:"id"`
+	Now pgtype.Timestamptz `json:"now"`
+}
+
+func (q *Queries) GetOnboardingHandshake(ctx context.Context, arg GetOnboardingHandshakeParams) (OnboardingHandshake, error) {
+	row := q.db.QueryRow(ctx, getOnboardingHandshake, arg.ID, arg.Now)
 	var i OnboardingHandshake
 	err := row.Scan(
 		&i.ID,

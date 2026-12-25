@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // callbackRequest builds a GET /auth/google/callback request with the given
@@ -122,7 +123,7 @@ func TestHandleCallback_ExistingUserSignIn(t *testing.T) {
 	}
 
 	// Session row should exist for the harness user.
-	session, err := h.q.GetSessionByID(context.Background(), HashToken(sessCookie.Value))
+	session, err := h.q.GetSessionByID(context.Background(), db.GetSessionByIDParams{ID: HashToken(sessCookie.Value), Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("GetSessionByID: %v", err)
 	}
@@ -236,7 +237,7 @@ func TestHandleCallback_NewIdentityBeginsOnboarding(t *testing.T) {
 	if hsCookie == nil || hsCookie.Value == "" {
 		t.Fatal("expected onboarding handshake cookie to be set")
 	}
-	hs, err := h.q.GetOnboardingHandshake(context.Background(), hsCookie.Value)
+	hs, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: hsCookie.Value, Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("GetOnboardingHandshake: %v", err)
 	}
@@ -299,7 +300,7 @@ func TestHandleCallback_InvitedIdentityBeginsOnboarding(t *testing.T) {
 	if hsCookie == nil || hsCookie.Value == "" {
 		t.Fatal("expected onboarding handshake cookie")
 	}
-	hs, err := h.q.GetOnboardingHandshake(context.Background(), hsCookie.Value)
+	hs, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: hsCookie.Value, Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("GetOnboardingHandshake: %v", err)
 	}
@@ -338,7 +339,7 @@ func TestHandleCallback_ForwardedInviteTokenIsNoHint(t *testing.T) {
 	if hsCookie == nil || hsCookie.Value == "" {
 		t.Fatal("expected onboarding handshake cookie")
 	}
-	hs, err := h.q.GetOnboardingHandshake(context.Background(), hsCookie.Value)
+	hs, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: hsCookie.Value, Now: testutil.Now()})
 	if err != nil {
 		t.Fatalf("GetOnboardingHandshake: %v", err)
 	}
@@ -360,6 +361,7 @@ func TestHandleCallback_FreshSession(t *testing.T) {
 		ID:        HashToken(oldSessionID),
 		UserID:    h.user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-1 * time.Hour), Valid: true},
+		Now:       testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed old session: %v", err)

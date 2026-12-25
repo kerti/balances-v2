@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -154,7 +155,7 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk asset snapshots: begin tx: %w", err)
 	}
@@ -172,6 +173,8 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		})
 		if err != nil {
 			return BulkResult{}, nil, err
@@ -317,7 +320,7 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk liability snapshots: begin tx: %w", err)
 	}
@@ -335,6 +338,8 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		})
 		if err != nil {
 			return BulkResult{}, nil, err
@@ -476,7 +481,7 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk receivable snapshots: begin tx: %w", err)
 	}
@@ -494,6 +499,8 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
+			NewID:       uuid.New(),
+			Now:         tx.Now,
 		})
 		if err != nil {
 			return BulkResult{}, nil, err
@@ -650,7 +657,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk investment snapshots: begin tx: %w", err)
 	}
@@ -674,6 +681,8 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 			Description:     nil,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
+			NewID:           uuid.New(),
+			Now:             tx.Now,
 		})
 		if err != nil {
 			return BulkResult{}, nil, err
@@ -871,7 +880,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 		accruedFor[i] = *row.AccruedInterest
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk accrued snapshots: begin tx: %w", err)
 	}
@@ -894,6 +903,8 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 			Description:     nil,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
+			NewID:           uuid.New(),
+			Now:             tx.Now,
 		})
 		if err != nil {
 			return BulkResult{}, nil, err

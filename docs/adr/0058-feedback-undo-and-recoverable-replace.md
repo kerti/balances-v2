@@ -97,3 +97,8 @@ link: the archive sets `deleted_at = now()` and the insert defaults `created_at`
 `now()` is fixed for a transaction, so the archived row's `deleted_at` equals the new row's
 `created_at` exactly. A restore whose timestamps don't match is refused. Every archive-and-insert
 path must therefore keep taking both timestamps from the database inside one transaction.
+
+*Amended by [ADR-0060](0060-sqlite-replaces-postgres.md) R2 (#1072):* the shared instant is no
+longer the database's `now()`. The unit of work reads the application's clock once, after its
+transaction begins (`internal/dbtx`), and passes that one value to every statement in it, the archive
+and the insert alike; the equality check is unchanged.

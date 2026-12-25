@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
 
@@ -53,6 +54,7 @@ func (h *Handlers) beginOnboarding(ctx context.Context, w http.ResponseWriter, c
 		SeedLocale:       seedLocale,
 		HintInvitationID: hintInvitationID,
 		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:              dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return err
 	}
@@ -88,7 +90,7 @@ func (h *Handlers) onboardingHandshake(w http.ResponseWriter, r *http.Request) (
 	if err != nil || cookie.Value == "" {
 		return db.OnboardingHandshake{}, false
 	}
-	hs, err := h.q.GetOnboardingHandshake(r.Context(), cookie.Value)
+	hs, err := h.q.GetOnboardingHandshake(r.Context(), db.GetOnboardingHandshakeParams{ID: cookie.Value, Now: dbtx.Timestamp(h.now())})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			h.clearOnboardingCookie(w)
@@ -133,7 +135,7 @@ func (h *Handlers) handleOnboardingOptions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	rows, err := h.q.ListPendingInvitationsForEmail(r.Context(), hs.Email)
+	rows, err := h.q.ListPendingInvitationsForEmail(r.Context(), db.ListPendingInvitationsForEmailParams{InvitedEmail: hs.Email, Now: dbtx.Timestamp(h.now())})
 	if err != nil {
 		slog.Error("list pending invitations", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
@@ -273,6 +275,8 @@ func (h *Handlers) createLocalFounder(ctx context.Context, hs db.OnboardingHands
 	household, err := h.q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       householdName,
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		return db.User{}, err
@@ -285,6 +289,8 @@ func (h *Handlers) createLocalFounder(ctx context.Context, hs db.OnboardingHands
 		TimeZone:    "Asia/Jakarta",
 		PictureUrl:  nil,
 		CreatedBy:   nil,
+		NewID:       uuid.New(),
+		Now:         dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		return db.User{}, err
@@ -292,6 +298,7 @@ func (h *Handlers) createLocalFounder(ctx context.Context, hs db.OnboardingHands
 	if _, err := h.q.UpsertLocalCredential(ctx, db.UpsertLocalCredentialParams{
 		UserID:       user.ID,
 		PasswordHash: *hs.PasswordHash,
+		Now:          dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return db.User{}, err
 	}
@@ -316,6 +323,7 @@ func (h *Handlers) commitJoin(w http.ResponseWriter, r *http.Request, hs db.Onbo
 	invite, err := h.q.GetValidInvitationForEmail(r.Context(), db.GetValidInvitationForEmailParams{
 		ID:           *invitationID,
 		InvitedEmail: hs.Email,
+		Now:          dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -337,13 +345,15 @@ func (h *Handlers) commitJoin(w http.ResponseWriter, r *http.Request, hs db.Onbo
 		TimeZone:    "Asia/Jakarta",
 		PictureUrl:  hs.PictureUrl,
 		CreatedBy:   &invite.CreatedBy,
+		NewID:       uuid.New(),
+		Now:         dbtx.Timestamp(h.now()),
 	})
 	if err != nil {
 		slog.Error("onboarding join household", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return
 	}
-	if err := h.q.MarkInvitationUsed(r.Context(), invite.ID); err != nil {
+	if err := h.q.MarkInvitationUsed(r.Context(), db.MarkInvitationUsedParams{ID: invite.ID, Now: dbtx.Timestamp(h.now())}); err != nil {
 		slog.Error("mark invitation used", "err", err)
 		httperr.Write(w, http.StatusInternalServerError, httperr.CodeInternal, nil)
 		return

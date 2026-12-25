@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // seedInvitationAt inserts a pending invitation with an explicit created_at so
@@ -44,6 +45,8 @@ func seedMember(t *testing.T, h *authHarness, householdID uuid.UUID, name string
 		GoogleSub:   "sub-" + name,
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed member %s: %v", name, err)
@@ -134,7 +137,7 @@ func TestOnboardingChoice_Join(t *testing.T) {
 		if c := findCookie(rec, sessionCookieName); c == nil || c.Value == "" {
 			t.Error("expected a session cookie")
 		}
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err == nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err == nil {
 			t.Error("expected handshake deleted after join")
 		}
 		// Invitation marked used.
@@ -167,7 +170,7 @@ func TestOnboardingChoice_Join_StaleInvite(t *testing.T) {
 		h := newAuthHarness(t)
 		const email = "used@example.com"
 		inviteID := seedInvitationAt(t, h, h.user.HouseholdID, h.user.ID, email, time.Now(), time.Now().Add(24*time.Hour))
-		if err := h.q.MarkInvitationUsed(context.Background(), inviteID); err != nil {
+		if err := h.q.MarkInvitationUsed(context.Background(), db.MarkInvitationUsedParams{ID: inviteID, Now: testutil.Now()}); err != nil {
 			t.Fatalf("MarkInvitationUsed: %v", err)
 		}
 		token := mustBeginHandshake(t, h, "sub-used", email, "U", time.Now().Add(time.Hour))
@@ -178,7 +181,7 @@ func TestOnboardingChoice_Join_StaleInvite(t *testing.T) {
 			t.Error("a stale-invite join must create no user")
 		}
 		// Handshake survives so the refreshed gate still works.
-		if _, err := h.q.GetOnboardingHandshake(context.Background(), token); err != nil {
+		if _, err := h.q.GetOnboardingHandshake(context.Background(), db.GetOnboardingHandshakeParams{ID: token, Now: testutil.Now()}); err != nil {
 			t.Errorf("handshake should survive a stale-invite 409: %v", err)
 		}
 	})
@@ -233,6 +236,8 @@ func seedInviterHousehold(t *testing.T, h *authHarness, name string) db.User {
 	hh, err := h.q.CreateHousehold(context.Background(), db.CreateHouseholdParams{
 		DisplayName:       name + "'s Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create household for %s: %v", name, err)
@@ -244,6 +249,8 @@ func seedInviterHousehold(t *testing.T, h *authHarness, name string) db.User {
 		GoogleSub:   "sub-hh-" + name,
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("create user for %s: %v", name, err)

@@ -14,19 +14,24 @@ import (
 
 const consumePasswordResetToken = `-- name: ConsumePasswordResetToken :one
 UPDATE password_reset_tokens
-SET used_at = now()
+SET used_at = $2
 WHERE token_hash = $1
   AND used_at IS NULL
-  AND expires_at > now()
+  AND expires_at > $2
 RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
+
+type ConsumePasswordResetTokenParams struct {
+	TokenHash string             `json:"token_hash"`
+	Now       pgtype.Timestamptz `json:"now"`
+}
 
 // Single-use atomic consume for the emailed reset (#282): marks the token used
 // iff it is still unused AND unexpired, returning the row. A consumed / expired
 // token matches zero rows (pgx.ErrNoRows), so a reset link works exactly once —
 // the guard is the WHERE, not a prior read. Mirrors ConsumeInvitationByTokenHash.
-func (q *Queries) ConsumePasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error) {
-	row := q.db.QueryRow(ctx, consumePasswordResetToken, tokenHash)
+func (q *Queries) ConsumePasswordResetToken(ctx context.Context, arg ConsumePasswordResetTokenParams) (PasswordResetToken, error) {
+	row := q.db.QueryRow(ctx, consumePasswordResetToken, arg.TokenHash, arg.Now)
 	var i PasswordResetToken
 	err := row.Scan(
 		&i.TokenHash,
@@ -40,9 +45,9 @@ func (q *Queries) ConsumePasswordResetToken(ctx context.Context, tokenHash strin
 
 const createPasswordResetToken = `-- name: CreatePasswordResetToken :one
 INSERT INTO password_reset_tokens (
-    token_hash, user_id, expires_at
+    token_hash, user_id, expires_at, created_at
 ) VALUES (
-    $1, $2, $3
+    $1, $2, $3, $4
 )
 RETURNING token_hash, user_id, created_at, expires_at, used_at
 `
@@ -51,12 +56,18 @@ type CreatePasswordResetTokenParams struct {
 	TokenHash string             `json:"token_hash"`
 	UserID    uuid.UUID          `json:"user_id"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	Now       pgtype.Timestamptz `json:"now"`
 }
 
 // token_hash is the SHA-256 of a ≥256-bit random token (#281/#282, ADR-0039);
 // the plaintext lives only in the emailed link, never at rest.
 func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error) {
-	row := q.db.QueryRow(ctx, createPasswordResetToken, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createPasswordResetToken,
+		arg.TokenHash,
+		arg.UserID,
+		arg.ExpiresAt,
+		arg.Now,
+	)
 	var i PasswordResetToken
 	err := row.Scan(
 		&i.TokenHash,
@@ -69,13 +80,13 @@ func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswo
 }
 
 const deleteExpiredPasswordResetTokens = `-- name: DeleteExpiredPasswordResetTokens :exec
-DELETE FROM password_reset_tokens WHERE expires_at <= now()
+DELETE FROM password_reset_tokens WHERE expires_at <= $1
 `
 
 // Housekeeping sweep of spent windows, mirroring DeleteExpiredSessions /
 // DeleteExpiredOnboardingHandshakes.
-func (q *Queries) DeleteExpiredPasswordResetTokens(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteExpiredPasswordResetTokens)
+func (q *Queries) DeleteExpiredPasswordResetTokens(ctx context.Context, now pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, deleteExpiredPasswordResetTokens, now)
 	return err
 }
 

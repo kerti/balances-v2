@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
+	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
 // extractResetToken pulls the plaintext token out of the most recent reset
@@ -110,6 +112,8 @@ func TestPasswordReset_NoEnumeration(t *testing.T) {
 		Email:       "dormant@example.com",
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
+		NewID:       uuid.New(),
+		Now:         testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed dormant user: %v", err)
@@ -160,6 +164,7 @@ func TestPasswordReset_Expired(t *testing.T) {
 		TokenHash: tokenHash,
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true},
+		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed expired token: %v", err)
 	}
@@ -205,6 +210,7 @@ func TestPasswordReset_RevokesOtherSessions(t *testing.T) {
 		ID:        HashToken("old-session-id"),
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		Now:       testutil.Now(),
 	})
 	if err != nil {
 		t.Fatalf("seed session: %v", err)
@@ -214,7 +220,7 @@ func TestPasswordReset_RevokesOtherSessions(t *testing.T) {
 	token := extractResetToken(t, h)
 	requireStatus(t, h.post(t, "/auth/local/reset", map[string]string{"token": token, "password": "a-brand-new-passphrase"}), http.StatusNoContent)
 
-	if _, err := h.q.GetSessionByID(context.Background(), old.ID); err == nil {
+	if _, err := h.q.GetSessionByID(context.Background(), db.GetSessionByIDParams{ID: old.ID, Now: testutil.Now()}); err == nil {
 		t.Error("pre-existing session survived the reset — other sessions must be revoked")
 	}
 }
@@ -389,6 +395,7 @@ func TestPasswordReset_PreviewUsedToken(t *testing.T) {
 		TokenHash: tokenHash,
 		UserID:    user.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		Now:       testutil.Now(),
 	}); err != nil {
 		t.Fatalf("seed token: %v", err)
 	}

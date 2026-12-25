@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -23,6 +24,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/email"
 	"github.com/kerti/balances-v2/backend/internal/fxrates"
 	"github.com/kerti/balances-v2/backend/internal/httpserver"
@@ -384,10 +386,13 @@ func seedE2ECmd() error {
 	}
 
 	q := db.New(pool)
+	now := dbtx.Timestamp(time.Now())
 
 	household, err := q.CreateHousehold(ctx, db.CreateHouseholdParams{
 		DisplayName:       "E2E Household",
 		ReportingCurrency: "IDR",
+		NewID:             uuid.New(),
+		Now:               now,
 	})
 	if err != nil {
 		return fmt.Errorf("create household: %w", err)
@@ -405,6 +410,8 @@ func seedE2ECmd() error {
 		Locale:    "en-GB",
 		TimeZone:  "Asia/Jakarta",
 		CreatedBy: nil,
+		NewID:     uuid.New(),
+		Now:       now,
 	})
 	if err != nil {
 		return fmt.Errorf("create user alice: %w", err)
@@ -418,6 +425,8 @@ func seedE2ECmd() error {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   nil,
+		NewID:       uuid.New(),
+		Now:         now,
 	}); err != nil {
 		return fmt.Errorf("create user bob: %w", err)
 	}
@@ -434,6 +443,8 @@ func seedE2ECmd() error {
 		Locale:      "en-GB",
 		TimeZone:    "Asia/Jakarta",
 		CreatedBy:   &alice.ID,
+		NewID:       uuid.New(),
+		Now:         now,
 	}); err != nil {
 		return fmt.Errorf("create user carol: %w", err)
 	}
@@ -444,6 +455,7 @@ func seedE2ECmd() error {
 		UserID:    alice.ID,
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(cfg.SessionTTL), Valid: true},
 		UserAgent: &userAgent,
+		Now:       now,
 	}); err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}

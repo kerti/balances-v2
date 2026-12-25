@@ -10,31 +10,34 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createReceivable = `-- name: CreateReceivable :one
 INSERT INTO receivables (
-    household_id, display_name, description,
+    id, household_id, display_name, description,
     ownership_type, sole_owner_user_id, native_currency,
     counterparty_name, due_date,
-    created_by, updated_by, entry_type
+    created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10
+    $11, $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $12, $12
 )
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type CreateReceivableParams struct {
-	HouseholdID      uuid.UUID  `json:"household_id"`
-	DisplayName      string     `json:"display_name"`
-	Description      *string    `json:"description"`
-	OwnershipType    string     `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID `json:"sole_owner_user_id"`
-	NativeCurrency   string     `json:"native_currency"`
-	CounterpartyName string     `json:"counterparty_name"`
-	DueDate          *time.Time `json:"due_date"`
-	CreatedBy        *uuid.UUID `json:"created_by"`
-	EntryType        string     `json:"entry_type"`
+	HouseholdID      uuid.UUID          `json:"household_id"`
+	DisplayName      string             `json:"display_name"`
+	Description      *string            `json:"description"`
+	OwnershipType    string             `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
+	NativeCurrency   string             `json:"native_currency"`
+	CounterpartyName string             `json:"counterparty_name"`
+	DueDate          *time.Time         `json:"due_date"`
+	CreatedBy        *uuid.UUID         `json:"created_by"`
+	EntryType        string             `json:"entry_type"`
+	NewID            uuid.UUID          `json:"new_id"`
+	Now              pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) CreateReceivable(ctx context.Context, arg CreateReceivableParams) (Receivable, error) {
@@ -49,6 +52,8 @@ func (q *Queries) CreateReceivable(ctx context.Context, arg CreateReceivablePara
 		arg.DueDate,
 		arg.CreatedBy,
 		arg.EntryType,
+		arg.NewID,
+		arg.Now,
 	)
 	var i Receivable
 	err := row.Scan(
@@ -118,7 +123,7 @@ SELECT id, household_id, display_name, description, ownership_type, sole_owner_u
 FROM receivables
 WHERE household_id = $1
   AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 func (q *Queries) ListReceivablesByHousehold(ctx context.Context, householdID uuid.UUID) ([]Receivable, error) {
@@ -165,20 +170,26 @@ const restoreReceivable = `-- name: RestoreReceivable :execrows
 UPDATE receivables
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NOT NULL
 `
 
 type RestoreReceivableParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 // RestoreReceivable undoes a position delete (ADR-0058 §2); its cascaded
 // snapshots are restored first, in the same transaction.
 func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivableParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreReceivable, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, restoreReceivable,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -187,20 +198,26 @@ func (q *Queries) RestoreReceivable(ctx context.Context, arg RestoreReceivablePa
 
 const softDeleteReceivable = `-- name: SoftDeleteReceivable :execrows
 UPDATE receivables
-SET deleted_at = now(),
+SET deleted_at = $4,
     updated_by = $3,
-    updated_at = now()
+    updated_at = $4
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 `
 
 type SoftDeleteReceivableParams struct {
-	ID          uuid.UUID  `json:"id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	UpdatedBy   *uuid.UUID `json:"updated_by"`
+	ID          uuid.UUID          `json:"id"`
+	HouseholdID uuid.UUID          `json:"household_id"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	Now         pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) SoftDeleteReceivable(ctx context.Context, arg SoftDeleteReceivableParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteReceivable, arg.ID, arg.HouseholdID, arg.UpdatedBy)
+	result, err := q.db.Exec(ctx, softDeleteReceivable,
+		arg.ID,
+		arg.HouseholdID,
+		arg.UpdatedBy,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -219,22 +236,23 @@ SET display_name       = $3,
     -- Editable after the fact — the only remedy for a mis-declared birth
     -- (ADR-0053 §3); see the note on UpdateAsset for why COALESCE.
     entry_type         = COALESCE($10::text, entry_type),
-    updated_at         = now()
+    updated_at         = $11
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateReceivableParams struct {
-	ID               uuid.UUID  `json:"id"`
-	HouseholdID      uuid.UUID  `json:"household_id"`
-	DisplayName      string     `json:"display_name"`
-	Description      *string    `json:"description"`
-	OwnershipType    string     `json:"ownership_type"`
-	SoleOwnerUserID  *uuid.UUID `json:"sole_owner_user_id"`
-	CounterpartyName string     `json:"counterparty_name"`
-	DueDate          *time.Time `json:"due_date"`
-	UpdatedBy        *uuid.UUID `json:"updated_by"`
-	EntryType        *string    `json:"entry_type"`
+	ID               uuid.UUID          `json:"id"`
+	HouseholdID      uuid.UUID          `json:"household_id"`
+	DisplayName      string             `json:"display_name"`
+	Description      *string            `json:"description"`
+	OwnershipType    string             `json:"ownership_type"`
+	SoleOwnerUserID  *uuid.UUID         `json:"sole_owner_user_id"`
+	CounterpartyName string             `json:"counterparty_name"`
+	DueDate          *time.Time         `json:"due_date"`
+	UpdatedBy        *uuid.UUID         `json:"updated_by"`
+	EntryType        *string            `json:"entry_type"`
+	Now              pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateReceivable(ctx context.Context, arg UpdateReceivableParams) (Receivable, error) {
@@ -249,6 +267,7 @@ func (q *Queries) UpdateReceivable(ctx context.Context, arg UpdateReceivablePara
 		arg.DueDate,
 		arg.UpdatedBy,
 		arg.EntryType,
+		arg.Now,
 	)
 	var i Receivable
 	err := row.Scan(
@@ -281,18 +300,19 @@ SET status           = $3,
     terminated_at    = $4,
     termination_note = $5,
     updated_by       = $6,
-    updated_at       = now()
+    updated_at       = $7
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
 type UpdateReceivableLifecycleParams struct {
-	ID              uuid.UUID  `json:"id"`
-	HouseholdID     uuid.UUID  `json:"household_id"`
-	Status          string     `json:"status"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TerminationNote *string    `json:"termination_note"`
-	UpdatedBy       *uuid.UUID `json:"updated_by"`
+	ID              uuid.UUID          `json:"id"`
+	HouseholdID     uuid.UUID          `json:"household_id"`
+	Status          string             `json:"status"`
+	TerminatedAt    *time.Time         `json:"terminated_at"`
+	TerminationNote *string            `json:"termination_note"`
+	UpdatedBy       *uuid.UUID         `json:"updated_by"`
+	Now             pgtype.Timestamptz `json:"now"`
 }
 
 func (q *Queries) UpdateReceivableLifecycle(ctx context.Context, arg UpdateReceivableLifecycleParams) (Receivable, error) {
@@ -303,6 +323,7 @@ func (q *Queries) UpdateReceivableLifecycle(ctx context.Context, arg UpdateRecei
 		arg.TerminatedAt,
 		arg.TerminationNote,
 		arg.UpdatedBy,
+		arg.Now,
 	)
 	var i Receivable
 	err := row.Scan(

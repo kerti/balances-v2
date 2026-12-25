@@ -28,11 +28,11 @@ type undoSnapOps struct {
 	undoReplace func(ctx context.Context, restoreID, replacementID uuid.UUID) error
 }
 
-func undoSnapOpsFor(pool *pgxpool.Pool) []undoSnapOps {
-	ar := repo.NewAssetRepo(pool)
-	lr := repo.NewLiabilityRepo(pool)
-	rr := repo.NewReceivableRepo(pool)
-	ir := repo.NewInvestmentRepo(pool)
+func undoSnapOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []undoSnapOps {
+	ar := repo.NewAssetRepo(pool, opts...)
+	lr := repo.NewLiabilityRepo(pool, opts...)
+	rr := repo.NewReceivableRepo(pool, opts...)
+	ir := repo.NewInvestmentRepo(pool, opts...)
 	asset := undoSnapOps{ar.DeleteAssetSnapshot, ar.UndoDeleteAssetSnapshot, ar.UndoReplaceAssetSnapshot}
 	liab := undoSnapOps{lr.DeleteLiabilitySnapshot, lr.UndoDeleteLiabilitySnapshot, lr.UndoReplaceLiabilitySnapshot}
 	recv := undoSnapOps{rr.DeleteReceivableSnapshot, rr.UndoDeleteReceivableSnapshot, rr.UndoReplaceReceivableSnapshot}

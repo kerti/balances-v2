@@ -1,10 +1,10 @@
 -- name: CreateAsset :one
 INSERT INTO assets (
-    household_id, display_name, description, subtype,
+    id, household_id, display_name, description, subtype,
     ownership_type, sole_owner_user_id, native_currency,
-    created_by, updated_by, entry_type
+    created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $8, $9
+    sqlc.arg(new_id), $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
@@ -19,7 +19,7 @@ FROM assets
 WHERE household_id = $1
   AND (sqlc.narg('subtype')::text IS NULL OR subtype = sqlc.narg('subtype')::text)
   AND deleted_at IS NULL
-ORDER BY created_at DESC;
+ORDER BY created_at DESC, id;
 
 -- name: UpdateAsset :one
 UPDATE assets
@@ -36,7 +36,7 @@ SET display_name       = $3,
     -- undoing a newly_tracked declaration is the exact residual ADR-0053 warns
     -- restore and import against.
     entry_type         = COALESCE(sqlc.narg('entry_type')::text, entry_type),
-    updated_at         = now()
+    updated_at         = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING *;
 
@@ -46,15 +46,15 @@ SET status           = $3,
     terminated_at    = $4,
     termination_note = $5,
     updated_by       = $6,
-    updated_at       = now()
+    updated_at       = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SoftDeleteAsset :execrows
 UPDATE assets
-SET deleted_at = now(),
+SET deleted_at = sqlc.arg(now),
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 
 -- RestoreAsset undoes a position delete (ADR-0058 §2). The subtype is part of
@@ -65,5 +65,5 @@ WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL;
 UPDATE assets
 SET deleted_at = NULL,
     updated_by = $3,
-    updated_at = now()
+    updated_at = sqlc.arg(now)
 WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL;

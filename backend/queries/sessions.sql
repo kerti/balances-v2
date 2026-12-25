@@ -6,19 +6,19 @@
 -- name: GetSessionByID :one
 SELECT *
 FROM sessions
-WHERE id = $1 AND expires_at > now();
+WHERE id = $1 AND expires_at > sqlc.arg(now);
 
 -- name: CreateSession :one
 INSERT INTO sessions (
-    id, user_id, expires_at, user_agent
+    id, user_id, expires_at, user_agent, created_at, last_seen_at
 ) VALUES (
-    $1, $2, $3, $4
+    $1, $2, $3, $4, sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING *;
 
 -- name: TouchSession :exec
 UPDATE sessions
-SET last_seen_at = now(), expires_at = $1
+SET last_seen_at = sqlc.arg(now), expires_at = $1
 WHERE id = $2;
 
 -- name: DeleteSession :exec
@@ -31,4 +31,4 @@ DELETE FROM sessions WHERE id = $1;
 DELETE FROM sessions WHERE user_id = $1;
 
 -- name: DeleteExpiredSessions :exec
-DELETE FROM sessions WHERE expires_at <= now();
+DELETE FROM sessions WHERE expires_at <= sqlc.arg(now);

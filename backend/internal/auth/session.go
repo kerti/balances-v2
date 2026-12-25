@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -75,7 +76,7 @@ func (h *Handlers) SessionMiddleware(next http.Handler) http.Handler {
 		}
 
 		ctx := r.Context()
-		session, err := h.q.GetSessionByID(ctx, HashToken(cookie.Value))
+		session, err := h.q.GetSessionByID(ctx, db.GetSessionByIDParams{ID: HashToken(cookie.Value), Now: dbtx.Timestamp(h.now())})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				h.clearSessionCookie(w)
@@ -95,6 +96,7 @@ func (h *Handlers) SessionMiddleware(next http.Handler) http.Handler {
 		_ = h.q.TouchSession(ctx, db.TouchSessionParams{
 			ExpiresAt: pgtype.Timestamptz{Time: newExpiresAt, Valid: true},
 			ID:        session.ID,
+			Now:       dbtx.Timestamp(h.now()),
 		})
 		// session.ID is the hashed at-rest value (looked up above); the cookie
 		// must keep the plaintext bearer value the client presented, or the next

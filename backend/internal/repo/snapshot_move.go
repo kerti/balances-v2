@@ -8,10 +8,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // Moving a Snapshot to another month (ADR-0046 amendment, ADR-0058 §1-§2). A
@@ -74,20 +76,20 @@ func isCloseRow(terminatedAt *time.Time, month time.Time, amount decimal.Decimal
 type snapshotMoveOps[S any] struct {
 	load    func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (moveSource, error)
 	checkTo func(ctx context.Context, q *db.Queries, hid uuid.UUID, src moveSource, target time.Time) error
-	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error)
+	archive func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error)
 	// liveAt returns the id of the live row at the target month, nil when empty.
 	liveAt func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, hid uuid.UUID) (*uuid.UUID, error)
-	insert func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID) (S, error)
+	insert func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID, now pgtype.Timestamptz) (S, error)
 }
 
-func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, q *db.Queries, ops snapshotMoveOps[S], snapshotID uuid.UUID, target time.Time) (S, *uuid.UUID, error) {
+func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, clock dbtx.Clock, q *db.Queries, ops snapshotMoveOps[S], snapshotID uuid.UUID, target time.Time) (S, *uuid.UUID, error) {
 	var zero S
 	user, hid, err := currentUser(ctx)
 	if err != nil {
 		return zero, nil, err
 	}
 	target = monthStart(target)
-	tx, err := pool.Begin(ctx)
+	tx, err := dbtx.Begin(ctx, pool, clock)
 	if err != nil {
 		return zero, nil, fmt.Errorf("move snapshot: begin tx: %w", err)
 	}
@@ -113,7 +115,7 @@ func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, q *db.Queries,
 
 	// Archive the original first, then whatever holds the target month, then
 	// insert: the partial unique index only admits one live row per slot.
-	rows, err := ops.archive(ctx, qtx, snapshotID, hid, user)
+	rows, err := ops.archive(ctx, qtx, snapshotID, hid, user, tx.Now)
 	if err != nil {
 		return zero, nil, fmt.Errorf("move snapshot: archive original: %w", err)
 	}
@@ -125,7 +127,7 @@ func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, q *db.Queries,
 		return zero, nil, fmt.Errorf("move snapshot: read target month: %w", err)
 	}
 	if displaced != nil {
-		rows, err := ops.archive(ctx, qtx, *displaced, hid, user)
+		rows, err := ops.archive(ctx, qtx, *displaced, hid, user, tx.Now)
 		if err != nil {
 			return zero, nil, fmt.Errorf("move snapshot: archive target: %w", err)
 		}
@@ -133,7 +135,7 @@ func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, q *db.Queries,
 			return zero, nil, ErrNotFound
 		}
 	}
-	moved, err := ops.insert(ctx, qtx, src, target, user, hid)
+	moved, err := ops.insert(ctx, qtx, src, target, user, hid, tx.Now)
 	if err != nil {
 		return zero, nil, mapSnapshotWriteErr("move snapshot: insert", err)
 	}
@@ -145,7 +147,7 @@ func moveSnapshot[S any](ctx context.Context, pool *pgxpool.Pool, q *db.Queries,
 
 func (r *AssetRepo) MoveAssetSnapshot(ctx context.Context, snapshotID uuid.UUID, target time.Time) (*AssetSnapshotWrite, error) {
 	var row db.AssetSnapshot
-	moved, displaced, err := moveSnapshot(ctx, r.pool, r.q, snapshotMoveOps[db.AssetSnapshot]{
+	moved, displaced, err := moveSnapshot(ctx, r.pool, r.clock, r.q, snapshotMoveOps[db.AssetSnapshot]{
 		load: func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (moveSource, error) {
 			s, err := q.GetAssetSnapshotByID(ctx, db.GetAssetSnapshotByIDParams{ID: id, HouseholdID: hid})
 			if err != nil {
@@ -159,8 +161,8 @@ func (r *AssetRepo) MoveAssetSnapshot(ctx context.Context, snapshotID uuid.UUID,
 			return moveSource{s.AssetID, s.YearMonth, s.Amount, s.Supersedes, p.TerminatedAt}, nil
 		},
 		checkTo: func(context.Context, *db.Queries, uuid.UUID, moveSource, time.Time) error { return nil },
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		liveAt: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, hid uuid.UUID) (*uuid.UUID, error) {
 			cur, err := q.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{AssetID: src.position, YearMonth: target, HouseholdID: hid})
@@ -169,10 +171,11 @@ func (r *AssetRepo) MoveAssetSnapshot(ctx context.Context, snapshotID uuid.UUID,
 			}
 			return &cur.ID, err
 		},
-		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID) (db.AssetSnapshot, error) {
+		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID, now pgtype.Timestamptz) (db.AssetSnapshot, error) {
 			return q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 				ID: src.position, YearMonth: target, Amount: row.Amount, Currency: row.Currency,
 				Description: row.Description, CreatedBy: &user, HouseholdID: hid,
+				NewID: uuid.New(), Now: now,
 			})
 		},
 	}, snapshotID, target)
@@ -184,7 +187,7 @@ func (r *AssetRepo) MoveAssetSnapshot(ctx context.Context, snapshotID uuid.UUID,
 
 func (r *LiabilityRepo) MoveLiabilitySnapshot(ctx context.Context, snapshotID uuid.UUID, target time.Time) (*LiabilitySnapshotWrite, error) {
 	var row db.LiabilitySnapshot
-	moved, displaced, err := moveSnapshot(ctx, r.pool, r.q, snapshotMoveOps[db.LiabilitySnapshot]{
+	moved, displaced, err := moveSnapshot(ctx, r.pool, r.clock, r.q, snapshotMoveOps[db.LiabilitySnapshot]{
 		load: func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (moveSource, error) {
 			s, err := q.GetLiabilitySnapshotByID(ctx, db.GetLiabilitySnapshotByIDParams{ID: id, HouseholdID: hid})
 			if err != nil {
@@ -198,8 +201,8 @@ func (r *LiabilityRepo) MoveLiabilitySnapshot(ctx context.Context, snapshotID uu
 			return moveSource{s.LiabilityID, s.YearMonth, s.Amount, s.Supersedes, p.TerminatedAt}, nil
 		},
 		checkTo: func(context.Context, *db.Queries, uuid.UUID, moveSource, time.Time) error { return nil },
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		liveAt: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, hid uuid.UUID) (*uuid.UUID, error) {
 			cur, err := q.GetLiabilitySnapshotAtMonth(ctx, db.GetLiabilitySnapshotAtMonthParams{LiabilityID: src.position, YearMonth: target, HouseholdID: hid})
@@ -208,10 +211,11 @@ func (r *LiabilityRepo) MoveLiabilitySnapshot(ctx context.Context, snapshotID uu
 			}
 			return &cur.ID, err
 		},
-		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID) (db.LiabilitySnapshot, error) {
+		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID, now pgtype.Timestamptz) (db.LiabilitySnapshot, error) {
 			return q.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
 				ID: src.position, YearMonth: target, Amount: row.Amount, Currency: row.Currency,
 				Description: row.Description, CreatedBy: &user, HouseholdID: hid,
+				NewID: uuid.New(), Now: now,
 			})
 		},
 	}, snapshotID, target)
@@ -223,7 +227,7 @@ func (r *LiabilityRepo) MoveLiabilitySnapshot(ctx context.Context, snapshotID uu
 
 func (r *ReceivableRepo) MoveReceivableSnapshot(ctx context.Context, snapshotID uuid.UUID, target time.Time) (*ReceivableSnapshotWrite, error) {
 	var row db.ReceivableSnapshot
-	moved, displaced, err := moveSnapshot(ctx, r.pool, r.q, snapshotMoveOps[db.ReceivableSnapshot]{
+	moved, displaced, err := moveSnapshot(ctx, r.pool, r.clock, r.q, snapshotMoveOps[db.ReceivableSnapshot]{
 		load: func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (moveSource, error) {
 			s, err := q.GetReceivableSnapshotByID(ctx, db.GetReceivableSnapshotByIDParams{ID: id, HouseholdID: hid})
 			if err != nil {
@@ -237,8 +241,8 @@ func (r *ReceivableRepo) MoveReceivableSnapshot(ctx context.Context, snapshotID 
 			return moveSource{s.ReceivableID, s.YearMonth, s.Amount, s.Supersedes, p.TerminatedAt}, nil
 		},
 		checkTo: func(context.Context, *db.Queries, uuid.UUID, moveSource, time.Time) error { return nil },
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		liveAt: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, hid uuid.UUID) (*uuid.UUID, error) {
 			cur, err := q.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{ReceivableID: src.position, YearMonth: target, HouseholdID: hid})
@@ -247,10 +251,11 @@ func (r *ReceivableRepo) MoveReceivableSnapshot(ctx context.Context, snapshotID 
 			}
 			return &cur.ID, err
 		},
-		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID) (db.ReceivableSnapshot, error) {
+		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID, now pgtype.Timestamptz) (db.ReceivableSnapshot, error) {
 			return q.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
 				ID: src.position, YearMonth: target, Amount: row.Amount, Currency: row.Currency,
 				Description: row.Description, CreatedBy: &user, HouseholdID: hid,
+				NewID: uuid.New(), Now: now,
 			})
 		},
 	}, snapshotID, target)
@@ -262,7 +267,7 @@ func (r *ReceivableRepo) MoveReceivableSnapshot(ctx context.Context, snapshotID 
 
 func (r *InvestmentRepo) MoveInvestmentSnapshot(ctx context.Context, snapshotID uuid.UUID, target time.Time) (*InvestmentSnapshotWrite, error) {
 	var row db.InvestmentSnapshot
-	moved, displaced, err := moveSnapshot(ctx, r.pool, r.q, snapshotMoveOps[db.InvestmentSnapshot]{
+	moved, displaced, err := moveSnapshot(ctx, r.pool, r.clock, r.q, snapshotMoveOps[db.InvestmentSnapshot]{
 		load: func(ctx context.Context, q *db.Queries, id, hid uuid.UUID) (moveSource, error) {
 			s, err := q.GetInvestmentSnapshotByID(ctx, db.GetInvestmentSnapshotByIDParams{ID: id, HouseholdID: hid})
 			if err != nil {
@@ -288,8 +293,8 @@ func (r *InvestmentRepo) MoveInvestmentSnapshot(ctx context.Context, snapshotID 
 			}
 			return bounds.checkSnapshotMonth(target)
 		},
-		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID) (int64, error) {
-			return q.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user})
+		archive: func(ctx context.Context, q *db.Queries, id, hid, user uuid.UUID, now pgtype.Timestamptz) (int64, error) {
+			return q.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{ID: id, HouseholdID: hid, UpdatedBy: &user, Now: now})
 		},
 		liveAt: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, hid uuid.UUID) (*uuid.UUID, error) {
 			cur, err := q.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{InvestmentID: src.position, YearMonth: target, HouseholdID: hid})
@@ -298,11 +303,12 @@ func (r *InvestmentRepo) MoveInvestmentSnapshot(ctx context.Context, snapshotID 
 			}
 			return &cur.ID, err
 		},
-		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID) (db.InvestmentSnapshot, error) {
+		insert: func(ctx context.Context, q *db.Queries, src moveSource, target time.Time, user, hid uuid.UUID, now pgtype.Timestamptz) (db.InvestmentSnapshot, error) {
 			return q.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
 				ID: src.position, YearMonth: target, Amount: row.Amount, Currency: row.Currency,
 				Quantity: row.Quantity, PricePerUnit: row.PricePerUnit, AccruedInterest: row.AccruedInterest,
 				Description: row.Description, CreatedBy: &user, HouseholdID: hid,
+				NewID: uuid.New(), Now: now,
 			})
 		},
 	}, snapshotID, target)

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 )
 
@@ -260,6 +261,7 @@ func (h *Handlers) beginLocalOnboarding(ctx context.Context, w http.ResponseWrit
 		HintInvitationID: nil,
 		PasswordHash:     &passwordHash,
 		ExpiresAt:        pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Now:              dbtx.Timestamp(h.now()),
 	}); err != nil {
 		return err
 	}

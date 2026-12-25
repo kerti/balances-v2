@@ -29,11 +29,11 @@ type moveOps struct {
 	terminate func(ctx context.Context, pos uuid.UUID, at time.Time) error
 }
 
-func moveOpsFor(pool *pgxpool.Pool) []moveOps {
-	ar := repo.NewAssetRepo(pool)
-	lr := repo.NewLiabilityRepo(pool)
-	rr := repo.NewReceivableRepo(pool)
-	ir := repo.NewInvestmentRepo(pool)
+func moveOpsFor(pool *pgxpool.Pool, opts ...repo.Option) []moveOps {
+	ar := repo.NewAssetRepo(pool, opts...)
+	lr := repo.NewLiabilityRepo(pool, opts...)
+	rr := repo.NewReceivableRepo(pool, opts...)
+	ir := repo.NewInvestmentRepo(pool, opts...)
 	note := "stopped tracking"
 	// "untracked" is a terminal status of every group and needs no settlement
 	// (INV-LIFECYCLE-09), so one lifecycle call writes a close snapshot anywhere.

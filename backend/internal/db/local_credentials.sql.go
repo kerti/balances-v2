@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getLocalCredentialByUserID = `-- name: GetLocalCredentialByUserID :one
@@ -84,24 +85,25 @@ func (q *Queries) ListDormantMembersByHousehold(ctx context.Context, householdID
 }
 
 const upsertLocalCredential = `-- name: UpsertLocalCredential :one
-INSERT INTO local_credentials (user_id, password_hash)
-VALUES ($1, $2)
+INSERT INTO local_credentials (user_id, password_hash, created_at, updated_at)
+VALUES ($1, $2, $3, $3)
 ON CONFLICT (user_id) DO UPDATE
 SET password_hash = EXCLUDED.password_hash,
-    updated_at    = now()
+    updated_at    = $3
 RETURNING user_id, password_hash, created_at, updated_at
 `
 
 type UpsertLocalCredentialParams struct {
-	UserID       uuid.UUID `json:"user_id"`
-	PasswordHash string    `json:"password_hash"`
+	UserID       uuid.UUID          `json:"user_id"`
+	PasswordHash string             `json:"password_hash"`
+	Now          pgtype.Timestamptz `json:"now"`
 }
 
 // Create or replace a User's local password credential. The founder register
 // creates the first one; reset/reactivation (later slices) replace it. Keyed on
 // the user_id PK so a member never accumulates more than one local credential.
 func (q *Queries) UpsertLocalCredential(ctx context.Context, arg UpsertLocalCredentialParams) (LocalCredential, error) {
-	row := q.db.QueryRow(ctx, upsertLocalCredential, arg.UserID, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, upsertLocalCredential, arg.UserID, arg.PasswordHash, arg.Now)
 	var i LocalCredential
 	err := row.Scan(
 		&i.UserID,
