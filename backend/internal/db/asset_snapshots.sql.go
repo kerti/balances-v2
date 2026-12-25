@@ -329,17 +329,25 @@ func (q *Queries) GetAssetSnapshotByID(ctx context.Context, arg GetAssetSnapshot
 }
 
 const listAssetSnapshotsByAssetIDs = `-- name: ListAssetSnapshotsByAssetIDs :many
-SELECT id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM asset_snapshots
-WHERE asset_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY asset_id, year_month
+SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+FROM asset_snapshots s
+JOIN assets a ON a.id = s.asset_id
+WHERE a.household_id = $1::uuid
+  AND s.asset_id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.asset_id, s.year_month
 `
+
+type ListAssetSnapshotsByAssetIDsParams struct {
+	HouseholdID uuid.UUID   `json:"household_id"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
+}
 
 // Full ascending value series per asset, for the Assets Home time graphs
 // (epic #204). Ascending order is what AssetTimeSeries' carry-forward sampling
 // relies on; mirrors ListInvestmentSnapshotsByInvestmentIDs.
-func (q *Queries) ListAssetSnapshotsByAssetIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listAssetSnapshotsByAssetIDs, dollar_1)
+func (q *Queries) ListAssetSnapshotsByAssetIDs(ctx context.Context, arg ListAssetSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
+	rows, err := q.db.Query(ctx, listAssetSnapshotsByAssetIDs, arg.HouseholdID, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}
@@ -471,7 +479,7 @@ FROM assets
 WHERE household_id = $1::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, display_name
+ORDER BY subtype, lower(display_name) COLLATE "C", id
 `
 
 type ListEligibleAssetsForMonthParams struct {
@@ -522,17 +530,30 @@ func (q *Queries) ListEligibleAssetsForMonth(ctx context.Context, arg ListEligib
 }
 
 const listLatestSnapshotsByAssetIDs = `-- name: ListLatestSnapshotsByAssetIDs :many
-SELECT DISTINCT ON (asset_id) id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM asset_snapshots
-WHERE asset_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY asset_id, year_month DESC
+SELECT id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM asset_snapshots s
+    JOIN assets a ON a.id = s.asset_id
+    WHERE a.household_id = $1::uuid
+      AND s.asset_id = ANY($2::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY asset_id
 `
 
-// Batch fetch of the most-recent snapshot per asset, for list views.
-// Postgres DISTINCT ON keeps the first row per asset_id given the ORDER BY,
-// which is asset_id then year_month DESC, so we get the latest valid snapshot.
-func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]AssetSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDs, dollar_1)
+type ListLatestSnapshotsByAssetIDsParams struct {
+	HouseholdID uuid.UUID   `json:"household_id"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
+}
+
+// Batch fetch of the most-recent snapshot per asset, for list views. The window
+// ranks each asset's live snapshots newest month first (id breaks a tie) and
+// keeps rank 1; it is valid on both engines (ADR-0060 R5). The household filter
+// is in SQL even though callers pass ids from a household-scoped list.
+func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, arg ListLatestSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
+	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDs, arg.HouseholdID, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}
@@ -566,17 +587,25 @@ func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, dollar_1 []
 }
 
 const listLatestSnapshotsByAssetIDsAsOfMonth = `-- name: ListLatestSnapshotsByAssetIDsAsOfMonth :many
-SELECT DISTINCT ON (asset_id) asset_id, amount, year_month
-FROM asset_snapshots
-WHERE asset_id = ANY($1::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= $2::date
-ORDER BY asset_id, year_month DESC
+SELECT asset_id, amount, year_month
+FROM (
+    SELECT s.asset_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM asset_snapshots s
+    JOIN assets a ON a.id = s.asset_id
+    WHERE a.household_id = $1::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= $2::date
+      AND s.asset_id = ANY($3::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY asset_id
 `
 
 type ListLatestSnapshotsByAssetIDsAsOfMonthParams struct {
-	AssetIds  []uuid.UUID `json:"asset_ids"`
-	YearMonth time.Time   `json:"year_month"`
+	HouseholdID uuid.UUID   `json:"household_id"`
+	YearMonth   time.Time   `json:"year_month"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
 }
 
 type ListLatestSnapshotsByAssetIDsAsOfMonthRow struct {
@@ -590,7 +619,7 @@ type ListLatestSnapshotsByAssetIDsAsOfMonthRow struct {
 // entry list. Month-bounded so a value entered ahead of the target does not
 // leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByAssetIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByAssetIDsAsOfMonthParams) ([]ListLatestSnapshotsByAssetIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDsAsOfMonth, arg.AssetIds, arg.YearMonth)
+	rows, err := q.db.Query(ctx, listLatestSnapshotsByAssetIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}

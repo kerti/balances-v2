@@ -344,7 +344,7 @@ FROM receivables
 WHERE household_id = $1::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY display_name
+ORDER BY lower(display_name) COLLATE "C", id
 `
 
 type ListEligibleReceivablesForMonthParams struct {
@@ -391,15 +391,27 @@ func (q *Queries) ListEligibleReceivablesForMonth(ctx context.Context, arg ListE
 }
 
 const listLatestReceivableSnapshotsByReceivableIDs = `-- name: ListLatestReceivableSnapshotsByReceivableIDs :many
-SELECT DISTINCT ON (receivable_id) id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM receivable_snapshots
-WHERE receivable_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY receivable_id, year_month DESC
+SELECT id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.id, s.receivable_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.receivable_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM receivable_snapshots s
+    JOIN receivables rc ON rc.id = s.receivable_id
+    WHERE rc.household_id = $1::uuid
+      AND s.receivable_id = ANY($2::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY receivable_id
 `
 
+type ListLatestReceivableSnapshotsByReceivableIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	ReceivableIds []uuid.UUID `json:"receivable_ids"`
+}
+
 // Batch fetch of the most-recent snapshot per receivable, for list views.
-func (q *Queries) ListLatestReceivableSnapshotsByReceivableIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestReceivableSnapshotsByReceivableIDs, dollar_1)
+func (q *Queries) ListLatestReceivableSnapshotsByReceivableIDs(ctx context.Context, arg ListLatestReceivableSnapshotsByReceivableIDsParams) ([]ReceivableSnapshot, error) {
+	rows, err := q.db.Query(ctx, listLatestReceivableSnapshotsByReceivableIDs, arg.HouseholdID, arg.ReceivableIds)
 	if err != nil {
 		return nil, err
 	}
@@ -433,17 +445,25 @@ func (q *Queries) ListLatestReceivableSnapshotsByReceivableIDs(ctx context.Conte
 }
 
 const listLatestSnapshotsByReceivableIDsAsOfMonth = `-- name: ListLatestSnapshotsByReceivableIDsAsOfMonth :many
-SELECT DISTINCT ON (receivable_id) receivable_id, amount, year_month
-FROM receivable_snapshots
-WHERE receivable_id = ANY($1::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= $2::date
-ORDER BY receivable_id, year_month DESC
+SELECT receivable_id, amount, year_month
+FROM (
+    SELECT s.receivable_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.receivable_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM receivable_snapshots s
+    JOIN receivables rc ON rc.id = s.receivable_id
+    WHERE rc.household_id = $1::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= $2::date
+      AND s.receivable_id = ANY($3::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY receivable_id
 `
 
 type ListLatestSnapshotsByReceivableIDsAsOfMonthParams struct {
-	ReceivableIds []uuid.UUID `json:"receivable_ids"`
+	HouseholdID   uuid.UUID   `json:"household_id"`
 	YearMonth     time.Time   `json:"year_month"`
+	ReceivableIds []uuid.UUID `json:"receivable_ids"`
 }
 
 type ListLatestSnapshotsByReceivableIDsAsOfMonthRow struct {
@@ -457,7 +477,7 @@ type ListLatestSnapshotsByReceivableIDsAsOfMonthRow struct {
 // prefill for the entry list. Month-bounded so a value entered ahead of the
 // target does not leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByReceivableIDsAsOfMonthParams) ([]ListLatestSnapshotsByReceivableIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByReceivableIDsAsOfMonth, arg.ReceivableIds, arg.YearMonth)
+	rows, err := q.db.Query(ctx, listLatestSnapshotsByReceivableIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.ReceivableIds)
 	if err != nil {
 		return nil, err
 	}
@@ -477,18 +497,26 @@ func (q *Queries) ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx context.Contex
 }
 
 const listReceivableSnapshotsByReceivableIDs = `-- name: ListReceivableSnapshotsByReceivableIDs :many
-SELECT id, receivable_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM receivable_snapshots
-WHERE receivable_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY receivable_id, year_month
+SELECT s.id, s.receivable_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+FROM receivable_snapshots s
+JOIN receivables rc ON rc.id = s.receivable_id
+WHERE rc.household_id = $1::uuid
+  AND s.receivable_id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.receivable_id, s.year_month
 `
+
+type ListReceivableSnapshotsByReceivableIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	ReceivableIds []uuid.UUID `json:"receivable_ids"`
+}
 
 // Full ascending value series per receivable, for the Receivables list
 // total-over-time chart (epic #204). Ascending order is what
 // ReceivableTimeSeries' carry-forward sampling relies on; mirrors
 // ListAssetSnapshotsByAssetIDs.
-func (q *Queries) ListReceivableSnapshotsByReceivableIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]ReceivableSnapshot, error) {
-	rows, err := q.db.Query(ctx, listReceivableSnapshotsByReceivableIDs, dollar_1)
+func (q *Queries) ListReceivableSnapshotsByReceivableIDs(ctx context.Context, arg ListReceivableSnapshotsByReceivableIDsParams) ([]ReceivableSnapshot, error) {
+	rows, err := q.db.Query(ctx, listReceivableSnapshotsByReceivableIDs, arg.HouseholdID, arg.ReceivableIds)
 	if err != nil {
 		return nil, err
 	}

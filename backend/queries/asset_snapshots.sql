@@ -55,23 +55,34 @@ WHERE s.id = $1
   AND s.deleted_at IS NULL
 RETURNING s.*;
 
--- Batch fetch of the most-recent snapshot per asset, for list views.
--- Postgres DISTINCT ON keeps the first row per asset_id given the ORDER BY,
--- which is asset_id then year_month DESC, so we get the latest valid snapshot.
+-- Batch fetch of the most-recent snapshot per asset, for list views. The window
+-- ranks each asset's live snapshots newest month first (id breaks a tie) and
+-- keeps rank 1; it is valid on both engines (ADR-0060 R5). The household filter
+-- is in SQL even though callers pass ids from a household-scoped list.
 -- name: ListLatestSnapshotsByAssetIDs :many
-SELECT DISTINCT ON (asset_id) *
-FROM asset_snapshots
-WHERE asset_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY asset_id, year_month DESC;
+SELECT id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM asset_snapshots s
+    JOIN assets a ON a.id = s.asset_id
+    WHERE a.household_id = sqlc.arg('household_id')::uuid
+      AND s.asset_id = ANY(sqlc.arg('asset_ids')::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY asset_id;
 
 -- Full ascending value series per asset, for the Assets Home time graphs
 -- (epic #204). Ascending order is what AssetTimeSeries' carry-forward sampling
 -- relies on; mirrors ListInvestmentSnapshotsByInvestmentIDs.
 -- name: ListAssetSnapshotsByAssetIDs :many
-SELECT *
-FROM asset_snapshots
-WHERE asset_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY asset_id, year_month;
+SELECT s.*
+FROM asset_snapshots s
+JOIN assets a ON a.id = s.asset_id
+WHERE a.household_id = sqlc.arg('household_id')::uuid
+  AND s.asset_id = ANY(sqlc.arg('asset_ids')::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.asset_id, s.year_month;
 
 -- name: SoftDeleteAssetSnapshot :execrows
 UPDATE asset_snapshots s
@@ -145,19 +156,26 @@ FROM assets
 WHERE household_id = sqlc.arg('household_id')::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= sqlc.arg('year_month')::date)
-ORDER BY subtype, display_name;
+ORDER BY subtype, lower(display_name) COLLATE "C", id;
 
 -- ListLatestSnapshotsByAssetIDsAsOfMonth returns, per asset, the most-recent
 -- snapshot at or before the target month — the carry-forward prefill for the
 -- entry list. Month-bounded so a value entered ahead of the target does not
 -- leak backwards as the prefill.
 -- name: ListLatestSnapshotsByAssetIDsAsOfMonth :many
-SELECT DISTINCT ON (asset_id) asset_id, amount, year_month
-FROM asset_snapshots
-WHERE asset_id = ANY(sqlc.arg('asset_ids')::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= sqlc.arg('year_month')::date
-ORDER BY asset_id, year_month DESC;
+SELECT asset_id, amount, year_month
+FROM (
+    SELECT s.asset_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM asset_snapshots s
+    JOIN assets a ON a.id = s.asset_id
+    WHERE a.household_id = sqlc.arg('household_id')::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= sqlc.arg('year_month')::date
+      AND s.asset_id = ANY(sqlc.arg('asset_ids')::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY asset_id;
 
 -- UpsertAssetSnapshot inserts a snapshot or, when one already exists for the
 -- (asset_id, year_month) pair, overwrites it (last-write-wins) — the importer

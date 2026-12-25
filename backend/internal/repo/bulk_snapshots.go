@@ -83,8 +83,9 @@ func (r *AssetRepo) ListAssetEntryRows(ctx context.Context, yearMonth time.Time)
 		ids[i] = a.ID
 	}
 	latest, err := r.q.ListLatestSnapshotsByAssetIDsAsOfMonth(ctx, db.ListLatestSnapshotsByAssetIDsAsOfMonthParams{
-		AssetIds:  ids,
-		YearMonth: yearMonth,
+		HouseholdID: hid,
+		AssetIds:    ids,
+		YearMonth:   yearMonth,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("asset entry rows: list prefill: %w", err)
@@ -251,6 +252,7 @@ func (r *LiabilityRepo) ListLiabilityEntryRows(ctx context.Context, yearMonth ti
 		ids[i] = l.ID
 	}
 	latest, err := r.q.ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx, db.ListLatestSnapshotsByLiabilityIDsAsOfMonthParams{
+		HouseholdID:  hid,
 		LiabilityIds: ids,
 		YearMonth:    yearMonth,
 	})
@@ -413,6 +415,7 @@ func (r *ReceivableRepo) ListReceivableEntryRows(ctx context.Context, yearMonth 
 		ids[i] = rv.ID
 	}
 	latest, err := r.q.ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx, db.ListLatestSnapshotsByReceivableIDsAsOfMonthParams{
+		HouseholdID:   hid,
 		ReceivableIds: ids,
 		YearMonth:     yearMonth,
 	})
@@ -585,6 +588,7 @@ func (r *InvestmentRepo) ListInvestmentEntryRows(ctx context.Context, yearMonth 
 		ids[i] = iv.ID
 	}
 	latest, err := r.q.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams{
+		HouseholdID:   hid,
 		InvestmentIds: ids,
 		YearMonth:     yearMonth,
 	})
@@ -778,6 +782,7 @@ func (r *InvestmentRepo) ListInvestmentAccruedEntryRows(ctx context.Context, yea
 		ids[i] = iv.ID
 	}
 	latest, err := r.q.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams{
+		HouseholdID:   hid,
 		InvestmentIds: ids,
 		YearMonth:     yearMonth,
 	})

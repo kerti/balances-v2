@@ -120,7 +120,7 @@ func (r *AssetRepo) ListProperties(ctx context.Context) ([]PropertyListItem, err
 		ids[i] = a.ID
 	}
 
-	details, err := r.q.ListPropertyDetailsByAssetIDs(ctx, ids)
+	details, err := r.q.ListPropertyDetailsByAssetIDs(ctx, db.ListPropertyDetailsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list property_details: %w", err)
 	}
@@ -129,7 +129,7 @@ func (r *AssetRepo) ListProperties(ctx context.Context) ([]PropertyListItem, err
 		detailByID[d.AssetID] = d
 	}
 
-	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestSnapshotsByAssetIDs(ctx, db.ListLatestSnapshotsByAssetIDsParams{HouseholdID: hid, AssetIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest snapshots: %w", err)
 	}

@@ -382,61 +382,84 @@ const listTaggableItemsByHousehold = `-- name: ListTaggableItemsByHousehold :man
 
 SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, terminated_at FROM (
     SELECT 'asset'::text AS grp, a.id AS id, a.subtype AS subtype, a.display_name AS display_name,
-           a.tag_id AS tag_id, COALESCE(ls.currency, '')::text AS currency, COALESCE(ls.amount, 0)::numeric AS amount, (ls.currency IS NOT NULL)::boolean AS has_value,
+           a.tag_id AS tag_id,
+           COALESCE((SELECT s.currency FROM asset_snapshots s
+              WHERE s.asset_id = a.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), '')::text AS currency,
+           COALESCE((SELECT s.amount FROM asset_snapshots s
+              WHERE s.asset_id = a.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric AS amount,
+           EXISTS (SELECT 1 FROM asset_snapshots s
+                  WHERE s.asset_id = a.id AND s.deleted_at IS NULL
+                    AND s.year_month <= $2::date)::boolean AS has_value,
            a.terminated_at AS terminated_at
     FROM assets a
-    LEFT JOIN LATERAL (
-        SELECT amount, currency FROM asset_snapshots
-        WHERE asset_id = a.id AND deleted_at IS NULL
-          AND year_month <= $2::date
-        ORDER BY year_month DESC LIMIT 1
-    ) ls ON true
     WHERE a.household_id = $1 AND a.deleted_at IS NULL
       AND (a.terminated_at IS NULL OR a.terminated_at >= $2::date)
 
     UNION ALL
 
     SELECT 'liability'::text, l.id, l.subtype, l.display_name,
-           l.tag_id, COALESCE(ls.currency, '')::text, COALESCE(ls.amount, 0)::numeric, (ls.currency IS NOT NULL)::boolean, l.terminated_at
+           l.tag_id,
+           COALESCE((SELECT s.currency FROM liability_snapshots s
+              WHERE s.liability_id = l.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), '')::text,
+           COALESCE((SELECT s.amount FROM liability_snapshots s
+              WHERE s.liability_id = l.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
+           EXISTS (SELECT 1 FROM liability_snapshots s
+                  WHERE s.liability_id = l.id AND s.deleted_at IS NULL
+                    AND s.year_month <= $2::date)::boolean,
+           l.terminated_at
     FROM liabilities l
-    LEFT JOIN LATERAL (
-        SELECT amount, currency FROM liability_snapshots
-        WHERE liability_id = l.id AND deleted_at IS NULL
-          AND year_month <= $2::date
-        ORDER BY year_month DESC LIMIT 1
-    ) ls ON true
     WHERE l.household_id = $1 AND l.deleted_at IS NULL
       AND (l.terminated_at IS NULL OR l.terminated_at >= $2::date)
 
     UNION ALL
 
     SELECT 'receivable'::text, r.id, 'receivable'::text, r.display_name,
-           r.tag_id, COALESCE(ls.currency, '')::text, COALESCE(ls.amount, 0)::numeric, (ls.currency IS NOT NULL)::boolean, r.terminated_at
+           r.tag_id,
+           COALESCE((SELECT s.currency FROM receivable_snapshots s
+              WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), '')::text,
+           COALESCE((SELECT s.amount FROM receivable_snapshots s
+              WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
+           EXISTS (SELECT 1 FROM receivable_snapshots s
+                  WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
+                    AND s.year_month <= $2::date)::boolean,
+           r.terminated_at
     FROM receivables r
-    LEFT JOIN LATERAL (
-        SELECT amount, currency FROM receivable_snapshots
-        WHERE receivable_id = r.id AND deleted_at IS NULL
-          AND year_month <= $2::date
-        ORDER BY year_month DESC LIMIT 1
-    ) ls ON true
     WHERE r.household_id = $1 AND r.deleted_at IS NULL
       AND (r.terminated_at IS NULL OR r.terminated_at >= $2::date)
 
     UNION ALL
 
     SELECT 'investment'::text, i.id, i.subtype, i.display_name,
-           i.tag_id, COALESCE(ls.currency, '')::text, COALESCE(ls.amount, 0)::numeric, (ls.currency IS NOT NULL)::boolean, i.terminated_at
+           i.tag_id,
+           COALESCE((SELECT s.currency FROM investment_snapshots s
+              WHERE s.investment_id = i.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), '')::text,
+           COALESCE((SELECT s.amount FROM investment_snapshots s
+              WHERE s.investment_id = i.id AND s.deleted_at IS NULL
+                AND s.year_month <= $2::date
+              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
+           EXISTS (SELECT 1 FROM investment_snapshots s
+                  WHERE s.investment_id = i.id AND s.deleted_at IS NULL
+                    AND s.year_month <= $2::date)::boolean,
+           i.terminated_at
     FROM investments i
-    LEFT JOIN LATERAL (
-        SELECT amount, currency FROM investment_snapshots
-        WHERE investment_id = i.id AND deleted_at IS NULL
-          AND year_month <= $2::date
-        ORDER BY year_month DESC LIMIT 1
-    ) ls ON true
     WHERE i.household_id = $1 AND i.deleted_at IS NULL
       AND (i.terminated_at IS NULL OR i.terminated_at >= $2::date)
 ) items
-ORDER BY lower(display_name), id
+ORDER BY lower(display_name) COLLATE "C", id
 `
 
 type ListTaggableItemsByHouseholdParams struct {
@@ -463,6 +486,10 @@ type ListTaggableItemsByHouseholdRow struct {
 // currency/amount into nulls, since sqlc cannot see a LEFT JOIN null through a
 // UNION) so it can
 // be tagged before its first month is recorded.
+// The latest snapshot's currency and amount are correlated scalar subselects,
+// one per column, each served by the snapshot table's (parent, year_month)
+// index and bounded to this Position's own rows; has_value is an EXISTS on the
+// same predicate. Valid on both engines (ADR-0060 R5).
 func (q *Queries) ListTaggableItemsByHousehold(ctx context.Context, arg ListTaggableItemsByHouseholdParams) ([]ListTaggableItemsByHouseholdRow, error) {
 	rows, err := q.db.Query(ctx, listTaggableItemsByHousehold, arg.HouseholdID, arg.MonthStart)
 	if err != nil {
@@ -497,7 +524,7 @@ const listTagsByHousehold = `-- name: ListTagsByHousehold :many
 SELECT id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 FROM tags
 WHERE household_id = $1 AND deleted_at IS NULL
-ORDER BY lower(name)
+ORDER BY lower(name) COLLATE "C", id
 `
 
 func (q *Queries) ListTagsByHousehold(ctx context.Context, householdID uuid.UUID) ([]Tag, error) {

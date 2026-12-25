@@ -42,7 +42,7 @@ func (r *ReceivableRepo) ReceivableTimeSeries(ctx context.Context) ([]Receivable
 		ids[i] = rec.ID
 	}
 
-	snaps, err := r.q.ListReceivableSnapshotsByReceivableIDs(ctx, ids)
+	snaps, err := r.q.ListReceivableSnapshotsByReceivableIDs(ctx, db.ListReceivableSnapshotsByReceivableIDsParams{HouseholdID: hid, ReceivableIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list receivable snapshots: %w", err)
 	}

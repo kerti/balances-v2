@@ -14,9 +14,11 @@ WHERE investment_id = $1;
 -- Batch fetch — used to populate details for a list of investments in one
 -- query (avoids N+1 lookups when listing stocks for a household).
 -- name: ListStockDetailsByInvestmentIDs :many
-SELECT *
-FROM stock_details
-WHERE investment_id = ANY($1::uuid[]);
+SELECT d.*
+FROM stock_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = sqlc.arg('household_id')::uuid
+  AND d.investment_id = ANY(sqlc.arg('investment_ids')::uuid[]);
 
 -- name: UpdateStockDetails :one
 UPDATE stock_details

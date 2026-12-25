@@ -284,7 +284,7 @@ SELECT id, household_id, display_name, email, google_sub, locale, time_zone, cre
 FROM users
 WHERE household_id = $1
   AND deleted_at IS NULL
-ORDER BY display_name ASC
+ORDER BY lower(display_name) COLLATE "C", id
 `
 
 func (q *Queries) ListUsersByHousehold(ctx context.Context, householdID uuid.UUID) ([]User, error) {

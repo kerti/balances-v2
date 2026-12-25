@@ -175,7 +175,7 @@ func (r *InvestmentRepo) ListStocks(ctx context.Context) ([]StockListItem, error
 		ids[i] = x.ID
 	}
 
-	details, err := r.q.ListStockDetailsByInvestmentIDs(ctx, ids)
+	details, err := r.q.ListStockDetailsByInvestmentIDs(ctx, db.ListStockDetailsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list stock_details: %w", err)
 	}
@@ -184,7 +184,7 @@ func (r *InvestmentRepo) ListStocks(ctx context.Context) ([]StockListItem, error
 		detailByID[d.InvestmentID] = d
 	}
 
-	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest investment snapshots: %w", err)
 	}
@@ -193,7 +193,7 @@ func (r *InvestmentRepo) ListStocks(ctx context.Context) ([]StockListItem, error
 		snapByID[s.InvestmentID] = s
 	}
 
-	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions: %w", err)
 	}

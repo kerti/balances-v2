@@ -54,19 +54,29 @@ RETURNING s.*;
 
 -- Batch fetch of the most-recent snapshot per liability, for list views.
 -- name: ListLatestLiabilitySnapshotsByLiabilityIDs :many
-SELECT DISTINCT ON (liability_id) *
-FROM liability_snapshots
-WHERE liability_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY liability_id, year_month DESC;
+SELECT id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM liability_snapshots s
+    JOIN liabilities l ON l.id = s.liability_id
+    WHERE l.household_id = sqlc.arg('household_id')::uuid
+      AND s.liability_id = ANY(sqlc.arg('liability_ids')::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY liability_id;
 
 -- Full ascending value series per liability, for the Liabilities Home time
 -- graphs (epic #204). Ascending order is what LiabilityTimeSeries' carry-
 -- forward sampling relies on; mirrors ListAssetSnapshotsByAssetIDs.
 -- name: ListLiabilitySnapshotsByLiabilityIDs :many
-SELECT *
-FROM liability_snapshots
-WHERE liability_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY liability_id, year_month;
+SELECT s.*
+FROM liability_snapshots s
+JOIN liabilities l ON l.id = s.liability_id
+WHERE l.household_id = sqlc.arg('household_id')::uuid
+  AND s.liability_id = ANY(sqlc.arg('liability_ids')::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.liability_id, s.year_month;
 
 -- name: SoftDeleteLiabilitySnapshot :execrows
 UPDATE liability_snapshots s
@@ -157,19 +167,26 @@ FROM liabilities
 WHERE household_id = sqlc.arg('household_id')::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= sqlc.arg('year_month')::date)
-ORDER BY subtype, display_name;
+ORDER BY subtype, lower(display_name) COLLATE "C", id;
 
 -- ListLatestSnapshotsByLiabilityIDsAsOfMonth returns, per liability, the
 -- most-recent snapshot at or before the target month — the carry-forward
 -- prefill for the entry list. Month-bounded so a value entered ahead of the
 -- target does not leak backwards as the prefill.
 -- name: ListLatestSnapshotsByLiabilityIDsAsOfMonth :many
-SELECT DISTINCT ON (liability_id) liability_id, amount, year_month
-FROM liability_snapshots
-WHERE liability_id = ANY(sqlc.arg('liability_ids')::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= sqlc.arg('year_month')::date
-ORDER BY liability_id, year_month DESC;
+SELECT liability_id, amount, year_month
+FROM (
+    SELECT s.liability_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM liability_snapshots s
+    JOIN liabilities l ON l.id = s.liability_id
+    WHERE l.household_id = sqlc.arg('household_id')::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= sqlc.arg('year_month')::date
+      AND s.liability_id = ANY(sqlc.arg('liability_ids')::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY liability_id;
 
 -- Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
 -- mechanism and the reasoning behind each guard.

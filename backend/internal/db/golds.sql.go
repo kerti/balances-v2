@@ -48,13 +48,20 @@ func (q *Queries) GetGoldDetailsByInvestmentID(ctx context.Context, investmentID
 }
 
 const listGoldDetailsByInvestmentIDs = `-- name: ListGoldDetailsByInvestmentIDs :many
-SELECT investment_id, form, purity
-FROM gold_details
-WHERE investment_id = ANY($1::uuid[])
+SELECT d.investment_id, d.form, d.purity
+FROM gold_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = $1::uuid
+  AND d.investment_id = ANY($2::uuid[])
 `
 
-func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]GoldDetail, error) {
-	rows, err := q.db.Query(ctx, listGoldDetailsByInvestmentIDs, dollar_1)
+type ListGoldDetailsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
+
+func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, arg ListGoldDetailsByInvestmentIDsParams) ([]GoldDetail, error) {
+	rows, err := q.db.Query(ctx, listGoldDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

@@ -12,9 +12,11 @@ FROM gold_details
 WHERE investment_id = $1;
 
 -- name: ListGoldDetailsByInvestmentIDs :many
-SELECT *
-FROM gold_details
-WHERE investment_id = ANY($1::uuid[]);
+SELECT d.*
+FROM gold_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = sqlc.arg('household_id')::uuid
+  AND d.investment_id = ANY(sqlc.arg('investment_ids')::uuid[]);
 
 -- name: UpdateGoldDetails :one
 UPDATE gold_details

@@ -123,40 +123,42 @@ ON CONFLICT (household_id, year_month) DO UPDATE SET
     tracking_change_positions      = EXCLUDED.tracking_change_positions
 RETURNING *;
 
--- Staleness watermark: the newest updated_at across every input that feeds
--- month <= $2 for household $1 (ADR-0006 conservative <=M rule). A report row
--- is stale when its generated_at predates this value. Snapshot subqueries do
+-- Staleness watermark inputs: the newest updated_at of each input that feeds
+-- month <= $2 for household $1 (ADR-0006 conservative <=M rule), one column per
+-- input. A report row is stale when its generated_at predates the largest of
+-- them; the repo takes that largest in Go, ignoring the NULLs of an empty input
+-- (SQL's GREATEST ignores them on Postgres, SQLite's multi-argument max() does
+-- not, so the maximum is not taken here, ADR-0060 R5). Snapshot subqueries do
 -- not filter deleted_at so soft-deletes count; parent tables are household-wide
 -- (metadata is timeless). Detail tables and `users` are deliberately excluded
 -- (ADR-0006). Income + investment_transactions joined the set in slice 2;
 -- fx_rates in slice 3.
 -- name: MaxReportInputUpdatedAt :one
-SELECT COALESCE(GREATEST(
+SELECT
     (SELECT MAX(s.updated_at) FROM asset_snapshots s
         JOIN assets a ON a.id = s.asset_id
-        WHERE a.household_id = $1 AND s.year_month <= $2),
+        WHERE a.household_id = $1 AND s.year_month <= $2)::timestamptz AS asset_snapshots_at,
     (SELECT MAX(s.updated_at) FROM liability_snapshots s
         JOIN liabilities l ON l.id = s.liability_id
-        WHERE l.household_id = $1 AND s.year_month <= $2),
+        WHERE l.household_id = $1 AND s.year_month <= $2)::timestamptz AS liability_snapshots_at,
     (SELECT MAX(s.updated_at) FROM receivable_snapshots s
         JOIN receivables rc ON rc.id = s.receivable_id
-        WHERE rc.household_id = $1 AND s.year_month <= $2),
+        WHERE rc.household_id = $1 AND s.year_month <= $2)::timestamptz AS receivable_snapshots_at,
     (SELECT MAX(s.updated_at) FROM investment_snapshots s
         JOIN investments i ON i.id = s.investment_id
-        WHERE i.household_id = $1 AND s.year_month <= $2),
+        WHERE i.household_id = $1 AND s.year_month <= $2)::timestamptz AS investment_snapshots_at,
     (SELECT MAX(updated_at) FROM income
-        WHERE household_id = $1 AND date <= $2),
+        WHERE household_id = $1 AND date <= $2)::timestamptz AS income_at,
     (SELECT MAX(t.updated_at) FROM investment_transactions t
         JOIN investments i ON i.id = t.investment_id
-        WHERE i.household_id = $1 AND t.transaction_date <= $2),
+        WHERE i.household_id = $1 AND t.transaction_date <= $2)::timestamptz AS investment_transactions_at,
     (SELECT MAX(updated_at) FROM fx_rates
-        WHERE household_id = $1 AND year_month <= $2),
-    (SELECT MAX(updated_at) FROM assets       WHERE household_id = $1),
-    (SELECT MAX(updated_at) FROM liabilities  WHERE household_id = $1),
-    (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1),
-    (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1),
-    (SELECT MAX(updated_at) FROM households   WHERE id = $1)
-), '1970-01-01 00:00:00+00'::timestamptz)::timestamptz AS max_updated_at;
+        WHERE household_id = $1 AND year_month <= $2)::timestamptz AS fx_rates_at,
+    (SELECT MAX(updated_at) FROM assets       WHERE household_id = $1)::timestamptz AS assets_at,
+    (SELECT MAX(updated_at) FROM liabilities  WHERE household_id = $1)::timestamptz AS liabilities_at,
+    (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1)::timestamptz AS receivables_at,
+    (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1)::timestamptz AS investments_at,
+    (SELECT MAX(updated_at) FROM households   WHERE id = $1)::timestamptz AS households_at;
 
 -- ----- engine inputs: positions (lifecycle + ownership) -------------------
 -- terminated_at NULL => active (biconditional CHECK, migration 00012); the

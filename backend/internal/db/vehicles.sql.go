@@ -77,13 +77,20 @@ func (q *Queries) GetVehicleDetailsByAssetID(ctx context.Context, assetID uuid.U
 }
 
 const listVehicleDetailsByAssetIDs = `-- name: ListVehicleDetailsByAssetIDs :many
-SELECT asset_id, vehicle_type, make, model, year, plate_number, annual_depreciation_rate
-FROM vehicle_details
-WHERE asset_id = ANY($1::uuid[])
+SELECT d.asset_id, d.vehicle_type, d.make, d.model, d.year, d.plate_number, d.annual_depreciation_rate
+FROM vehicle_details d
+JOIN assets p ON p.id = d.asset_id
+WHERE p.household_id = $1::uuid
+  AND d.asset_id = ANY($2::uuid[])
 `
 
-func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]VehicleDetail, error) {
-	rows, err := q.db.Query(ctx, listVehicleDetailsByAssetIDs, dollar_1)
+type ListVehicleDetailsByAssetIDsParams struct {
+	HouseholdID uuid.UUID   `json:"household_id"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
+}
+
+func (q *Queries) ListVehicleDetailsByAssetIDs(ctx context.Context, arg ListVehicleDetailsByAssetIDsParams) ([]VehicleDetail, error) {
+	rows, err := q.db.Query(ctx, listVehicleDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}

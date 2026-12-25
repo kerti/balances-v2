@@ -51,7 +51,7 @@ SELECT *
 FROM users
 WHERE household_id = $1
   AND deleted_at IS NULL
-ORDER BY display_name ASC;
+ORDER BY lower(display_name) COLLATE "C", id;
 
 -- name: SetUserPicture :one
 -- Refresh the Google-sourced profile picture on login. This is a system sync

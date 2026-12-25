@@ -123,7 +123,7 @@ func (r *LiabilityRepo) ListLiabilities(ctx context.Context, subtype *string) ([
 		ids[i] = l.ID
 	}
 
-	snapshots, err := r.q.ListLatestLiabilitySnapshotsByLiabilityIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestLiabilitySnapshotsByLiabilityIDs(ctx, db.ListLatestLiabilitySnapshotsByLiabilityIDsParams{HouseholdID: hid, LiabilityIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest liability snapshots: %w", err)
 	}

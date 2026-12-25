@@ -47,15 +47,22 @@ func (q *Queries) GetStockDetailsByInvestmentID(ctx context.Context, investmentI
 }
 
 const listStockDetailsByInvestmentIDs = `-- name: ListStockDetailsByInvestmentIDs :many
-SELECT investment_id, ticker, exchange
-FROM stock_details
-WHERE investment_id = ANY($1::uuid[])
+SELECT d.investment_id, d.ticker, d.exchange
+FROM stock_details d
+JOIN investments p ON p.id = d.investment_id
+WHERE p.household_id = $1::uuid
+  AND d.investment_id = ANY($2::uuid[])
 `
+
+type ListStockDetailsByInvestmentIDsParams struct {
+	HouseholdID   uuid.UUID   `json:"household_id"`
+	InvestmentIds []uuid.UUID `json:"investment_ids"`
+}
 
 // Batch fetch — used to populate details for a list of investments in one
 // query (avoids N+1 lookups when listing stocks for a household).
-func (q *Queries) ListStockDetailsByInvestmentIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]StockDetail, error) {
-	rows, err := q.db.Query(ctx, listStockDetailsByInvestmentIDs, dollar_1)
+func (q *Queries) ListStockDetailsByInvestmentIDs(ctx context.Context, arg ListStockDetailsByInvestmentIDsParams) ([]StockDetail, error) {
+	rows, err := q.db.Query(ctx, listStockDetailsByInvestmentIDs, arg.HouseholdID, arg.InvestmentIds)
 	if err != nil {
 		return nil, err
 	}

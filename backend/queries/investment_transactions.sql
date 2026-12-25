@@ -34,15 +34,18 @@ WHERE t.investment_id = $1
 ORDER BY t.transaction_date DESC, t.created_at DESC, t.id;
 
 -- Batch fetch of all (non-deleted) transactions across many investments, for
--- list-view cost-basis aggregates (issue #18). The caller supplies only
--- Household-scoped IDs (built from ListInvestmentsByHousehold), so this mirrors
--- ListLatestInvestmentSnapshotsByInvestmentIDs and skips the household JOIN.
+-- list-view cost-basis aggregates (issue #18). The caller supplies Household-
+-- scoped IDs (built from ListInvestmentsByHousehold) and the query checks the
+-- household again through the parent (ADR-0060 R5), as the snapshot batches do.
 -- Ascending by date so the repo can replay the avg-cost ledger in order.
 -- name: ListInvestmentTransactionsByInvestmentIDs :many
-SELECT *
-FROM investment_transactions
-WHERE investment_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY investment_id, transaction_date, created_at, id;
+SELECT t.*
+FROM investment_transactions t
+JOIN investments i ON i.id = t.investment_id
+WHERE i.household_id = sqlc.arg('household_id')::uuid
+  AND t.investment_id = ANY(sqlc.arg('investment_ids')::uuid[])
+  AND t.deleted_at IS NULL
+ORDER BY t.investment_id, t.transaction_date, t.created_at, t.id;
 
 -- name: GetInvestmentTransactionByID :one
 SELECT t.*

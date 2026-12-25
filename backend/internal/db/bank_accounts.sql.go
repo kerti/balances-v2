@@ -63,15 +63,22 @@ func (q *Queries) GetBankAccountDetailsByAssetID(ctx context.Context, assetID uu
 }
 
 const listBankAccountDetailsByAssetIDs = `-- name: ListBankAccountDetailsByAssetIDs :many
-SELECT asset_id, bank_name, account_number, account_type
-FROM bank_account_details
-WHERE asset_id = ANY($1::uuid[])
+SELECT d.asset_id, d.bank_name, d.account_number, d.account_type
+FROM bank_account_details d
+JOIN assets p ON p.id = d.asset_id
+WHERE p.household_id = $1::uuid
+  AND d.asset_id = ANY($2::uuid[])
 `
+
+type ListBankAccountDetailsByAssetIDsParams struct {
+	HouseholdID uuid.UUID   `json:"household_id"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
+}
 
 // Batch fetch — used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing bank accounts for a household).
-func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]BankAccountDetail, error) {
-	rows, err := q.db.Query(ctx, listBankAccountDetailsByAssetIDs, dollar_1)
+func (q *Queries) ListBankAccountDetailsByAssetIDs(ctx context.Context, arg ListBankAccountDetailsByAssetIDsParams) ([]BankAccountDetail, error) {
+	rows, err := q.db.Query(ctx, listBankAccountDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}

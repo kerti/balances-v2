@@ -174,7 +174,7 @@ func (r *InvestmentRepo) ListMutualFunds(ctx context.Context) ([]MutualFundListI
 		ids[i] = x.ID
 	}
 
-	details, err := r.q.ListMutualFundDetailsByInvestmentIDs(ctx, ids)
+	details, err := r.q.ListMutualFundDetailsByInvestmentIDs(ctx, db.ListMutualFundDetailsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list mutual_fund_details: %w", err)
 	}
@@ -183,7 +183,7 @@ func (r *InvestmentRepo) ListMutualFunds(ctx context.Context) ([]MutualFundListI
 		detailByID[d.InvestmentID] = d
 	}
 
-	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest investment snapshots: %w", err)
 	}
@@ -192,7 +192,7 @@ func (r *InvestmentRepo) ListMutualFunds(ctx context.Context) ([]MutualFundListI
 		snapByID[s.InvestmentID] = s
 	}
 
-	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions: %w", err)
 	}

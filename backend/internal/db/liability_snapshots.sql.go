@@ -303,7 +303,7 @@ FROM liabilities
 WHERE household_id = $1::uuid
   AND deleted_at IS NULL
   AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, display_name
+ORDER BY subtype, lower(display_name) COLLATE "C", id
 `
 
 type ListEligibleLiabilitiesForMonthParams struct {
@@ -394,15 +394,27 @@ func (q *Queries) ListEligibleLiabilityIDsForMonth(ctx context.Context, arg List
 }
 
 const listLatestLiabilitySnapshotsByLiabilityIDs = `-- name: ListLatestLiabilitySnapshotsByLiabilityIDs :many
-SELECT DISTINCT ON (liability_id) id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM liability_snapshots
-WHERE liability_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY liability_id, year_month DESC
+SELECT id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
+FROM (
+    SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM liability_snapshots s
+    JOIN liabilities l ON l.id = s.liability_id
+    WHERE l.household_id = $1::uuid
+      AND s.liability_id = ANY($2::uuid[])
+      AND s.deleted_at IS NULL
+) ranked
+WHERE rn = 1
+ORDER BY liability_id
 `
 
+type ListLatestLiabilitySnapshotsByLiabilityIDsParams struct {
+	HouseholdID  uuid.UUID   `json:"household_id"`
+	LiabilityIds []uuid.UUID `json:"liability_ids"`
+}
+
 // Batch fetch of the most-recent snapshot per liability, for list views.
-func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLatestLiabilitySnapshotsByLiabilityIDs, dollar_1)
+func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLatestLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
+	rows, err := q.db.Query(ctx, listLatestLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, arg.LiabilityIds)
 	if err != nil {
 		return nil, err
 	}
@@ -436,17 +448,25 @@ func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context
 }
 
 const listLatestSnapshotsByLiabilityIDsAsOfMonth = `-- name: ListLatestSnapshotsByLiabilityIDsAsOfMonth :many
-SELECT DISTINCT ON (liability_id) liability_id, amount, year_month
-FROM liability_snapshots
-WHERE liability_id = ANY($1::uuid[])
-  AND deleted_at IS NULL
-  AND year_month <= $2::date
-ORDER BY liability_id, year_month DESC
+SELECT liability_id, amount, year_month
+FROM (
+    SELECT s.liability_id, s.amount, s.year_month,
+           ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
+    FROM liability_snapshots s
+    JOIN liabilities l ON l.id = s.liability_id
+    WHERE l.household_id = $1::uuid
+      AND s.deleted_at IS NULL
+      AND s.year_month <= $2::date
+      AND s.liability_id = ANY($3::uuid[])
+) ranked
+WHERE rn = 1
+ORDER BY liability_id
 `
 
 type ListLatestSnapshotsByLiabilityIDsAsOfMonthParams struct {
-	LiabilityIds []uuid.UUID `json:"liability_ids"`
+	HouseholdID  uuid.UUID   `json:"household_id"`
 	YearMonth    time.Time   `json:"year_month"`
+	LiabilityIds []uuid.UUID `json:"liability_ids"`
 }
 
 type ListLatestSnapshotsByLiabilityIDsAsOfMonthRow struct {
@@ -460,7 +480,7 @@ type ListLatestSnapshotsByLiabilityIDsAsOfMonthRow struct {
 // prefill for the entry list. Month-bounded so a value entered ahead of the
 // target does not leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByLiabilityIDsAsOfMonthParams) ([]ListLatestSnapshotsByLiabilityIDsAsOfMonthRow, error) {
-	rows, err := q.db.Query(ctx, listLatestSnapshotsByLiabilityIDsAsOfMonth, arg.LiabilityIds, arg.YearMonth)
+	rows, err := q.db.Query(ctx, listLatestSnapshotsByLiabilityIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, arg.LiabilityIds)
 	if err != nil {
 		return nil, err
 	}
@@ -480,17 +500,25 @@ func (q *Queries) ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx context.Context
 }
 
 const listLiabilitySnapshotsByLiabilityIDs = `-- name: ListLiabilitySnapshotsByLiabilityIDs :many
-SELECT id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
-FROM liability_snapshots
-WHERE liability_id = ANY($1::uuid[]) AND deleted_at IS NULL
-ORDER BY liability_id, year_month
+SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+FROM liability_snapshots s
+JOIN liabilities l ON l.id = s.liability_id
+WHERE l.household_id = $1::uuid
+  AND s.liability_id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+ORDER BY s.liability_id, s.year_month
 `
+
+type ListLiabilitySnapshotsByLiabilityIDsParams struct {
+	HouseholdID  uuid.UUID   `json:"household_id"`
+	LiabilityIds []uuid.UUID `json:"liability_ids"`
+}
 
 // Full ascending value series per liability, for the Liabilities Home time
 // graphs (epic #204). Ascending order is what LiabilityTimeSeries' carry-
 // forward sampling relies on; mirrors ListAssetSnapshotsByAssetIDs.
-func (q *Queries) ListLiabilitySnapshotsByLiabilityIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.Query(ctx, listLiabilitySnapshotsByLiabilityIDs, dollar_1)
+func (q *Queries) ListLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
+	rows, err := q.db.Query(ctx, listLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, arg.LiabilityIds)
 	if err != nil {
 		return nil, err
 	}

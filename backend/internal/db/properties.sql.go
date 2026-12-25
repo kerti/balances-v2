@@ -74,15 +74,22 @@ func (q *Queries) GetPropertyDetailsByAssetID(ctx context.Context, assetID uuid.
 }
 
 const listPropertyDetailsByAssetIDs = `-- name: ListPropertyDetailsByAssetIDs :many
-SELECT asset_id, property_type, address, acquisition_date, acquisition_cost, annual_appreciation_rate
-FROM property_details
-WHERE asset_id = ANY($1::uuid[])
+SELECT d.asset_id, d.property_type, d.address, d.acquisition_date, d.acquisition_cost, d.annual_appreciation_rate
+FROM property_details d
+JOIN assets p ON p.id = d.asset_id
+WHERE p.household_id = $1::uuid
+  AND d.asset_id = ANY($2::uuid[])
 `
+
+type ListPropertyDetailsByAssetIDsParams struct {
+	HouseholdID uuid.UUID   `json:"household_id"`
+	AssetIds    []uuid.UUID `json:"asset_ids"`
+}
 
 // Batch fetch — used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing properties for a household).
-func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, dollar_1 []uuid.UUID) ([]PropertyDetail, error) {
-	rows, err := q.db.Query(ctx, listPropertyDetailsByAssetIDs, dollar_1)
+func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, arg ListPropertyDetailsByAssetIDsParams) ([]PropertyDetail, error) {
+	rows, err := q.db.Query(ctx, listPropertyDetailsByAssetIDs, arg.HouseholdID, arg.AssetIds)
 	if err != nil {
 		return nil, err
 	}

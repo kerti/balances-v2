@@ -230,7 +230,7 @@ func (r *InvestmentRepo) GetBond(ctx context.Context, id uuid.UUID) (*Bond, erro
 		return nil, fmt.Errorf("get bond_details: %w", err)
 	}
 
-	ledger, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, []uuid.UUID{inv.ID})
+	ledger, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: []uuid.UUID{inv.ID}})
 	if err != nil {
 		return nil, fmt.Errorf("list bond transactions: %w", err)
 	}
@@ -261,7 +261,7 @@ func (r *InvestmentRepo) ListBonds(ctx context.Context) ([]BondListItem, error) 
 		ids[i] = x.ID
 	}
 
-	details, err := r.q.ListBondDetailsByInvestmentIDs(ctx, ids)
+	details, err := r.q.ListBondDetailsByInvestmentIDs(ctx, db.ListBondDetailsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list bond_details: %w", err)
 	}
@@ -270,7 +270,7 @@ func (r *InvestmentRepo) ListBonds(ctx context.Context) ([]BondListItem, error) 
 		detailByID[d.InvestmentID] = d
 	}
 
-	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, ids)
+	snapshots, err := r.q.ListLatestInvestmentSnapshotsByInvestmentIDs(ctx, db.ListLatestInvestmentSnapshotsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list latest investment snapshots: %w", err)
 	}
@@ -279,7 +279,7 @@ func (r *InvestmentRepo) ListBonds(ctx context.Context) ([]BondListItem, error) 
 		snapByID[s.InvestmentID] = s
 	}
 
-	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, ids)
+	txns, err := r.q.ListInvestmentTransactionsByInvestmentIDs(ctx, db.ListInvestmentTransactionsByInvestmentIDsParams{HouseholdID: hid, InvestmentIds: ids})
 	if err != nil {
 		return nil, fmt.Errorf("list investment transactions: %w", err)
 	}
