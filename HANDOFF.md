@@ -31,13 +31,14 @@ Read these first, in order:
 
 **M1–M10 closed; M11 (SQLite, ADR-0060) is the active milestone** (M9 skipped to realign milestone = minor). CI is green.
 
-- **Latest release:** `v0.10.0` (closes M10), on `demo`. The next milestone's tags start at
-  `v0.11.0-alpha.1`.
-- **Unreleased on `main`:** `git log v0.10.0..main` — the merged PRs and their closed issues
+- **Latest release:** `v0.11.0-alpha.1` (first SQLite release, M11), on `demo`. The last Postgres
+  release is `v0.10.0`.
+- **Unreleased on `main`:** `git log v0.11.0-alpha.1..main` — the merged PRs and their closed issues
   are the record. Highlights carry into the next tag's release notes, not into this file.
 - **Deployment shape:** single-origin. One Fly app, `balances-demo` (region `sin`), serves the SPA +
-  `/api`; Neon Postgres, Resend mail, Google + optional local OAuth. Custom domain on Cloudflare
-  DNS-only with Fly-managed TLS. **Every release tag auto-deploys to `demo`**; `workflow_dispatch`
+  `/api` from one SQLite file with no volume: it seeds itself at boot and restarts hourly (ADR-0060
+  R6). Resend mail, Google + optional local sign-in. Custom domain on Cloudflare DNS-only with
+  Fly-managed TLS. **Every release tag auto-deploys to `demo`**; `workflow_dispatch`
   redeploys an existing tag. `preview` is retired (ADR-0049 amendment, 2026-12-23), the same shape
   as Uruni and Afloat. (ADR-0029/0030/0031/0049; runbook in `docs/agents/release.md`.)
 
@@ -47,7 +48,9 @@ Per-milestone history — what each tag contained — is in the GitHub Releases,
 
 **Next: the SQLite swap (M11, epic #1069, ADR-0060).** The Postgres groundwork (slices 0–5) shipped in
 `v0.10.0`; the swap, its dev loop/CI, self-host and the self-seeding demo (slices 6 to 9)
-are merged. Left: the cutover tag (slice 10, #1080). Once that tag is live on `demo`, delete `.github/workflows/demo-reset.yml`. Ask the user before starting each.
+shipped in `v0.11.0-alpha.1`. Left in the cutover (slice 10, #1080): move the maintainer's instance,
+delete `.github/workflows/demo-reset.yml`, check the upgrade-contract job now runs, retire Neon about a
+week after the tag. Ask the user before starting each.
 
 **Both demo UI/UX audits are built.** The 2026-11-04 audit (#779–#853) shipped through alpha.10; the
 2026-11-16 audit shipped in alpha.12 (through #994). Still open: #936 (one monthly check-in flow;
