@@ -39,16 +39,16 @@ Not ADRs because they're tactical, but load-bearing:
   its `id` (`uuid.New()`) and its `created_at` / `updated_at`, every `UPDATE` that stamps an instant takes
   it as the `now` parameter, and `queries_guard_test.go` (`internal/dbtx`) fails a query that does not.
   **Open a transaction with `dbtx.Begin(ctx, pool, clock)`, never `pool.Begin`, and hand `tx.Now` to
-  every statement in it**: the helper begins first and reads the clock once afterwards (on Postgres the
-  "lock" is the begin; `BEGIN IMMEDIATE` takes its place in the swap, and a reading taken *before* a wait for
-  the lock would date a row earlier than one a competing transaction committed meanwhile). Never call the
+  every statement in it**: the helper begins first (every write transaction is `BEGIN IMMEDIATE`, so
+  the begin is the wait for the one writer's lock) and reads the clock once afterwards, because a reading taken
+  *before* that wait would date a row earlier than one a competing transaction committed meanwhile. Never call the
   clock a second time inside a unit: the cascade-undo queries (`s.deleted_at = p.deleted_at`) and
   `archivedWith` (a displaced Snapshot's `deleted_at` equals its replacement's `created_at`) find rows by
   the **identical** instant. A helper called from inside a unit takes `now` as a parameter (see
   `snapshotUndoOps`, `closeSnapshotOps`, `assignTag`); a single-statement write reads `r.clock.Now()` once.
   A fixture or test that calls the generated queries directly passes `testutil.Now()`. Repos take
   `repo.WithClock(fn)` (default `time.Now`); a fake clock advances once per reading, so "once per unit of
-  work" is checkable. Instants are coarse (milliseconds after the swap), so equal instants are ordinary:
+  work" is checkable. Instants are coarse (milliseconds: `Instant` truncates on write), so equal instants are ordinary:
   every `ORDER BY` on an instant ends in `, id`, and a staleness check counts equality as stale
   (`needsRegen`). "This month" is `currentMonthIn`: the first of the month at the clock in the requesting
   User's `time_zone`, never the database session's.
@@ -56,12 +56,56 @@ Not ADRs because they're tactical, but load-bearing:
   a transaction is `*sql.Tx` (`dbtx.Tx` embeds one: hand `tx.Tx` to `Queries.WithTx`), no-row is
   `sql.ErrNoRows`. A column that holds an instant is `dbtime.Instant` (`{Time, Valid}`, always UTC, the
   `Valid` flag is NULL) and the clock hands one over as `dbtx.Timestamp` / `tx.Now`; never a bare
-  `time.Time` for an instant. `dbtime.Date` is the calendar-day type that replaces `time.Time` for date
-  columns at the swap (slice 6); date columns are still `time.Time` until then. `Instant.Truncated()` is the
-  millisecond cut the swap applies on write; on Postgres nothing truncates. An id-array parameter is
-  wrapped in `lib/pq`'s `pq.Array` by the generated code until slice 6's `sqlc.slice`; never hand-wrap one.
-  `sqlc.yaml` overrides keep a nullable `text`/`int4` a pointer and `jsonb` a `[]byte`, because
-  `database/sql` would otherwise emit `sql.NullString` and `json.RawMessage`.
+  `time.Time` for an instant. `dbtime.Date` is the calendar-day type for every date column (`{Time, Valid}`,
+  midnight UTC, a `YYYY-MM-DD` text in the file; JSON and the Backup are unchanged). `Instant.Truncated()` is
+  the millisecond cut `Instant.Value` applies on write. An id-array parameter is a `sqlc.slice`, and **every
+  scalar parameter comes before it** (`sqlc.arg` after a slice silently mis-binds;
+  `TestQueries_NoScalarParameterFollowsASlice`). `sqlc.yaml` has one override per typed column
+  (`TestSqlcOverridesCoverEveryTypedColumn`): a **new column of a typed kind needs its override** in the same
+  change, or it comes out a bare string or int64. A nullable `TEXT` is a pointer, a JSON column is
+  `dbjson.Text` (a `[]byte` binds as a BLOB, which a STRICT TEXT column refuses). Inside an upsert's
+  `DO UPDATE SET` write `EXCLUDED.col`, never `sqlc.arg(...)` (sqlc leaves it unexpanded and the statement
+  fails to prepare); query files are pure ASCII; every aggregate is cast, and `COALESCE`d where the set can be
+  empty. `TestEveryGeneratedQueryPreparesAgainstTheBaseline` catches the rest.
+- **A transaction owns the only connection, and the guard enforces it** (ADR-0060 R4). The pool is one
+  connection, so a call inside a unit of work that goes to the pool waits on a connection its own caller holds
+  and nothing fails: the request hangs. `dbtx.Begin` returns a context marked as inside a transaction, and
+  `dbtx.NewQueries(pool)` (the only way to build pool-bound `Queries`) panics the moment a marked context
+  reaches it, in production as well as tests. Inside a unit, use `Queries.WithTx(tx.Tx)` and pass the
+  returned `ctx` on; never `r.q.X(ctx, ...)` on the pool. The mark lifts at Commit or Rollback.
+- **Every column is checked by the schema, and the rebuild is a recipe** (ADR-0060 R3, R8). A STRICT table, a
+  range `CHECK` per scaled column, the date and instant form `CHECK`s and every enum `CHECK` (named as the
+  Postgres chain named it) are the second layer behind the Go validators. SQLite has no `ALTER COLUMN`, so
+  **widening an enum `CHECK` or changing a column is a table rebuild**, and a rebuild has a sharp edge: with
+  `foreign_keys` on, `DROP TABLE x` runs an implicit `DELETE FROM x`, which fires `ON DELETE CASCADE` and
+  silently deletes the rows that hang off it (`local_credentials` off `users`). The safe recipe:
+  1. mark the migration file `-- +goose NO TRANSACTION` (`PRAGMA foreign_keys` is a no-op inside a transaction);
+  2. `PRAGMA foreign_keys = OFF`;
+  3. in one explicit transaction: create `x_new` with the new definition, copy the rows, drop `x`, rename
+     `x_new` to `x`, recreate its indexes;
+  4. `PRAGMA foreign_key_check` returns no rows, else roll back;
+  5. commit, then `PRAGMA foreign_keys = ON` (the pool's one connection keeps the setting; the DSN only
+     applies it to new connections). Update the table's override entries, the parity inventory and the
+     `scaled.Columns` row if the change touches them. After the first production release the chain is
+     append-only (ADR-0033).
+- **Every environment variable takes the `BALANCES_` prefix** (ADR-0060 R10), wherever it is read: the
+  settings in `config.go`, `BALANCES_PORT` in the healthcheck and the Vite config, the dev and test tooling's
+  (`BALANCES_MOCK_OIDC_*`, `BALANCES_E2E_*`, `BALANCES_MINT_GOLDEN`). A new variable gets the prefix and an
+  `env:"BALANCES_..."` tag (`TestConfig_EveryEnvTagIsPrefixed`); a variable renamed later keeps its old name in
+  `internal/config/refused.go`, the **one** list of pre-rename names (boot refuses any that is set, naming the
+  new name and the upgrade section of SELF-HOSTING.md; `TestRefusedNames_MapToACurrentNameOrAreRetired` holds it against
+  `Config`). What Vite may copy into the bundle takes `BALANCES_VITE_` and `envPrefix` is exactly
+  `'BALANCES_VITE_'`, **never `'BALANCES_'`** (it would publish every server secret; pinned by
+  `viteEnvPrefix.test.ts`). Platform variables (`CI`) and `make`-only ones (`E2E_ARGS`) keep their names.
+  `DEMO_RESET_TOKEN` keeps its name until the demo's reset endpoint goes (#1079).
+- **A test database is a file** (ADR-0021 amendment). `testutil.NewTestDB(t)` copies a once-migrated template
+  into `t.TempDir()` and opens it through `dbconn.Open`, the constructor `serve` uses, so the pragmas, the one
+  connection and the pool guard are live in every test. Raw SQL in a test is SQLite's: `?N` parameters, no
+  casts, `strftime`/`date()`, `pragma_table_info`. A raw `time.Time` argument binds badly: wrap it in
+  `dbtime.NewInstant` / `dbtime.NewDate`, and read a decimal column through `scaled.Num4` / `Num8`. Instants
+  are milliseconds, so two writes in one millisecond tie: a test that asserts an order or a staleness
+  between back-to-back writes gives the repo a strictly increasing clock (`distinct()` in
+  `internal/repo/ticker_test.go`) or waits a couple of milliseconds.
 - **Database errors are read through `internal/dberr`, and nowhere else.** `dberr.Classify(err)` returns
   unique, primary key, check or foreign key (`dberr.IsUnique` for the common case); never match a SQLSTATE, a
   constraint's name or the message text, because SQLite's errors carry no constraint name (ADR-0060 R5). A rule
@@ -155,13 +199,16 @@ Not ADRs because they're tactical, but load-bearing:
 - **React Query useEffect gotcha.** Never put a `useMutation` result in a `useEffect` deps array —
   it's recreated every render and will loop. Edit dialogs sidestep this (no `useEffect`; form state
   seeded from the entity prop with `key={entity.id}` remount); keep it that way.
-- **Decimals are strings on the wire**, `decimal.Decimal` in Go. Three precision shapes (ADR-0011):
-  DECIMAL(20,4) for monetary amounts, DECIMAL(20,8) for instrument quantities **and** rates/FX. Lone
-  exception: `gold_details.purity` is DECIMAL(5,4) (a 0–1 fraction). A new quantity column takes
-  (20,8), not (20,4).
+- **Decimals are strings on the wire**, `decimal.Decimal` in Go, scaled `INTEGER` in the file (ADR-0060 R1).
+  Three precision shapes (ADR-0011): 4 decimals for monetary amounts, 8 for instrument quantities **and**
+  rates/FX. Lone exception: `gold_details.purity` is 4 decimals with a 0-1 range. A new quantity column takes
+  8, not 4.
 - **The application owns every decimal's range** (ADR-0060 R1, ADR-0011 amendment). `internal/scaled` holds
-  the ranges once (`scaled.Columns`, one row per decimal column; a column Postgres has that the table lacks
-  fails `TestColumns_matchThePostgresSchema`) and the two scaled types (`Fixed4`, `Fixed8`). A **new decimal
+  the ranges once (`scaled.Columns`, one row per decimal column; a column the schema has that the table lacks,
+  or a range that differs from its `BETWEEN` check, fails `TestColumns_matchTheSQLiteSchema` and
+  `TestColumns_schemaRangesAreTheTableRanges`), the two scales (`Fixed4`, `Fixed8`) and the column types
+  generated code uses (`Num4`, `Num8`: a `decimal.Decimal` that quantises on `Value`, so a figure the column
+  cannot hold fails at the write, not as a CHECK message). A **new decimal
   column** gets a row there; a **new request field** carries the validator tag of its column's kind, `money`
   (12 integer digits, 4 decimals), `dec8` (10, 8) or `purity`, enforced by `TestEveryHandlerDecimalCarriesARangeTag`;
   `WriteValidation` answers a failed tag 422 `VALUE_OUT_OF_RANGE`. A figure **derived** from stored ones is
@@ -176,8 +223,8 @@ Not ADRs because they're tactical, but load-bearing:
   (`TestLoadSections_EveryFieldReachesAStatement` fails until it does); a **new foreign key to its own table, or
   round a cycle,** goes in `twoPassColumns` and out of the section's `columns`
   (`TestSchemaForeignKeys_EverySelfReferenceAndCycleIsTwoPass` fails until it does). Pass 2 sets only those
-  columns, so `updated_at` (ADR-0006's watermark) never moves. The path is plain `INSERT`/`UPDATE` with `$n`
-  placeholders and no Postgres feature: keep it so. A **new NOT NULL column** is required of every row of a
+  columns, so `updated_at` (ADR-0006's watermark) never moves. The path is plain `INSERT`/`UPDATE` with `?n`
+  placeholders and no engine-specific feature: keep it so. A **new NOT NULL column** is required of every row of a
   file as soon as sqlc generates its non-pointer field (`restore_required.go`; a nullable `Instant` goes in
   `nullableInstants`); one a transform backfills goes in `absentBefore` with its version, and its label in
   `errors.json` (`BACKUP_SECTION` / `BACKUP_FIELD`, pinned by `backupRequiredFields.json`).
@@ -293,8 +340,8 @@ Not ADRs because they're tactical, but load-bearing:
   registered by `httperr.NewValidator()`. Repo's `ErrUnauthenticated` stays deliberately unmapped
   (RequireAuth gates every route, so a repo seeing no user is a server bug, not a client error — falls
   through to 500 INTERNAL). Adding a code: declare it in `internal/httperr/codes.go` + emit it + add
-  the catalog entry in both locales. `WriteRepo` maps `errs.ErrValueOutOfRange` (raised from Go by the range check above, never read off Postgres'
-  `22003`) to 422 `VALUE_OUT_OF_RANGE`; the clients that read a 422 as *data* (snapshot/create importers, bulk entry)
+  the catalog entry in both locales. `WriteRepo` maps `errs.ErrValueOutOfRange` (raised from Go by the range check above, never read off a database
+  CHECK message) to 422 `VALUE_OUT_OF_RANGE`; the clients that read a 422 as *data* (snapshot/create importers, bulk entry)
   check `isEnvelope` first and throw it, so a new 422 envelope code needs no further client wiring.
 
 - **Files reach the user through `triggerDownload`, never an in-app link** (ADR-0055). Inside the

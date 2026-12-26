@@ -78,3 +78,14 @@ version takes traffic). Local dev runs the same command against the local Postgr
   edited in place).
 - The migration runner has no special privileges in the codebase — it shares the same `pgx`
   connection config used by the app.
+
+## Amendment (2026-12-26): the `sqlite3` dialect, one baseline (ADR-0060 R8, slice 6, #1076)
+
+Goose runs through `goose.NewProvider` with the `sqlite3` dialect against the embedded
+`internal/migrations/00001_baseline.sql`, a hand-written SQLite schema (STRICT tables, the R1 range
+`CHECK`s, the R3 forms) that replaces the Postgres chain 00001-00018. A parity test
+(`TestBaselineMatchesPostgresInventory`, against a golden inventory extracted from that chain) holds every
+table, column, nullability, primary and foreign key, named `CHECK` and index to it. Migrate-on-deploy via
+a platform `release_command` is superseded (the app migrates at boot, ADR-0060 R6). **Stands:** goose,
+embedded files, the `balances migrate` surface. SQLite cannot `ALTER COLUMN`, so a later migration that
+changes a column rebuilds the table: see the recipe in `docs/agents/conventions.md`.

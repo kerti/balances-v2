@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
@@ -19,7 +18,7 @@ INSERT INTO assets (
     ownership_type, sole_owner_user_id, native_currency,
     created_by, updated_by, entry_type, created_at, updated_at
 ) VALUES (
-    $10, $1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $11, $11
+    ?10, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?11, ?11
 )
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
@@ -79,7 +78,7 @@ func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset
 const getAssetByID = `-- name: GetAssetByID :one
 SELECT id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 FROM assets
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type GetAssetByIDParams struct {
@@ -116,8 +115,8 @@ func (q *Queries) GetAssetByID(ctx context.Context, arg GetAssetByIDParams) (Ass
 const listAssetsByHousehold = `-- name: ListAssetsByHousehold :many
 SELECT id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 FROM assets
-WHERE household_id = $1
-  AND ($2::text IS NULL OR subtype = $2::text)
+WHERE household_id = ?1
+  AND (subtype = ?2 OR ?2 IS NULL)
   AND deleted_at IS NULL
 ORDER BY created_at DESC, id
 `
@@ -172,9 +171,9 @@ func (q *Queries) ListAssetsByHousehold(ctx context.Context, arg ListAssetsByHou
 const restoreAsset = `-- name: RestoreAsset :execrows
 UPDATE assets
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $5
-WHERE id = $1 AND household_id = $2 AND subtype = $4 AND deleted_at IS NOT NULL
+    updated_by = ?3,
+    updated_at = ?5
+WHERE id = ?1 AND household_id = ?2 AND subtype = ?4 AND deleted_at IS NOT NULL
 `
 
 type RestoreAssetParams struct {
@@ -185,7 +184,7 @@ type RestoreAssetParams struct {
 	Now         dbtime.Instant `json:"now"`
 }
 
-// RestoreAsset undoes a position delete (ADR-0058 §2). The subtype is part of
+// RestoreAsset undoes a position delete (ADR-0058 section 2). The subtype is part of
 // the match so a route for one subtype can never resurrect another's row (the
 // restore twin of the Delete{Subtype} guard). The cascaded snapshots are
 // restored first, by CascadeRestoreAssetSnapshots, in the same transaction.
@@ -205,10 +204,10 @@ func (q *Queries) RestoreAsset(ctx context.Context, arg RestoreAssetParams) (int
 
 const softDeleteAsset = `-- name: SoftDeleteAsset :execrows
 UPDATE assets
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type SoftDeleteAssetParams struct {
@@ -233,21 +232,21 @@ func (q *Queries) SoftDeleteAsset(ctx context.Context, arg SoftDeleteAssetParams
 
 const updateAsset = `-- name: UpdateAsset :one
 UPDATE assets
-SET display_name       = $3,
-    description        = $4,
-    ownership_type     = $5,
-    sole_owner_user_id = $6,
-    updated_by         = $7,
-    -- entry_type is editable after the fact on purpose (ADR-0053 §3): with no
+SET display_name       = ?3,
+    description        = ?4,
+    ownership_type     = ?5,
+    sole_owner_user_id = ?6,
+    updated_by         = ?7,
+    -- entry_type is editable after the fact on purpose (ADR-0053 section 3): with no
     -- engine-side advisory for a mis-declared birth, flipping it here is the
-    -- only remedy — including for one inherited from a restore or an import.
+    -- only remedy - including for one inherited from a restore or an import.
     -- COALESCE rather than a plain assignment because omitting it must mean
-    -- "leave the declaration alone", never "reset it to acquired" — silently
+    -- "leave the declaration alone", never "reset it to acquired" - silently
     -- undoing a newly_tracked declaration is the exact residual ADR-0053 warns
     -- restore and import against.
-    entry_type         = COALESCE($8::text, entry_type),
-    updated_at         = $9
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+    entry_type         = COALESCE(?8, entry_type),
+    updated_at         = ?9
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
@@ -301,12 +300,12 @@ func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset
 
 const updateAssetLifecycle = `-- name: UpdateAssetLifecycle :one
 UPDATE assets
-SET status           = $3,
-    terminated_at    = $4,
-    termination_note = $5,
-    updated_by       = $6,
-    updated_at       = $7
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET status           = ?3,
+    terminated_at    = ?4,
+    termination_note = ?5,
+    updated_by       = ?6,
+    updated_at       = ?7
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type
 `
 
@@ -314,7 +313,7 @@ type UpdateAssetLifecycleParams struct {
 	ID              uuid.UUID      `json:"id"`
 	HouseholdID     uuid.UUID      `json:"household_id"`
 	Status          string         `json:"status"`
-	TerminatedAt    *time.Time     `json:"terminated_at"`
+	TerminatedAt    *dbtime.Date   `json:"terminated_at"`
 	TerminationNote *string        `json:"termination_note"`
 	UpdatedBy       *uuid.UUID     `json:"updated_by"`
 	Now             dbtime.Instant `json:"now"`

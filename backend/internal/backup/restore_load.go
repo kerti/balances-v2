@@ -12,7 +12,7 @@ import (
 // Restore's load path (ADR-0036, amended by ADR-0060 R7). The decoded envelope's
 // rows go in as typed INSERTs, one prepared statement per section, in the
 // envelope's own section order, inside Commit's single transaction. Nothing here
-// is Postgres-specific: plain INSERT and UPDATE with positional parameters, no
+// is engine-specific: plain INSERT and UPDATE with positional parameters, no
 // json_populate_recordset, no reliance on the engine checking foreign keys at
 // statement end, no deferral.
 //
@@ -120,12 +120,12 @@ var loadSections = []loadSection{
 func (s loadSection) insertStatement() string {
 	ph := make([]string, len(s.columns))
 	for i := range ph {
-		ph[i] = "$" + strconv.Itoa(i+1)
+		ph[i] = "?" + strconv.Itoa(i+1)
 	}
 	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", s.table, strings.Join(s.columns, ", "), strings.Join(ph, ", "))
 }
 
-// passTwoStatement is the table's pass-2 UPDATE: $1 is the row's id, $2.. the
+// passTwoStatement is the table's pass-2 UPDATE: ?1 is the row's id, ?2.. the
 // twoPassColumns, in order. It sets those columns and no other. A table with no
 // twoPassColumns has none.
 func passTwoStatement(table string) string {
@@ -135,12 +135,12 @@ func passTwoStatement(table string) string {
 	}
 	set := make([]string, len(cols))
 	for i, c := range cols {
-		set[i] = c + " = $" + strconv.Itoa(i+2)
+		set[i] = c + " = ?" + strconv.Itoa(i+2)
 	}
 	// id alone is safe without a household filter: pass 1 has just inserted this
 	// id in the same transaction, and an id held by another household would have
 	// failed pass 1 on the primary key.
-	return fmt.Sprintf("UPDATE %s SET %s WHERE id = $1", table, strings.Join(set, ", "))
+	return fmt.Sprintf("UPDATE %s SET %s WHERE id = ?1", table, strings.Join(set, ", "))
 }
 
 // columnFields maps a row struct's column names (its JSON names) to field

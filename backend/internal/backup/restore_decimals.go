@@ -56,7 +56,27 @@ func (e *DecimalRefusal) Error() string {
 
 func (e *DecimalRefusal) Unwrap() error { return ErrValidationFailed }
 
-var decimalType = reflect.TypeOf(decimal.Decimal{})
+// A decimal field of a Backup row is one of the scaled column types (the rows are
+// the sqlc models, whose decimal columns are scaled.Num4 and scaled.Num8); a bare
+// decimal.Decimal is read too, for a row type that carries one.
+var (
+	decimalType = reflect.TypeOf(decimal.Decimal{})
+	num4Type    = reflect.TypeOf(scaled.Num4{})
+	num8Type    = reflect.TypeOf(scaled.Num8{})
+)
+
+// decimalOf is the figure a field holds, and whether the field is a decimal.
+func decimalOf(v reflect.Value) (decimal.Decimal, bool) {
+	switch v.Type() {
+	case decimalType:
+		return v.Interface().(decimal.Decimal), true
+	case num4Type:
+		return v.Interface().(scaled.Num4).Decimal, true
+	case num8Type:
+		return v.Interface().(scaled.Num8).Decimal, true
+	}
+	return decimal.Decimal{}, false
+}
 
 // validateDecimals refuses a Backup whose decimal does not fit its column: a
 // value outside the column's range, or with more decimals than its scale. The
@@ -102,7 +122,8 @@ func checkRowDecimals(section string, rowNum int, row reflect.Value) error {
 			}
 			v = v.Elem()
 		}
-		if v.Type() != decimalType {
+		d, isDecimal := decimalOf(v)
+		if !isDecimal {
 			continue
 		}
 		column := jsonName(field)
@@ -114,7 +135,7 @@ func checkRowDecimals(section string, rowNum int, row reflect.Value) error {
 		if !ok {
 			return fmt.Errorf("%w: %s row %d: %s is a decimal with no entry in the range table", ErrValidationFailed, section, rowNum, column)
 		}
-		if err := kind.CheckExact(v.Interface().(decimal.Decimal)); err != nil {
+		if err := kind.CheckExact(d); err != nil {
 			// The place, never the figure: this reaches the wire and the log, and a
 			// figure is a Household's money.
 			return &DecimalRefusal{Section: section, Row: rowNum, Field: column, Scale: errors.Is(err, scaled.ErrScale)}

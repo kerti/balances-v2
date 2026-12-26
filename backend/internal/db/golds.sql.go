@@ -7,25 +7,25 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createGoldDetails = `-- name: CreateGoldDetails :one
 INSERT INTO gold_details (
     investment_id, form, purity
 ) VALUES (
-    $1, $2, $3
+    ?1, ?2, ?3
 )
 RETURNING investment_id, form, purity
 `
 
 type CreateGoldDetailsParams struct {
-	InvestmentID uuid.UUID       `json:"investment_id"`
-	Form         string          `json:"form"`
-	Purity       decimal.Decimal `json:"purity"`
+	InvestmentID uuid.UUID   `json:"investment_id"`
+	Form         string      `json:"form"`
+	Purity       scaled.Num4 `json:"purity"`
 }
 
 func (q *Queries) CreateGoldDetails(ctx context.Context, arg CreateGoldDetailsParams) (GoldDetail, error) {
@@ -38,7 +38,7 @@ func (q *Queries) CreateGoldDetails(ctx context.Context, arg CreateGoldDetailsPa
 const getGoldDetailsByInvestmentID = `-- name: GetGoldDetailsByInvestmentID :one
 SELECT investment_id, form, purity
 FROM gold_details
-WHERE investment_id = $1
+WHERE investment_id = ?1
 `
 
 func (q *Queries) GetGoldDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (GoldDetail, error) {
@@ -52,8 +52,8 @@ const listGoldDetailsByInvestmentIDs = `-- name: ListGoldDetailsByInvestmentIDs 
 SELECT d.investment_id, d.form, d.purity
 FROM gold_details d
 JOIN investments p ON p.id = d.investment_id
-WHERE p.household_id = $1::uuid
-  AND d.investment_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.investment_id IN (/*SLICE:investment_ids*/?)
 `
 
 type ListGoldDetailsByInvestmentIDsParams struct {
@@ -62,7 +62,18 @@ type ListGoldDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, arg ListGoldDetailsByInvestmentIDsParams) ([]GoldDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listGoldDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listGoldDetailsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,16 +97,16 @@ func (q *Queries) ListGoldDetailsByInvestmentIDs(ctx context.Context, arg ListGo
 
 const updateGoldDetails = `-- name: UpdateGoldDetails :one
 UPDATE gold_details
-SET form   = $2,
-    purity = $3
-WHERE investment_id = $1
+SET form   = ?2,
+    purity = ?3
+WHERE investment_id = ?1
 RETURNING investment_id, form, purity
 `
 
 type UpdateGoldDetailsParams struct {
-	InvestmentID uuid.UUID       `json:"investment_id"`
-	Form         string          `json:"form"`
-	Purity       decimal.Decimal `json:"purity"`
+	InvestmentID uuid.UUID   `json:"investment_id"`
+	Form         string      `json:"form"`
+	Purity       scaled.Num4 `json:"purity"`
 }
 
 func (q *Queries) UpdateGoldDetails(ctx context.Context, arg UpdateGoldDetailsParams) (GoldDetail, error) {

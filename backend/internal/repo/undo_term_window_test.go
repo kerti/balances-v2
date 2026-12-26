@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -83,7 +84,7 @@ func (f undoTermFx) liveSnapshots(t *testing.T, id uuid.UUID) int {
 	t.Helper()
 	var n int
 	if err := f.tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM investment_snapshots WHERE investment_id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM investment_snapshots WHERE investment_id = ?1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count snapshots: %v", err)
 	}
 	return n
@@ -93,7 +94,7 @@ func (f undoTermFx) liveTxns(t *testing.T, id uuid.UUID) int {
 	t.Helper()
 	var n int
 	if err := f.tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = ?1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count transactions: %v", err)
 	}
 	return n
@@ -103,7 +104,7 @@ func (f undoTermFx) snapshotLive(t *testing.T, id uuid.UUID) bool {
 	t.Helper()
 	var n int
 	if err := f.tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM investment_snapshots WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM investment_snapshots WHERE id = ?1 AND deleted_at IS NULL`, id).Scan(&n); err != nil {
 		t.Fatalf("count snapshot: %v", err)
 	}
 	return n == 1
@@ -256,14 +257,14 @@ func TestUndoDeleteTimeDepositTransaction_RefusedOutsideWindow(t *testing.T) {
 	if err := f.r.DeleteInvestmentTransaction(f.ctx, mat.ID); err != nil {
 		t.Fatalf("delete Maturity: %v", err)
 	}
-	f.exec(t, `UPDATE time_deposit_details SET maturity_date = $2 WHERE investment_id = $1`, id, day(2026, 12, 1))
+	f.exec(t, `UPDATE time_deposit_details SET maturity_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2026, 12, 1)))
 
 	wantErr(t, "Maturity restored after the narrowed term", f.r.UndoDeleteInvestmentTransaction(f.ctx, mat.ID), repo.ErrOutsideDepositTerm)
 	if n := f.liveTxns(t, id); n != 0 {
 		t.Fatalf("a refused undo must restore nothing: %d live transactions, want 0", n)
 	}
 
-	f.exec(t, `UPDATE time_deposit_details SET maturity_date = $2 WHERE investment_id = $1`, id, day(2027, 1, 15))
+	f.exec(t, `UPDATE time_deposit_details SET maturity_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2027, 1, 15)))
 	if err := f.r.UndoDeleteInvestmentTransaction(f.ctx, mat.ID); err != nil {
 		t.Fatalf("in-window undo: %v", err)
 	}
@@ -367,14 +368,14 @@ func TestUndoReplaceSnapshot_RefusedOutsideWindow(t *testing.T) {
 		f := newUndoTermFx(t)
 		id := f.bond.Investment.ID
 		w := edit(t, f, f.bondSnapshot(t, ym(2026, time.June)).ID, 11_000_000)
-		f.exec(t, `UPDATE bond_details SET maturity_date = $2 WHERE investment_id = $1`, id, day(2026, 3, 1))
+		f.exec(t, `UPDATE bond_details SET maturity_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2026, 3, 1)))
 
 		wantErr(t, "undo replace after the narrowed maturity", f.r.UndoReplaceInvestmentSnapshot(f.ctx, *w.ReplacedID, w.ID), repo.ErrOutsideBondTerm)
 		if !f.snapshotLive(t, w.ID) || f.snapshotLive(t, *w.ReplacedID) {
 			t.Fatalf("a refused undo-replace must leave the replacement live and the original archived")
 		}
 
-		f.exec(t, `UPDATE bond_details SET maturity_date = $2 WHERE investment_id = $1`, id, day(2027, 1, 15))
+		f.exec(t, `UPDATE bond_details SET maturity_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2027, 1, 15)))
 		if err := f.r.UndoReplaceInvestmentSnapshot(f.ctx, *w.ReplacedID, w.ID); err != nil {
 			t.Fatalf("in-window undo replace: %v", err)
 		}
@@ -387,14 +388,14 @@ func TestUndoReplaceSnapshot_RefusedOutsideWindow(t *testing.T) {
 		f := newUndoTermFx(t)
 		id := f.td.Investment.ID
 		w := edit(t, f, f.tdSnapshot(t, ym(2026, time.March)).ID, 50_200_000)
-		f.exec(t, `UPDATE time_deposit_details SET placement_date = $2 WHERE investment_id = $1`, id, day(2026, 5, 1))
+		f.exec(t, `UPDATE time_deposit_details SET placement_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2026, 5, 1)))
 
 		wantErr(t, "undo replace before the narrowed placement", f.r.UndoReplaceInvestmentSnapshot(f.ctx, *w.ReplacedID, w.ID), repo.ErrOutsideDepositTerm)
 		if !f.snapshotLive(t, w.ID) || f.snapshotLive(t, *w.ReplacedID) {
 			t.Fatalf("a refused undo-replace must leave the replacement live and the original archived")
 		}
 
-		f.exec(t, `UPDATE time_deposit_details SET placement_date = $2 WHERE investment_id = $1`, id, day(2026, 1, 15))
+		f.exec(t, `UPDATE time_deposit_details SET placement_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2026, 1, 15)))
 		if err := f.r.UndoReplaceInvestmentSnapshot(f.ctx, *w.ReplacedID, w.ID); err != nil {
 			t.Fatalf("in-window undo replace: %v", err)
 		}
@@ -472,7 +473,7 @@ func TestUndo_UnrelatedLegacyRowsDoNotBlock(t *testing.T) {
 	f := newUndoTermFx(t)
 	id := f.bond.Investment.ID
 	f.bondSnapshot(t, ym(2026, time.March))
-	f.exec(t, `UPDATE bond_details SET maturity_date = $2 WHERE investment_id = $1`, id, day(2026, 2, 20))
+	f.exec(t, `UPDATE bond_details SET maturity_date = ?2 WHERE investment_id = ?1`, id, dbtime.NewDate(day(2026, 2, 20)))
 	ok := f.bondSnapshot(t, ym(2026, time.February))
 	if err := f.r.DeleteInvestmentSnapshot(f.ctx, ok.ID); err != nil {
 		t.Fatalf("delete: %v", err)
@@ -527,7 +528,7 @@ func (f undoTermFx) untouched(t *testing.T, id uuid.UUID, wantSnapshots int) {
 	var status string
 	var terminated *time.Time
 	if err := f.tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT status, terminated_at FROM investments WHERE id = $1`, id).Scan(&status, &terminated); err != nil {
+		`SELECT status, terminated_at FROM investments WHERE id = ?1`, id).Scan(&status, &terminated); err != nil {
 		t.Fatalf("read investment: %v", err)
 	}
 	if status != repo.StatusActive || terminated != nil {
@@ -732,7 +733,7 @@ func TestUndoDeleteBuy_CannotStrandHistory(t *testing.T) {
 		if err := f.r.DeleteInvestmentTransaction(f.ctx, later.ID); err != nil {
 			t.Fatalf("delete the second Buy: %v", err)
 		}
-		f.exec(t, `UPDATE investment_transactions SET transaction_date = $2 WHERE id = $1`, legacy.ID, day(2025, 6, 1))
+		f.exec(t, `UPDATE investment_transactions SET transaction_date = ?2 WHERE id = ?1`, legacy.ID, dbtime.NewDate(day(2025, 6, 1)))
 
 		if err := f.r.UndoDeleteInvestmentTransaction(f.ctx, later.ID); err != nil {
 			t.Fatalf("a later Buy beside a legacy row: %v", err)

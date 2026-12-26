@@ -33,7 +33,7 @@ type OnboardingOptions = {
   display_name: string;
   suggested_household_name: string;
   invitations: OnboardingInvite[];
-  // founding_disabled mirrors the operator's FOUNDING_DISABLED flag (#302) —
+  // founding_disabled mirrors the operator's BALANCES_FOUNDING_DISABLED flag (#302) —
   // the instance is no longer accepting brand-new households. Invite-based
   // joining is unaffected.
   founding_disabled: boolean;

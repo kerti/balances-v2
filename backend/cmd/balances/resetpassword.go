@@ -2,21 +2,20 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/config"
-	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 )
 
 // resetPasswordCmd is the operator escape hatch `balances reset-password <email>`
 // (ADR-0039, #284). It mints a one-time set-password link for a local account and
 // prints it — the out-of-band recovery path when mail is off or a founder is
 // unavailable, and the ONLY way to reset an *active* member (the in-app path
-// refuses one). It works regardless of EMAIL_ENABLED because it never sends mail;
+// refuses one). It works regardless of BALANCES_EMAIL_ENABLED because it never sends mail;
 // it just prints the link for the operator to relay.
 //
 // stdout carries the link alone (so it can be copied or piped); everything else —
@@ -33,20 +32,20 @@ func resetPasswordCmd(args []string) error {
 		return fmt.Errorf("config: %w", err)
 	}
 	// A set-password link is only usable where a member can then sign in with a
-	// password. On a Google-only instance (AUTH_LOCAL_ENABLED=false) the minted
+	// password. On a Google-only instance (BALANCES_AUTH_LOCAL_ENABLED=false) the minted
 	// link would be a dead end, so refuse up front rather than hand one out.
 	if !cfg.AuthLocalEnabled {
-		return errors.New("local password auth is disabled (AUTH_LOCAL_ENABLED=false); a set-password link would be unusable")
+		return errors.New("local password auth is disabled (BALANCES_AUTH_LOCAL_ENABLED=false); a set-password link would be unusable")
 	}
 
 	ctx := context.Background()
-	pool, err := sql.Open("pgx", cfg.DatabaseURL)
+	pool, err := openExistingDatabase(cfg.DatabasePath)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer func() { _ = pool.Close() }()
 
-	link, expiresAt, err := auth.MintResetPasswordLink(ctx, db.New(pool), cfg.FrontendURL, email)
+	link, expiresAt, err := auth.MintResetPasswordLink(ctx, dbtx.NewQueries(pool), cfg.FrontendURL, email)
 	if err != nil {
 		// The operator-facing sentinels are plain messages, not stack-y wraps.
 		switch {

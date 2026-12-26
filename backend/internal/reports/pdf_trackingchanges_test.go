@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // The Tracking Changes section is the PDF's answer to "our net worth jumped and
@@ -22,7 +23,7 @@ func TestBuildTrackingChanges(t *testing.T) {
 	})
 
 	t.Run("zero with no constituents collapses", func(t *testing.T) {
-		row := &db.MonthlyReport{TrackingChanges: decp("0"), TrackingChangePositions: []byte(`[]`)}
+		row := &db.MonthlyReport{TrackingChanges: scaled.N4Ptr(decp("0")), TrackingChangePositions: []byte(`[]`)}
 		if got := buildTrackingChanges(row); got != nil {
 			t.Errorf("got %+v, want nil — an empty section is noise on a normal month", got)
 		}
@@ -30,7 +31,7 @@ func TestBuildTrackingChanges(t *testing.T) {
 
 	t.Run("an arrival and a departure net to zero but still itemise, largest first", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			TrackingChanges: decp("0"),
+			TrackingChanges: scaled.N4Ptr(decp("0")),
 			TrackingChangePositions: []byte(`[
 				{"position_id":"11111111-1111-1111-1111-111111111111","name":"Old savings account","group":"asset","subtype":"bank","amount":"300"},
 				{"position_id":"22222222-2222-2222-2222-222222222222","name":"Card moved out","group":"liability","subtype":"credit_card","amount":"100"},
@@ -61,7 +62,7 @@ func TestBuildTrackingChanges(t *testing.T) {
 
 	t.Run("a one-sided month keeps the total's sign", func(t *testing.T) {
 		row := &db.MonthlyReport{
-			TrackingChanges: decp("-400"),
+			TrackingChanges: scaled.N4Ptr(decp("-400")),
 			TrackingChangePositions: []byte(`[
 				{"position_id":"33333333-3333-3333-3333-333333333333","name":"Brokerage left the household","group":"investment","subtype":"stock","amount":"-400"}
 			]`),

@@ -11,8 +11,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/identity"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // AssetRepo wraps the generated queries with tenancy-aware methods for the
@@ -27,7 +29,7 @@ type AssetRepo struct {
 }
 
 func NewAssetRepo(pool *sql.DB, opts ...Option) *AssetRepo {
-	return &AssetRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &AssetRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 // ----- asset snapshots (shared across all subtypes) -----------------------
@@ -54,7 +56,7 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create asset snapshot: begin tx: %w", err)
 	}
@@ -74,7 +76,7 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 		return nil, err
 	}
 	_, err = qtx.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{
-		AssetID: p.AssetID, YearMonth: p.YearMonth, HouseholdID: hid,
+		AssetID: p.AssetID, YearMonth: dbtime.NewDate(p.YearMonth), HouseholdID: hid,
 	})
 	if err := monthTaken("create asset snapshot: read month", err); err != nil {
 		return nil, err
@@ -82,10 +84,10 @@ func (r *AssetRepo) CreateAssetSnapshot(ctx context.Context, p CreateAssetSnapsh
 
 	snap, err := qtx.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 		ID:          p.AssetID,
-		YearMonth:   p.YearMonth,
-		Amount:      p.Amount,
+		YearMonth:   dbtime.NewDate(p.YearMonth),
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
@@ -125,7 +127,7 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update asset snapshot: begin tx: %w", err)
 	}
@@ -142,9 +144,9 @@ func (r *AssetRepo) UpdateAssetSnapshot(ctx context.Context, p UpdateAssetSnapsh
 	snap, replacedID, _, err := replaceAssetSnapshot(ctx, qtx, user, db.CreateAssetSnapshotParams{
 		ID:          cur.AssetID,
 		YearMonth:   cur.YearMonth,
-		Amount:      p.Amount,
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
@@ -196,7 +198,7 @@ func (r *AssetRepo) softDeleteAsset(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}

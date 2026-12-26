@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -9,28 +10,23 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/config"
 )
 
-// All env keys Config reads. clearConfigEnv unsets every one (restoring on
-// cleanup) so a developer's sourced .env doesn't leak ambient values into the
-// defaults assertions. Empty-string is NOT equivalent to unset for caarlos0/env
-// — envDefault only applies when the var is genuinely absent — so we Unsetenv
-// rather than t.Setenv("").
-var configEnvKeys = []string{
-	"DATABASE_URL", "PORT", "LOG_FORMAT",
-	"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OIDC_ISSUER_URL",
-	"AUTH_GOOGLE_ENABLED", "AUTH_LOCAL_ENABLED", "FOUNDING_DISABLED",
-	"DEMO_MODE", "DEMO_RESET_TOKEN", "DEMO_EMAIL", "DEMO_PASSWORD",
-	"APP_URL", "OAUTH_REDIRECT_URL", "FRONTEND_URL", "BACKEND_URL",
-	"SESSION_TTL", "COOKIE_SECURE", "TRUST_PROXY_HEADERS", "TRUSTED_PROXIES",
-	"HTTP_READ_TIMEOUT", "HTTP_WRITE_TIMEOUT", "HTTP_IDLE_TIMEOUT",
-	"EMAIL_ENABLED",
-	"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
-	"EMAIL_FROM_ADDRESS",
-	"DB_MAX_CONNS", "DB_STATEMENT_TIMEOUT",
-}
-
+// clearConfigEnv unsets every key Config reads and every pre-rename name the boot
+// refuses (restoring on cleanup), so a developer's sourced .env doesn't leak
+// ambient values into the defaults assertions. Empty-string is NOT equivalent to
+// unset for caarlos0/env — envDefault only applies when the var is genuinely
+// absent — so we Unsetenv rather than t.Setenv("").
 func clearConfigEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range configEnvKeys {
+	keys := append(configEnvKeys(), "DEMO_RESET_TOKEN")
+	for _, r := range config.RefusedNames() {
+		keys = append(keys, r.Old)
+	}
+	for _, k := range os.Environ() {
+		if name, _, _ := strings.Cut(k, "="); strings.HasPrefix(name, "POSTGRES_") {
+			keys = append(keys, name)
+		}
+	}
+	for _, k := range keys {
 		if v, ok := os.LookupEnv(k); ok {
 			_ = os.Unsetenv(k)
 			k, v := k, v
@@ -39,16 +35,30 @@ func clearConfigEnv(t *testing.T) {
 	}
 }
 
+// configEnvKeys is every name in an `env:` tag on Config, read from the type so
+// it cannot drift from the struct.
+func configEnvKeys() []string {
+	var keys []string
+	rt := reflect.TypeOf(config.Config{})
+	for i := 0; i < rt.NumField(); i++ {
+		tag := rt.Field(i).Tag.Get("env")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		keys = append(keys, strings.Split(tag, ",")[0])
+	}
+	return keys
+}
+
 func TestLoad_Defaults(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
 
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.DatabaseURL != "postgres://localhost/db" {
-		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
+	if cfg.DatabasePath != "./balances.db" {
+		t.Errorf("DatabasePath = %q, want the dev default ./balances.db", cfg.DatabasePath)
 	}
 	if cfg.Port != 16710 {
 		t.Errorf("Port = %d, want default 16710", cfg.Port)
@@ -70,12 +80,6 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if cfg.IdleTimeout != 120*time.Second {
 		t.Errorf("IdleTimeout = %v, want default 120s", cfg.IdleTimeout)
-	}
-	if cfg.DBMaxConns != 10 {
-		t.Errorf("DBMaxConns = %d, want default 10", cfg.DBMaxConns)
-	}
-	if cfg.DBStatementTimeout != 30*time.Second {
-		t.Errorf("DBStatementTimeout = %v, want default 30s", cfg.DBStatementTimeout)
 	}
 	if cfg.CookieSecure {
 		t.Errorf("CookieSecure = true, want default false")
@@ -125,8 +129,7 @@ func TestLoad_Defaults(t *testing.T) {
 // (#302).
 func TestLoad_FoundingDisabled(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("FOUNDING_DISABLED", "true")
+	t.Setenv("BALANCES_FOUNDING_DISABLED", "true")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -142,9 +145,8 @@ func TestLoad_FoundingDisabled(t *testing.T) {
 // than returning a config that boots a dead instance (ADR-0039).
 func TestLoad_FailsFastWhenNoProviderEnabled(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("AUTH_GOOGLE_ENABLED", "false")
-	t.Setenv("AUTH_LOCAL_ENABLED", "false")
+	t.Setenv("BALANCES_AUTH_GOOGLE_ENABLED", "false")
+	t.Setenv("BALANCES_AUTH_LOCAL_ENABLED", "false")
 
 	if _, err := config.Load(); err == nil {
 		t.Fatal("Load: expected an error when no auth provider is enabled")
@@ -156,8 +158,7 @@ func TestLoad_FailsFastWhenNoProviderEnabled(t *testing.T) {
 // rather than exposing it unauthenticated (ADR-0041).
 func TestLoad_DemoModeRequiresResetToken(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("DEMO_MODE", "true")
+	t.Setenv("BALANCES_DEMO_MODE", "true")
 
 	if _, err := config.Load(); err == nil {
 		t.Fatal("Load: expected an error when DEMO_MODE is set with no DEMO_RESET_TOKEN")
@@ -168,8 +169,7 @@ func TestLoad_DemoModeRequiresResetToken(t *testing.T) {
 // ADR-0041) — DEMO_MODE plus its token boots cleanly.
 func TestLoad_DemoMode(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("DEMO_MODE", "true")
+	t.Setenv("BALANCES_DEMO_MODE", "true")
 	t.Setenv("DEMO_RESET_TOKEN", "test-token")
 
 	cfg, err := config.Load()
@@ -187,9 +187,8 @@ func TestLoad_DemoMode(t *testing.T) {
 // TestLoad_LocalOnly is the minimal self-host posture: local on, Google off.
 func TestLoad_LocalOnly(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("AUTH_GOOGLE_ENABLED", "false")
-	t.Setenv("AUTH_LOCAL_ENABLED", "true")
+	t.Setenv("BALANCES_AUTH_GOOGLE_ENABLED", "false")
+	t.Setenv("BALANCES_AUTH_LOCAL_ENABLED", "true")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -206,8 +205,7 @@ func TestLoad_LocalOnly(t *testing.T) {
 // that origin, with the callback suffix derived (no hand-typed path).
 func TestLoad_AppURLDerivesOrigins(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("APP_URL", "https://balances.example.com")
+	t.Setenv("BALANCES_APP_URL", "https://balances.example.com")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -228,8 +226,7 @@ func TestLoad_AppURLDerivesOrigins(t *testing.T) {
 // when the callback suffix is appended.
 func TestLoad_AppURLTrailingSlash(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("APP_URL", "https://balances.example.com/")
+	t.Setenv("BALANCES_APP_URL", "https://balances.example.com/")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -248,10 +245,9 @@ func TestLoad_AppURLTrailingSlash(t *testing.T) {
 // and the Fly deployment's per-var configuration.
 func TestLoad_AppURLWithExplicitOverride(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("APP_URL", "https://balances.example.com")
-	t.Setenv("OAUTH_REDIRECT_URL", "https://auth.example.com/api/auth/google/callback")
-	t.Setenv("FRONTEND_URL", "https://app.example.com")
+	t.Setenv("BALANCES_APP_URL", "https://balances.example.com")
+	t.Setenv("BALANCES_OAUTH_REDIRECT_URL", "https://auth.example.com/api/auth/google/callback")
+	t.Setenv("BALANCES_FRONTEND_URL", "https://app.example.com")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -271,11 +267,10 @@ func TestLoad_AppURLWithExplicitOverride(t *testing.T) {
 
 func TestLoad_Overrides(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("PORT", "9999")
-	t.Setenv("LOG_FORMAT", "json")
-	t.Setenv("SESSION_TTL", "1h")
-	t.Setenv("COOKIE_SECURE", "true")
+	t.Setenv("BALANCES_PORT", "9999")
+	t.Setenv("BALANCES_LOG_FORMAT", "json")
+	t.Setenv("BALANCES_SESSION_TTL", "1h")
+	t.Setenv("BALANCES_COOKIE_SECURE", "true")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -299,8 +294,7 @@ func TestLoad_Overrides(t *testing.T) {
 // wire a no-op Mailer and skip SMTP construction (ADR-0037, self-host).
 func TestLoad_EmailDisabled(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("EMAIL_ENABLED", "false")
+	t.Setenv("BALANCES_EMAIL_ENABLED", "false")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -333,8 +327,7 @@ func TestLoad_TrustedProxies(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			clearConfigEnv(t)
-			t.Setenv("DATABASE_URL", "postgres://localhost/db")
-			t.Setenv("TRUSTED_PROXIES", tc.value)
+			t.Setenv("BALANCES_TRUSTED_PROXIES", tc.value)
 
 			cfg, err := config.Load()
 			if tc.wantErr != "" {
@@ -363,14 +356,13 @@ func TestLoad_RefusesTrustProxyHeaders(t *testing.T) {
 	for _, v := range []string{"true", "false", "1", ""} {
 		t.Run("value="+v, func(t *testing.T) {
 			clearConfigEnv(t)
-			t.Setenv("DATABASE_URL", "postgres://localhost/db")
 			t.Setenv("TRUST_PROXY_HEADERS", v)
 
 			cfg, err := config.Load()
 			if err == nil {
 				t.Fatalf("Load succeeded with TRUST_PROXY_HEADERS=%q (cfg=%+v), want an error", v, cfg)
 			}
-			for _, want := range []string{"TRUST_PROXY_HEADERS", "TRUSTED_PROXIES", "fly"} {
+			for _, want := range []string{"TRUST_PROXY_HEADERS", "BALANCES_TRUSTED_PROXIES", "fly"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q should mention %q", err, want)
 				}
@@ -379,20 +371,191 @@ func TestLoad_RefusesTrustProxyHeaders(t *testing.T) {
 	}
 }
 
-func TestLoad_MissingRequiredDatabaseURL(t *testing.T) {
-	clearConfigEnv(t) // unsets DATABASE_URL too
+func TestLoad_DatabasePath(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("BALANCES_DATABASE_PATH", "/data/balances.db")
 
-	if _, err := config.Load(); err == nil {
-		t.Fatal("Load: want error when DATABASE_URL is unset, got nil")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DatabasePath != "/data/balances.db" {
+		t.Errorf("DatabasePath = %q", cfg.DatabasePath)
 	}
 }
 
 func TestLoad_InvalidValue(t *testing.T) {
 	clearConfigEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://localhost/db")
-	t.Setenv("PORT", "not-a-number")
+	t.Setenv("BALANCES_PORT", "not-a-number")
 
 	if _, err := config.Load(); err == nil {
-		t.Fatal("Load: want error for non-integer PORT, got nil")
+		t.Fatal("Load: want error for non-integer BALANCES_PORT, got nil")
+	}
+}
+
+// Every name the app read before the rename is refused at boot, never read
+// (ADR-0060 R10): the error names the old variable, what replaces it (or that it
+// is retired), and the SELF-HOSTING.md section that explains the upgrade. A
+// fallback that read the old name would let an old .env half-work.
+//
+// covers: INV-SERVING-09
+func TestLoad_RefusesEveryPreRenameName(t *testing.T) {
+	for _, r := range config.RefusedNames() {
+		t.Run(r.Old, func(t *testing.T) {
+			clearConfigEnv(t)
+			t.Setenv(r.Old, "x")
+
+			cfg, err := config.Load()
+			if err == nil {
+				t.Fatalf("Load succeeded with %s set (cfg=%+v), want a refusal", r.Old, cfg)
+			}
+			want := []string{r.Old, "Upgrading from Postgres (v0.10 and earlier)", "#upgrading-from-postgres-v010-and-earlier"}
+			if r.New != "" {
+				want = append(want, r.New)
+			}
+			for _, w := range want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q should mention %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+// A POSTGRES_* variable is the old compose file's, and any of them is refused.
+//
+// covers: INV-SERVING-09
+func TestLoad_RefusesPostgresFamily(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("POSTGRES_PASSWORD", "x")
+
+	_, err := config.Load()
+	if err == nil || !strings.Contains(err.Error(), "POSTGRES_PASSWORD") {
+		t.Fatalf("Load err = %v, want a refusal naming POSTGRES_PASSWORD", err)
+	}
+}
+
+// Every name set at once is reported at once, so an operator fixes the .env in
+// one pass.
+func TestLoad_RefusalListsEveryOldNameSet(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("LOG_FORMAT", "json")
+	t.Setenv("SMTP_HOST", "h")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("Load: want a refusal")
+	}
+	for _, w := range []string{"LOG_FORMAT", "BALANCES_LOG_FORMAT", "SMTP_HOST", "BALANCES_SMTP_HOST"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error %q should mention %q", err, w)
+		}
+	}
+}
+
+// The new names are accepted: a build that refused them too would be unusable.
+func TestLoad_AcceptsTheRenamedNames(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("BALANCES_PORT", "4242")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Port != 4242 {
+		t.Errorf("Port = %d, want 4242", cfg.Port)
+	}
+}
+
+// Every env tag on Config starts with BALANCES_, except the names listed for
+// removal in a later slice of ADR-0060 (DEMO_RESET_TOKEN, until #1079). A new
+// setting that forgets the prefix is the mixed .env the rule exists to stop.
+//
+// covers: INV-SERVING-10
+func TestConfig_EveryEnvTagIsPrefixed(t *testing.T) {
+	pendingRemoval := map[string]bool{"DEMO_RESET_TOKEN": true}
+	for _, k := range configEnvKeys() {
+		if !strings.HasPrefix(k, "BALANCES_") && !pendingRemoval[k] {
+			t.Errorf("env tag %q lacks the BALANCES_ prefix", k)
+		}
+	}
+}
+
+// Every refused name maps to a current name that Config reads, or is marked
+// retired with a reason; none maps to nothing, and none is itself a current name
+// (which would make the app refuse its own setting).
+//
+// covers: INV-SERVING-10
+func TestRefusedNames_MapToACurrentNameOrAreRetired(t *testing.T) {
+	current := map[string]bool{}
+	for _, k := range configEnvKeys() {
+		current[k] = true
+	}
+	// Read outside Config, but still ours: the runtime label /healthz reports.
+	current["BALANCES_DEPLOY_ENV"] = true
+
+	seen := map[string]bool{}
+	for _, r := range config.RefusedNames() {
+		if seen[r.Old] {
+			t.Errorf("%s is listed twice", r.Old)
+		}
+		seen[r.Old] = true
+		if current[r.Old] {
+			t.Errorf("%s is refused but is also a current name", r.Old)
+		}
+		switch {
+		case r.New != "" && r.Retired != "":
+			t.Errorf("%s has both a new name and a retirement", r.Old)
+		case r.New == "" && r.Retired == "":
+			t.Errorf("%s maps to nothing and is not marked retired", r.Old)
+		case r.New != "" && !current[r.New]:
+			t.Errorf("%s maps to %s, which Config does not read", r.Old, r.New)
+		}
+	}
+	// Every current name that has a bare predecessor is covered: strip the prefix
+	// and the old name must be refused, except the names born with the prefix.
+	bornPrefixed := map[string]bool{"BALANCES_DATABASE_PATH": true}
+	// PORT is ignored, not refused: platforms set it for every process.
+	ignoredPredecessor := map[string]bool{"BALANCES_PORT": true}
+	for k := range current {
+		if bornPrefixed[k] || ignoredPredecessor[k] || !strings.HasPrefix(k, "BALANCES_") {
+			continue
+		}
+		if old := strings.TrimPrefix(k, "BALANCES_"); !seen[old] {
+			t.Errorf("%s has no refused predecessor %s: an old .env would be read silently... or ignored", k, old)
+		}
+	}
+}
+
+// The retired names have no current counterpart for the prefix-stripping check
+// above to find, so they are pinned here by name: dropping one from the list
+// would let an old .env that sets it boot silently.
+//
+// covers: INV-SERVING-09
+func TestLoad_RefusesTheRetiredNamesByName(t *testing.T) {
+	for _, old := range []string{"DATABASE_URL", "DB_MAX_CONNS", "DB_STATEMENT_TIMEOUT", "TRUST_PROXY_HEADERS", "POSTGRES_USER"} {
+		t.Run(old, func(t *testing.T) {
+			clearConfigEnv(t)
+			t.Setenv(old, "x")
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), old) {
+				t.Fatalf("Load with %s set: err = %v, want a refusal naming it", old, err)
+			}
+		})
+	}
+}
+
+// A platform-set PORT is ignored, not refused: refusing it would stop Balances
+// booting on a host that sets PORT for every process. BALANCES_PORT still wins.
+func TestLoad_IgnoresAPlatformSetPort(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("PORT", "1")
+	t.Setenv("BALANCES_PORT", "4242")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load with PORT set: %v, want no refusal", err)
+	}
+	if cfg.Port != 4242 {
+		t.Errorf("Port = %d, want 4242 from BALANCES_PORT", cfg.Port)
 	}
 }

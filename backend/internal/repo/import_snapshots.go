@@ -13,6 +13,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // ImportSnapshotRow is one snapshot to write during a bulk import. It mirrors
@@ -91,10 +92,10 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 	params := func(row ImportSnapshotRow) db.CreateAssetSnapshotParams {
 		return db.CreateAssetSnapshotParams{
 			ID:          assetID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -125,7 +126,7 @@ func (r *AssetRepo) ImportAssetSnapshots(ctx context.Context, assetID uuid.UUID,
 		return &res, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
@@ -201,10 +202,10 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 	params := func(row ImportSnapshotRow) db.CreateLiabilitySnapshotParams {
 		return db.CreateLiabilitySnapshotParams{
 			ID:          liabilityID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -235,7 +236,7 @@ func (r *LiabilityRepo) ImportLiabilitySnapshots(ctx context.Context, liabilityI
 		return &res, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
@@ -308,10 +309,10 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 	params := func(row ImportSnapshotRow) db.CreateReceivableSnapshotParams {
 		return db.CreateReceivableSnapshotParams{
 			ID:          receivableID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -342,7 +343,7 @@ func (r *ReceivableRepo) ImportReceivableSnapshots(ctx context.Context, receivab
 		return &res, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}
@@ -435,7 +436,7 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 	}
 	rows = append([]ImportInvestmentSnapshotRow(nil), rows...)
 	for i := range rows {
-		if rows[i].AccruedInterest, err = bounds.accruedForImportedSnapshot(inv.TerminatedAt, rows[i].YearMonth, rows[i].Amount, rows[i].AccruedInterest); err != nil {
+		if rows[i].AccruedInterest, err = bounds.accruedForImportedSnapshot(dbtime.TimePtr(inv.TerminatedAt), rows[i].YearMonth, rows[i].Amount, rows[i].AccruedInterest); err != nil {
 			return nil, err
 		}
 	}
@@ -464,13 +465,13 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 	params := func(row ImportInvestmentSnapshotRow) db.CreateInvestmentSnapshotParams {
 		return db.CreateInvestmentSnapshotParams{
 			ID:              investmentID,
-			YearMonth:       row.YearMonth,
-			Amount:          row.Amount,
+			YearMonth:       dbtime.NewDate(row.YearMonth),
+			Amount:          scaled.N4(row.Amount),
 			Currency:        row.Currency,
-			Quantity:        row.Quantity,
-			PricePerUnit:    row.PricePerUnit,
-			AccruedInterest: row.AccruedInterest,
-			AsOfDate:        row.AsOfDate,
+			Quantity:        scaled.N8Ptr(row.Quantity),
+			PricePerUnit:    scaled.N4Ptr(row.PricePerUnit),
+			AccruedInterest: scaled.N4Ptr(row.AccruedInterest),
+			AsOfDate:        dbtime.DatePtr(row.AsOfDate),
 			Description:     row.Description,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
@@ -501,7 +502,7 @@ func (r *InvestmentRepo) ImportInvestmentSnapshots(ctx context.Context, investme
 		return &res, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("import: begin tx: %w", err)
 	}

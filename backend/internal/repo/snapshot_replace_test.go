@@ -11,8 +11,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -57,6 +59,8 @@ type replaceImportRow struct {
 }
 
 func replaceGroups(pool *sql.DB, opts ...repo.Option) []replaceGroup {
+	// Each unit of work gets its own instant unless the caller supplies a clock.
+	opts = append([]repo.Option{distinct()}, opts...)
 	ar := repo.NewAssetRepo(pool, opts...)
 	lr := repo.NewLiabilityRepo(pool, opts...)
 	rr := repo.NewReceivableRepo(pool, opts...)
@@ -296,7 +300,7 @@ func readMonth(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, month 
 	t.Helper()
 	rows, err := pool.QueryContext(context.Background(),
 		"SELECT id, amount, currency, deleted_at IS NOT NULL, supersedes FROM "+g.table+
-			" WHERE "+g.fkCol+" = $1 AND year_month = $2 ORDER BY created_at, id", pos, month)
+			" WHERE "+g.fkCol+" = ?1 AND year_month = ?2 ORDER BY created_at, id", pos, dbtime.NewDate(month))
 	if err != nil {
 		t.Fatalf("read %s: %v", g.table, err)
 	}
@@ -304,9 +308,11 @@ func readMonth(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, month 
 	var out []snapRow
 	for rows.Next() {
 		var r snapRow
-		if err := rows.Scan(&r.ID, &r.Amount, &r.Currency, &r.Archived, &r.Supersedes); err != nil {
+		var amount scaled.Num4
+		if err := rows.Scan(&r.ID, &amount, &r.Currency, &r.Archived, &r.Supersedes); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
+		r.Amount = amount.Decimal
 		out = append(out, r)
 	}
 	return out
@@ -316,7 +322,7 @@ func rawCount(t *testing.T, pool *sql.DB, g replaceGroup, pos uuid.UUID, where s
 	t.Helper()
 	var n int
 	if err := pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM "+g.table+" WHERE "+g.fkCol+" = $1 AND "+where, pos).Scan(&n); err != nil {
+		"SELECT count(*) FROM "+g.table+" WHERE "+g.fkCol+" = ?1 AND "+where, pos).Scan(&n); err != nil {
 		t.Fatalf("count %s: %v", g.table, err)
 	}
 	return n
@@ -464,7 +470,7 @@ func TestSnapshotReplace_Edit_AllGroups(t *testing.T) {
 				pos := g.newPosition(t, aliceCtx)
 				orig := g.create(t, aliceCtx, pos, replOct, rd("100"))
 				if _, err := tdb.Pool.ExecContext(context.Background(),
-					"UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", orig); err != nil {
+					"UPDATE "+g.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", orig); err != nil {
 					t.Fatalf("soft delete: %v", err)
 				}
 				if _, _, err := g.edit(aliceCtx, orig, rd("999"), "IDR", nil); !errors.Is(err, repo.ErrNotFound) {
@@ -537,7 +543,7 @@ func TestSnapshotReplace_Bulk_AllGroups(t *testing.T) {
 				pos := g.newPosition(t, aliceCtx)
 				gone := g.create(t, aliceCtx, pos, replOct, rd("100"))
 				if _, err := tdb.Pool.ExecContext(context.Background(),
-					"UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", gone); err != nil {
+					"UPDATE "+g.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", gone); err != nil {
 					t.Fatalf("soft delete: %v", err)
 				}
 				res, _, err := g.bulk(aliceCtx, pos, replOct, rd("150"), nil)
@@ -704,8 +710,8 @@ func TestSnapshotReplace_ReportsRegenerate(t *testing.T) {
 	q := db.New(tdb.Pool)
 	alice := testutil.CreateHouseholdWithUser(t, q, "Alice")
 	ctx := identity.WithUser(context.Background(), alice)
-	ar := repo.NewAssetRepo(tdb.Pool)
-	reports := repo.NewMonthlyReportRepo(tdb.Pool)
+	ar := repo.NewAssetRepo(tdb.Pool, distinct())
+	reports := repo.NewMonthlyReportRepo(tdb.Pool, distinct())
 
 	acct := createAsset(t, q, alice.HouseholdID, &alice.ID, nil, "joint")
 	snap := createAssetSnapshot(t, q, alice.HouseholdID, acct, replOct, "100")

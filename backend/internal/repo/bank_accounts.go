@@ -10,7 +10,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // BankAccount is the aggregate returned by Get/Create — the core asset row
@@ -156,7 +158,7 @@ func (r *AssetRepo) UpdateBankAccount(ctx context.Context, id uuid.UUID, p Updat
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -325,7 +327,7 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -369,10 +371,10 @@ func (r *AssetRepo) CreateBankAccountWithSnapshots(ctx context.Context, p Create
 	for _, row := range snaps {
 		if _, err := qtx.UpsertAssetSnapshot(ctx, db.UpsertAssetSnapshotParams{
 			ID:          asset.ID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,

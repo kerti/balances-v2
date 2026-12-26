@@ -89,7 +89,7 @@ func TestUndoDeleteIncome(t *testing.T) {
 		return inc
 	}
 	kept, gone := mk("30"), mk("70")
-	earned := func() decimal.Decimal { return decOrZero(p.reportAt(t, replSep).EarnedIncomeTotal) }
+	earned := func() decimal.Decimal { return decOrZero(p.reportAt(t, replSep).EarnedIncomeTotal.Dec()) }
 	if got := earned(); !got.Equal(rd("100")) {
 		t.Fatalf("earned income before = %s, want 100", got)
 	}
@@ -159,7 +159,7 @@ func TestUndoDeleteInvestmentTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buy: %v", err)
 	}
-	performance := func() decimal.Decimal { return decOrZero(p.reportAt(t, replSep).InvestmentReturnTotal) }
+	performance := func() decimal.Decimal { return decOrZero(p.reportAt(t, replSep).InvestmentReturnTotal.Dec()) }
 	before := performance()
 
 	if err := ir.DeleteInvestmentTransaction(p.alice, buy.ID); err != nil {
@@ -211,7 +211,7 @@ func TestUndoDeleteFxRate(t *testing.T) {
 	fr := repo.NewFxRateRepo(p.pool)
 	ar := repo.NewAssetRepo(p.pool)
 
-	if _, err := p.pool.ExecContext(context.Background(), "UPDATE households SET multi_currency_enabled = true WHERE id = $1", p.aliceUser.HouseholdID); err != nil {
+	if _, err := p.pool.ExecContext(context.Background(), "UPDATE households SET multi_currency_enabled = true WHERE id = ?1", p.aliceUser.HouseholdID); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
 	}
 	acct, err := ar.CreateBankAccount(p.alice, repo.CreateBankAccountParams{
@@ -227,7 +227,7 @@ func TestUndoDeleteFxRate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateFxRate: %v", err)
 	}
-	nw := func() decimal.Decimal { return p.reportAt(t, replSep).NwTotal }
+	nw := func() decimal.Decimal { return p.reportAt(t, replSep).NwTotal.Decimal }
 	if got := nw(); !got.Equal(rd("160000")) {
 		t.Fatalf("nw_total with the rate = %s, want 160000", got)
 	}

@@ -56,7 +56,7 @@ func (r *LiabilityRepo) LiabilityTimeSeries(ctx context.Context) ([]LiabilityTim
 		positionSnaps := snapsByID[l.ID]
 		valueSeries := make([]ValuePoint, 0, len(positionSnaps))
 		for _, s := range positionSnaps {
-			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth, Amount: s.Amount})
+			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth.Time, Amount: s.Amount.Decimal})
 		}
 		out = append(out, LiabilityTimeSeries{LiabilityID: l.ID, ValueSeries: valueSeries})
 	}

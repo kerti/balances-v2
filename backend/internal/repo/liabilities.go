@@ -12,7 +12,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // LiabilityRepo wraps the generated queries for the Liability position group.
@@ -27,7 +29,7 @@ type LiabilityRepo struct {
 }
 
 func NewLiabilityRepo(pool *sql.DB, opts ...Option) *LiabilityRepo {
-	return &LiabilityRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &LiabilityRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 // LiabilityListItem extends a Liability row with the most-recent Snapshot if
@@ -148,7 +150,7 @@ func (r *LiabilityRepo) UpdateLiability(ctx context.Context, id uuid.UUID, p Upd
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -163,11 +165,11 @@ func (r *LiabilityRepo) UpdateLiability(ctx context.Context, id uuid.UUID, p Upd
 		OwnershipType:    p.OwnershipType,
 		SoleOwnerUserID:  p.SoleOwnerUserID,
 		CounterpartyName: p.CounterpartyName,
-		Principal:        p.Principal,
-		InterestRate:     p.InterestRate,
+		Principal:        scaled.N4Ptr(p.Principal),
+		InterestRate:     scaled.N8Ptr(p.InterestRate),
 		TermMonths:       p.TermMonths,
-		StartDate:        p.StartDate,
-		MaturityDate:     p.MaturityDate,
+		StartDate:        dbtime.DatePtr(p.StartDate),
+		MaturityDate:     dbtime.DatePtr(p.MaturityDate),
 		UpdatedBy:        &user,
 		EntryType:        p.EntryType,
 		Now:              tx.Now,
@@ -200,7 +202,7 @@ func (r *LiabilityRepo) DeleteLiability(ctx context.Context, id uuid.UUID) error
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -350,7 +352,7 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -366,11 +368,11 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 		SoleOwnerUserID:  p.SoleOwnerUserID,
 		NativeCurrency:   p.NativeCurrency,
 		CounterpartyName: p.CounterpartyName,
-		Principal:        p.Principal,
-		InterestRate:     p.InterestRate,
+		Principal:        scaled.N4Ptr(p.Principal),
+		InterestRate:     scaled.N8Ptr(p.InterestRate),
 		TermMonths:       p.TermMonths,
-		StartDate:        p.StartDate,
-		MaturityDate:     p.MaturityDate,
+		StartDate:        dbtime.DatePtr(p.StartDate),
+		MaturityDate:     dbtime.DatePtr(p.MaturityDate),
 		CreatedBy:        &user,
 		EntryType:        entryTypeOrDefault(p.EntryType),
 		NewID:            uuid.New(),
@@ -390,10 +392,10 @@ func (r *LiabilityRepo) CreateLiabilityWithSnapshots(ctx context.Context, p Crea
 	for _, s := range snaps {
 		if _, err := qtx.UpsertLiabilitySnapshot(ctx, db.UpsertLiabilitySnapshotParams{
 			ID:          row.ID,
-			YearMonth:   s.YearMonth,
-			Amount:      s.Amount,
+			YearMonth:   dbtime.NewDate(s.YearMonth),
+			Amount:      scaled.N4(s.Amount),
 			Currency:    s.Currency,
-			AsOfDate:    s.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(s.AsOfDate),
 			Description: s.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -435,7 +437,7 @@ func (r *LiabilityRepo) CreateLiabilitySnapshot(ctx context.Context, p CreateLia
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create liability snapshot: begin tx: %w", err)
 	}
@@ -455,7 +457,7 @@ func (r *LiabilityRepo) CreateLiabilitySnapshot(ctx context.Context, p CreateLia
 		return nil, err
 	}
 	_, err = qtx.GetLiabilitySnapshotAtMonth(ctx, db.GetLiabilitySnapshotAtMonthParams{
-		LiabilityID: p.LiabilityID, YearMonth: p.YearMonth, HouseholdID: hid,
+		LiabilityID: p.LiabilityID, YearMonth: dbtime.NewDate(p.YearMonth), HouseholdID: hid,
 	})
 	if err := monthTaken("create liability snapshot: read month", err); err != nil {
 		return nil, err
@@ -463,10 +465,10 @@ func (r *LiabilityRepo) CreateLiabilitySnapshot(ctx context.Context, p CreateLia
 
 	snap, err := qtx.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
 		ID:          p.LiabilityID,
-		YearMonth:   p.YearMonth,
-		Amount:      p.Amount,
+		YearMonth:   dbtime.NewDate(p.YearMonth),
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
@@ -506,7 +508,7 @@ func (r *LiabilityRepo) UpdateLiabilitySnapshot(ctx context.Context, p UpdateLia
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update liability snapshot: begin tx: %w", err)
 	}
@@ -523,9 +525,9 @@ func (r *LiabilityRepo) UpdateLiabilitySnapshot(ctx context.Context, p UpdateLia
 	snap, replacedID, _, err := replaceLiabilitySnapshot(ctx, qtx, user, db.CreateLiabilitySnapshotParams{
 		ID:          cur.LiabilityID,
 		YearMonth:   cur.YearMonth,
-		Amount:      p.Amount,
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,

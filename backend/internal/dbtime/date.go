@@ -86,3 +86,41 @@ func (d *Date) UnmarshalJSON(b []byte) error {
 	}
 	return d.Scan(s)
 }
+
+// DatePtr is the day of an optional time (a nullable date column's parameter).
+func DatePtr(t *time.Time) *Date {
+	if t == nil {
+		return nil
+	}
+	d := NewDate(*t)
+	return &d
+}
+
+// TimePtr is the midnight-UTC time of an optional Date (nil stays nil).
+func TimePtr(d *Date) *time.Time {
+	if d == nil {
+		return nil
+	}
+	t := d.Time
+	return &t
+}
+
+// NewDatePtr is NewDate for a parameter sqlc typed as optional.
+func NewDatePtr(t time.Time) *Date {
+	d := NewDate(t)
+	return &d
+}
+
+// OptDate reads a date column the driver returned as an untyped value (a column
+// behind a LEFT JOIN, which sqlc reads as interface{}): nil is NULL.
+func OptDate(v any) (*time.Time, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var d Date
+	if err := d.Scan(v); err != nil {
+		return nil, err
+	}
+	t := d.Time
+	return &t, nil
+}

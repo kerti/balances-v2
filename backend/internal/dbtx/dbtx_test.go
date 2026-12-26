@@ -37,7 +37,7 @@ func TestBegin_ReadsTheClockAfterTheTransactionBegins(t *testing.T) {
 		return at
 	})
 
-	tx, err := dbtx.Begin(context.Background(), orderedPool{events: &events}, clock)
+	_, tx, err := dbtx.Begin(context.Background(), orderedPool{events: &events}, clock)
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestBegin_FailedBeginNeverReadsTheClock(t *testing.T) {
 		return time.Now()
 	})
 
-	if _, err := dbtx.Begin(context.Background(), orderedPool{events: &events, err: boom}, clock); !errors.Is(err, boom) {
+	if _, _, err := dbtx.Begin(context.Background(), orderedPool{events: &events, err: boom}, clock); !errors.Is(err, boom) {
 		t.Fatalf("Begin err = %v, want %v", err, boom)
 	}
 	if len(events) != 1 || events[0] != "begin" {

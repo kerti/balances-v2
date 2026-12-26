@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Bulk monthly-entry conformance for the Receivable group (ADR-0046) — the
@@ -20,7 +22,7 @@ func (h *handlerHarness) rawSnapshotCount(t *testing.T, receivableID uuid.UUID) 
 	t.Helper()
 	var n int
 	err := h.pool.QueryRowContext(context.Background(),
-		`SELECT count(*) FROM receivable_snapshots WHERE receivable_id = $1 AND deleted_at IS NULL`,
+		`SELECT count(*) FROM receivable_snapshots WHERE receivable_id = ?1 AND deleted_at IS NULL`,
 		receivableID).Scan(&n)
 	if err != nil {
 		t.Fatalf("raw snapshot count: %v", err)
@@ -37,7 +39,7 @@ func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, receivableID uui
 	var n int
 	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT count(*) FROM receivable_snapshots
-		 WHERE receivable_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
+		 WHERE receivable_id = ?1 AND year_month = ?2 AND deleted_at IS NULL`,
 		receivableID, yearMonth+"-01").Scan(&n)
 	if err != nil {
 		t.Fatalf("raw snapshot count for month: %v", err)
@@ -47,15 +49,15 @@ func (h *handlerHarness) rawSnapshotCountForMonth(t *testing.T, receivableID uui
 
 func (h *handlerHarness) rawSnapshotAmount(t *testing.T, receivableID uuid.UUID, yearMonth string) decimal.Decimal {
 	t.Helper()
-	var amt decimal.Decimal
+	var amt scaled.Num4
 	err := h.pool.QueryRowContext(context.Background(),
 		`SELECT amount FROM receivable_snapshots
-		 WHERE receivable_id = $1 AND year_month = $2::date AND deleted_at IS NULL`,
+		 WHERE receivable_id = ?1 AND year_month = ?2 AND deleted_at IS NULL`,
 		receivableID, yearMonth+"-01").Scan(&amt)
 	if err != nil {
 		t.Fatalf("raw snapshot amount: %v", err)
 	}
-	return amt
+	return amt.Decimal
 }
 
 func (h *handlerHarness) bulkSave(t *testing.T, yearMonth string, rows []map[string]any) *httptest.ResponseRecorder {

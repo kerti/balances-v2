@@ -10,15 +10,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const countForeignCurrencyPositions = `-- name: CountForeignCurrencyPositions :one
 SELECT
-    (SELECT COUNT(*) FROM assets a       WHERE a.household_id = $1  AND a.deleted_at IS NULL  AND a.native_currency <> $2)
-  + (SELECT COUNT(*) FROM liabilities l  WHERE l.household_id = $1  AND l.deleted_at IS NULL  AND l.native_currency <> $2)
-  + (SELECT COUNT(*) FROM receivables rc WHERE rc.household_id = $1 AND rc.deleted_at IS NULL AND rc.native_currency <> $2)
-  + (SELECT COUNT(*) FROM investments i  WHERE i.household_id = $1  AND i.deleted_at IS NULL  AND i.native_currency <> $2)
+    (SELECT COUNT(*) FROM assets a       WHERE a.household_id = ?1  AND a.deleted_at IS NULL  AND a.native_currency <> ?2)
+  + (SELECT COUNT(*) FROM liabilities l  WHERE l.household_id = ?1  AND l.deleted_at IS NULL  AND l.native_currency <> ?2)
+  + (SELECT COUNT(*) FROM receivables rc WHERE rc.household_id = ?1 AND rc.deleted_at IS NULL AND rc.native_currency <> ?2)
+  + (SELECT COUNT(*) FROM investments i  WHERE i.household_id = ?1  AND i.deleted_at IS NULL  AND i.native_currency <> ?2)
   AS foreign_count
 `
 
@@ -28,10 +28,10 @@ type CountForeignCurrencyPositionsParams struct {
 }
 
 // Count of positions denominated in a currency other than $2 across the four
-// groups — guards turning multi-currency off while foreign positions exist.
-func (q *Queries) CountForeignCurrencyPositions(ctx context.Context, arg CountForeignCurrencyPositionsParams) (int32, error) {
+// groups - guards turning multi-currency off while foreign positions exist.
+func (q *Queries) CountForeignCurrencyPositions(ctx context.Context, arg CountForeignCurrencyPositionsParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countForeignCurrencyPositions, arg.HouseholdID, arg.NativeCurrency)
-	var foreign_count int32
+	var foreign_count int64
 	err := row.Scan(&foreign_count)
 	return foreign_count, err
 }
@@ -40,7 +40,7 @@ const createHousehold = `-- name: CreateHousehold :one
 INSERT INTO households (
     id, display_name, reporting_currency, created_at, updated_at
 ) VALUES (
-    $3, $1, $2, $4, $4
+    ?3, ?1, ?2, ?4, ?4
 )
 RETURNING id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 `
@@ -78,7 +78,7 @@ func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams
 const getHouseholdByID = `-- name: GetHouseholdByID :one
 SELECT id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 FROM households
-WHERE id = $1 AND deleted_at IS NULL
+WHERE id = ?1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetHouseholdByID(ctx context.Context, id uuid.UUID) (Household, error) {
@@ -101,24 +101,24 @@ func (q *Queries) GetHouseholdByID(ctx context.Context, id uuid.UUID) (Household
 
 const updateHouseholdSettings = `-- name: UpdateHouseholdSettings :one
 UPDATE households
-SET display_name             = $2,
-    reporting_currency       = $3,
-    multi_currency_enabled   = $4,
-    assumed_annual_inflation = $5,
-    updated_by               = $6,
-    updated_at               = $7
-WHERE id = $1 AND deleted_at IS NULL
+SET display_name             = ?2,
+    reporting_currency       = ?3,
+    multi_currency_enabled   = ?4,
+    assumed_annual_inflation = ?5,
+    updated_by               = ?6,
+    updated_at               = ?7
+WHERE id = ?1 AND deleted_at IS NULL
 RETURNING id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 `
 
 type UpdateHouseholdSettingsParams struct {
-	ID                     uuid.UUID       `json:"id"`
-	DisplayName            string          `json:"display_name"`
-	ReportingCurrency      string          `json:"reporting_currency"`
-	MultiCurrencyEnabled   bool            `json:"multi_currency_enabled"`
-	AssumedAnnualInflation decimal.Decimal `json:"assumed_annual_inflation"`
-	UpdatedBy              *uuid.UUID      `json:"updated_by"`
-	Now                    dbtime.Instant  `json:"now"`
+	ID                     uuid.UUID      `json:"id"`
+	DisplayName            string         `json:"display_name"`
+	ReportingCurrency      string         `json:"reporting_currency"`
+	MultiCurrencyEnabled   bool           `json:"multi_currency_enabled"`
+	AssumedAnnualInflation scaled.Num4    `json:"assumed_annual_inflation"`
+	UpdatedBy              *uuid.UUID     `json:"updated_by"`
+	Now                    dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateHouseholdSettings(ctx context.Context, arg UpdateHouseholdSettingsParams) (Household, error) {

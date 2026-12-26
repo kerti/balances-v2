@@ -156,7 +156,7 @@ var (
 // errInviteNotAcceptable when the conditional consume matches nothing, and
 // errInviteEmailTaken on the email-uniqueness clash; both roll the consume back.
 func (h *Handlers) commitLocalInvite(ctx context.Context, tokenHash, passwordHash, seedLocale string) (db.User, error) {
-	tx, err := dbtx.Begin(ctx, h.pool, h.now)
+	ctx, tx, err := dbtx.Begin(ctx, h.pool, h.now)
 	if err != nil {
 		return db.User{}, err
 	}

@@ -67,3 +67,11 @@ buildable app to point at real targets.
   or a single VPS that runs the whole stack.
 - Future ADR will record the actual hosting target when picked, including any backup, observability,
   and CI/CD details specific to that environment.
+
+## Amendment (2026-12-26): the engine is SQLite (ADR-0060 R0, slices 6 and 7, #1076, #1077)
+
+[ADR-0060](0060-sqlite-replaces-postgres.md) replaces PostgreSQL with SQLite, pre-1.0 and SQLite-only,
+so everything above that argues for PostgreSQL (the engine choice, "Why PostgreSQL", the Docker
+Postgres service in dev and in CI) is superseded in full; the body is kept as history. **Stands:** the
+application ships as a Docker image, and the hosting target stays a separate decision (ADR-0030, itself
+amended by 0060). The dev stack is Mailpit only; the database is a file the backend creates.

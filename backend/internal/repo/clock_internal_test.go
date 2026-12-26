@@ -27,7 +27,7 @@ func TestNeedsRegen_EqualityIsStale(t *testing.T) {
 	watermark := time.Date(2026, time.March, 10, 9, 0, 0, 123000000, time.UTC)
 	reports := []monthlyReportData{{yearMonth: month}}
 	existing := func(generated dbtime.Instant) []db.MonthlyReport {
-		return []db.MonthlyReport{{YearMonth: month, GeneratedAt: generated, EngineVersion: &version}}
+		return []db.MonthlyReport{{YearMonth: dbtime.NewDate(month), GeneratedAt: generated, EngineVersion: &version}}
 	}
 
 	cases := []struct {
@@ -76,7 +76,7 @@ func TestCurrentMonth_UserZoneAtTheAppClock(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.zone+" "+c.at.Format(time.RFC3339), func(t *testing.T) {
-			if _, err := tdb.Pool.ExecContext(ctx, "UPDATE users SET time_zone = $1 WHERE id = $2", c.zone, user.ID); err != nil {
+			if _, err := tdb.Pool.ExecContext(ctx, "UPDATE users SET time_zone = ?1 WHERE id = ?2", c.zone, user.ID); err != nil {
 				t.Fatalf("set zone: %v", err)
 			}
 			at := c.at

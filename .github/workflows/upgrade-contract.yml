@@ -5,8 +5,12 @@
 #
 # Not a PR gate: it needs a prior release tag and reaches back through history,
 # so it runs nightly + on demand, like the full E2E suite. Self-contained, no
-# secrets — a `services: postgres` stands in for the dev container; the boot
-# check runs local-auth only (no OIDC, no mail), so nothing leaves the runner.
+# secrets — the database is a file in the runner's temp dir; the boot check runs
+# local-auth only (no OIDC, no mail), so nothing leaves the runner.
+#
+# Guarded until the first SQLite release tag (ADR-0060): the script finds the
+# baseline tag is a Postgres-era build, logs "SKIPPED" and exits 0. That is a skip,
+# not a pass; it un-guards itself the moment the latest tag is a SQLite build.
 name: Upgrade contract
 
 on:
@@ -28,24 +32,10 @@ jobs:
   upgrade-contract:
     name: migrate prev-release → HEAD + boot
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: balances
-          POSTGRES_PASSWORD: balances
-          # Pre-created empty target DB — the script writes here directly, so no
-          # docker-exec db-create step is needed (unlike the local Makefile target).
-          POSTGRES_DB: balances_upgrade
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U balances"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      DATABASE_URL: postgres://balances:balances@localhost:5432/balances_upgrade?sslmode=disable
+      # A throwaway SQLite file in the runner's temp dir; the script migrates the
+      # previous release's schema into it and then HEAD's on top.
+      BALANCES_DATABASE_PATH: ${{ runner.temp }}/balances_upgrade.db
       PREV_REF: ${{ github.event.inputs.prev_ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

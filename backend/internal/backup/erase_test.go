@@ -87,7 +87,7 @@ func TestEraseHousehold_HappyPath(t *testing.T) {
 	// The household is gone entirely — every table wipeHousehold reaches.
 	var remaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", alice.HouseholdID).Scan(&remaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", alice.HouseholdID).Scan(&remaining); err != nil {
 		t.Fatalf("count households: %v", err)
 	}
 	if remaining != 0 {
@@ -95,17 +95,19 @@ func TestEraseHousehold_HappyPath(t *testing.T) {
 	}
 	var users int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM users WHERE household_id = $1", alice.HouseholdID).Scan(&users); err != nil {
+		"SELECT count(*) FROM users WHERE household_id = ?1", alice.HouseholdID).Scan(&users); err != nil {
 		t.Fatalf("count users: %v", err)
 	}
 	if users != 0 {
 		t.Errorf("users remaining = %d, want 0", users)
 	}
 
+	requireNoForeignKeyViolations(t, tdb.Pool)
+
 	// Bob's household is untouched.
 	var bobRemaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", bob.HouseholdID).Scan(&bobRemaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", bob.HouseholdID).Scan(&bobRemaining); err != nil {
 		t.Fatalf("count bob households: %v", err)
 	}
 	if bobRemaining != 1 {
@@ -164,7 +166,7 @@ func TestEraseHousehold_DemoModeForbidden(t *testing.T) {
 
 	var remaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", alice.HouseholdID).Scan(&remaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", alice.HouseholdID).Scan(&remaining); err != nil {
 		t.Fatalf("count households: %v", err)
 	}
 	if remaining != 1 {
@@ -205,7 +207,7 @@ func TestEraseHousehold_NonFounderForbidden(t *testing.T) {
 
 	var remaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", alice.HouseholdID).Scan(&remaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", alice.HouseholdID).Scan(&remaining); err != nil {
 		t.Fatalf("count households: %v", err)
 	}
 	if remaining != 1 {
@@ -232,7 +234,7 @@ func TestEraseHousehold_NameMismatch(t *testing.T) {
 
 	var remaining int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		"SELECT count(*) FROM households WHERE id = $1", alice.HouseholdID).Scan(&remaining); err != nil {
+		"SELECT count(*) FROM households WHERE id = ?1", alice.HouseholdID).Scan(&remaining); err != nil {
 		t.Fatalf("count households: %v", err)
 	}
 	if remaining != 1 {

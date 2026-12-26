@@ -21,6 +21,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -155,32 +156,29 @@ func sectionTableOrder() []string {
 	return out
 }
 
-// postgresForeignKeys reads the schema's foreign keys from pg_constraint. Slice
-// 6 adds the SQLite spelling (pragma_foreign_key_list) that returns the same
-// edges.
-func postgresForeignKeys(t *testing.T, pool interface {
+// schemaForeignKeys reads the schema's foreign keys from pragma_foreign_key_list,
+// one edge per referencing column. Composite keys come out as several rows with
+// the same id, so the width is the count of rows sharing it.
+func schemaForeignKeys(t *testing.T, pool interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }) []fkEdge {
 	t.Helper()
 	rows, err := pool.QueryContext(context.Background(), `
-		SELECT c.conname, cl.relname, att.attname, pcl.relname, att.attnotnull, array_length(c.conkey, 1)
-		FROM pg_constraint c
-		JOIN pg_class cl ON cl.oid = c.conrelid
-		JOIN pg_class pcl ON pcl.oid = c.confrelid
-		JOIN pg_namespace n ON n.oid = cl.relnamespace
-		JOIN pg_attribute att ON att.attrelid = c.conrelid AND att.attnum = ANY (c.conkey)
-		WHERE c.contype = 'f' AND n.nspname = 'public'
-		ORDER BY cl.relname, att.attname`)
+		SELECT m.name, f."from", f."table",
+		       (SELECT "notnull" FROM pragma_table_info(m.name) ti WHERE ti.name = f."from"),
+		       (SELECT COUNT(*) FROM pragma_foreign_key_list(m.name) g WHERE g.id = f.id)
+		FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
+		WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE 'goose_%'
+		ORDER BY m.name, f."from"`)
 	if err != nil {
 		t.Fatalf("enumerate foreign keys: %v", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var edges []fkEdge
 	for rows.Next() {
-		var name string
 		var e fkEdge
 		var width int
-		if err := rows.Scan(&name, &e.Table, &e.Column, &e.Parent, &e.NotNull, &width); err != nil {
+		if err := rows.Scan(&e.Table, &e.Column, &e.Parent, &e.NotNull, &width); err != nil {
 			t.Fatal(err)
 		}
 		e.Composite = width > 1
@@ -195,7 +193,7 @@ func postgresForeignKeys(t *testing.T, pool interface {
 // covers: INV-BACKUP-19
 func TestSchemaForeignKeys_EverySelfReferenceAndCycleIsTwoPass(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
-	edges := postgresForeignKeys(t, tdb.Pool)
+	edges := schemaForeignKeys(t, tdb.Pool)
 
 	// A parser guard: the schema has dozens of foreign keys, and a query that
 	// quietly returns none would pass everything below.
@@ -225,9 +223,9 @@ func TestSchemaForeignKeys_ANewSelfReferenceOrCycleIsCaught(t *testing.T) {
 	cases := []struct {
 		name, ddl, want string
 	}{
-		{"a self-reference", `ALTER TABLE assets ADD COLUMN replaced_by uuid REFERENCES assets(id)`,
+		{"a self-reference", `ALTER TABLE assets ADD COLUMN replaced_by TEXT REFERENCES assets(id)`,
 			"assets.replaced_by -> assets is self-referential"},
-		{"a cycle through a child", `ALTER TABLE assets ADD COLUMN latest_snapshot_id uuid REFERENCES asset_snapshots(id)`,
+		{"a cycle through a child", `ALTER TABLE assets ADD COLUMN latest_snapshot_id TEXT REFERENCES asset_snapshots(id)`,
 			"assets.latest_snapshot_id -> asset_snapshots is on a cycle"},
 	}
 	for _, tc := range cases {
@@ -240,14 +238,14 @@ func TestSchemaForeignKeys_ANewSelfReferenceOrCycleIsCaught(t *testing.T) {
 			if _, err := tx.ExecContext(context.Background(), tc.ddl); err != nil {
 				t.Fatal(err)
 			}
-			problems := checkTwoPassCoverage(postgresForeignKeys(t, tx), twoPassColumns, sectionTableOrder())
+			problems := checkTwoPassCoverage(schemaForeignKeys(t, tx), twoPassColumns, sectionTableOrder())
 			if len(problems) == 0 || !strings.Contains(strings.Join(problems, "\n"), tc.want) {
 				t.Errorf("problems = %v, want one containing %q", problems, tc.want)
 			}
 		})
 	}
 	// And the schema is back as it was.
-	if problems := checkTwoPassCoverage(postgresForeignKeys(t, tdb.Pool), twoPassColumns, sectionTableOrder()); len(problems) != 0 {
+	if problems := checkTwoPassCoverage(schemaForeignKeys(t, tdb.Pool), twoPassColumns, sectionTableOrder()); len(problems) != 0 {
 		t.Errorf("the rolled-back DDL leaked: %v", problems)
 	}
 }
@@ -344,8 +342,8 @@ func TestCheckTwoPassCoverage_DetectsWhatItGuards(t *testing.T) {
 
 var (
 	insertShape = regexp.MustCompile(`^INSERT INTO (\w+) \(([^)]*)\) VALUES \(([^)]*)\)$`)
-	updateShape = regexp.MustCompile(`^UPDATE (\w+) SET (.*) WHERE id = \$1$`)
-	placeholder = regexp.MustCompile(`^\$(\d+)$`)
+	updateShape = regexp.MustCompile(`^UPDATE (\w+) SET (.*) WHERE id = \?1$`)
+	placeholder = regexp.MustCompile(`^\?(\d+)$`)
 )
 
 func rowTypeOf(t *testing.T, section string) reflect.Type {
@@ -412,7 +410,7 @@ func TestLoadSections_EveryFieldReachesAStatement(t *testing.T) {
 			for i, c := range cols {
 				pm := placeholder.FindStringSubmatch(places[i])
 				if pm == nil || pm[1] != fmt.Sprint(i+1) {
-					t.Errorf("column %s is bound by %q, want $%d", c, places[i], i+1)
+					t.Errorf("column %s is bound by %q, want ?%d", c, places[i], i+1)
 				}
 				if bound[c] {
 					t.Errorf("column %s is inserted twice", c)
@@ -449,8 +447,8 @@ func TestLoadSections_EveryFieldReachesAStatement(t *testing.T) {
 			var set []string
 			for i, assign := range splitList(um[2]) {
 				name, val, ok := strings.Cut(assign, " = ")
-				if !ok || val != fmt.Sprintf("$%d", i+2) {
-					t.Errorf("pass 2 assignment %q is not <column> = $%d", assign, i+2)
+				if !ok || val != fmt.Sprintf("?%d", i+2) {
+					t.Errorf("pass 2 assignment %q is not <column> = ?%d", assign, i+2)
 				}
 				set = append(set, name)
 			}
@@ -487,11 +485,10 @@ func TestTwoPassColumns_AreOnLoadedTables(t *testing.T) {
 // The round trip: Backup, Restore, Backup (INV-BACKUP-10).
 // ---------------------------------------------------------------------------
 
-// restoredInstant is what a Restore leaves an instant as. On Postgres it is
-// the instant at full precision; the swap (#1076, ADR-0060 R3) stores
-// milliseconds, so slice 6 changes this one function to `return i.Truncated()`
-// and the round trip then declares the loss instead of hiding it.
-func restoredInstant(i dbtime.Instant) dbtime.Instant { return i }
+// restoredInstant is what a Restore leaves an instant as: stored at the
+// millisecond (#1076, ADR-0060 R3), so the round trip declares the loss instead
+// of hiding it. Two instants equal before the write are equal after it.
+func restoredInstant(i dbtime.Instant) dbtime.Instant { return i.Truncated() }
 
 var instantType = reflect.TypeOf(dbtime.Instant{})
 
@@ -618,7 +615,7 @@ func seedRichHousehold(t *testing.T, tdb *testutil.TestDB, name string) richHous
 	}
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: household.ID, DisplayName: household.DisplayName, ReportingCurrency: household.ReportingCurrency,
-		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.RequireFromString("4.25"), Now: testutil.Now(),
+		MultiCurrencyEnabled: true, AssumedAnnualInflation: scaled.N4(decimal.RequireFromString("4.25")), Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("household settings: %v", err)
 	}
@@ -647,8 +644,8 @@ func seedRichHousehold(t *testing.T, tdb *testutil.TestDB, name string) richHous
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	exec(`UPDATE households SET created_by = $2, updated_by = $3 WHERE id = $1`, household.ID, owner.ID, member.ID)
-	exec(`UPDATE users SET updated_by = $2 WHERE id = $1`, member.ID, owner.ID)
+	exec(`UPDATE households SET created_by = ?2, updated_by = ?3 WHERE id = ?1`, household.ID, owner.ID, member.ID)
+	exec(`UPDATE users SET updated_by = ?2 WHERE id = ?1`, member.ID, owner.ID)
 	// The demo's terminations carry no close-row link, so give each snapshot table
 	// one: a row naming a sibling snapshot of the same position as the one it displaced.
 	for _, l := range []struct{ table, parent, position string }{
@@ -659,15 +656,15 @@ func seedRichHousehold(t *testing.T, tdb *testutil.TestDB, name string) richHous
 	} {
 		exec(fmt.Sprintf(`UPDATE %[1]s SET supersedes = (SELECT o.id FROM %[1]s o WHERE o.%[2]s = %[1]s.%[2]s AND o.id <> %[1]s.id ORDER BY o.id LIMIT 1)
 			WHERE id = (SELECT s.id FROM %[1]s s JOIN %[3]s p ON p.id = s.%[2]s
-			            WHERE p.household_id = $1 AND EXISTS (SELECT 1 FROM %[1]s o WHERE o.%[2]s = s.%[2]s AND o.id <> s.id)
+			            WHERE p.household_id = ?1 AND EXISTS (SELECT 1 FROM %[1]s o WHERE o.%[2]s = s.%[2]s AND o.id <> s.id)
 			            ORDER BY s.id LIMIT 1)`, l.table, l.parent, l.position), household.ID)
 	}
 	// A soft-deleted tag and a soft-deleted snapshot: the Recycle Bin (full fidelity).
 	exec(`INSERT INTO tags (id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at)
-		VALUES ($1, $2, 'Gone', '#000000', $3, $4, $3, $4, $4)`, uuid.New(), household.ID, owner.ID, time.Now().UTC())
-	exec(`UPDATE asset_snapshots SET deleted_at = updated_at + interval '1 second'
+		VALUES (?1, ?2, 'Gone', '#000000', ?3, ?4, ?3, ?4, ?4)`, uuid.New(), household.ID, owner.ID, testutil.Now())
+	exec(`UPDATE asset_snapshots SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+1 second')
 		WHERE id = (SELECT s.id FROM asset_snapshots s JOIN assets a ON a.id = s.asset_id
-		            WHERE a.household_id = $1 AND s.deleted_at IS NULL ORDER BY s.id LIMIT 1)`, household.ID)
+		            WHERE a.household_id = ?1 AND s.deleted_at IS NULL ORDER BY s.id LIMIT 1)`, household.ID)
 
 	return richHousehold{
 		h:      New(tdb.Pool, "http://test.local", &stubIssuer{}, &stubNotifier{}, false, DemoConfig{}),
@@ -713,6 +710,17 @@ func twoPassValues(t *testing.T, d *HouseholdData) map[twoPassColumn]int {
 	return out
 }
 
+// requireNoForeignKeyViolations is PRAGMA foreign_key_check: no row anywhere
+// names a parent that is not there. A Restore that loads parents after children,
+// or an Erasure that leaves a child behind, fails this even where the statement
+// that did it was accepted.
+func requireNoForeignKeyViolations(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	if n := rawCount(t, pool, `SELECT COUNT(*) FROM pragma_foreign_key_check`); n != 0 {
+		t.Errorf("PRAGMA foreign_key_check reports %d violations", n)
+	}
+}
+
 func rawCount(t *testing.T, pool *sql.DB, query string, args ...any) int {
 	t.Helper()
 	var n int
@@ -748,6 +756,14 @@ func TestRestore_RoundTripIsExact(t *testing.T) {
 			t.Errorf("the seed leaves %s.%s empty in every row", c.Table, c.Column)
 		}
 	}
+	// The database stores instants at the millisecond (ADR-0060 R3), so an export
+	// of it never carries finer ones; a Backup file from before the swap can. Give
+	// the file one, so Restore's truncation (restoredInstant) is exercised rather
+	// than assumed.
+	if n := len(before.Household.AssetSnapshots); n > 0 {
+		at := before.Household.AssetSnapshots[0].UpdatedAt
+		before.Household.AssetSnapshots[0].UpdatedAt = dbtime.NewInstant(at.Time.Truncate(time.Millisecond).Add(123456 * time.Nanosecond))
+	}
 	var deleted, usd, subMillisecond int
 	for _, a := range before.Household.AssetSnapshots {
 		if a.DeletedAt.Valid {
@@ -774,6 +790,7 @@ func TestRestore_RoundTripIsExact(t *testing.T) {
 	if err := restoreEnvelope(tdb.Pool, before, alice.caller); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
+	requireNoForeignKeyViolations(t, tdb.Pool)
 	after := alice.export(t)
 	want := expectedAfterRestore(t, before.Household)
 	requireSameBackup(t, &want, &after.Household)
@@ -859,19 +876,19 @@ func TestRestore_KeepsBoundaryValuesExact(t *testing.T) {
 	// money the column holds, the finest rate it holds, a leap day, a year's last
 	// day, and a first of month; a USD figure beside the reporting currency.
 	maxMoney := decimal.RequireFromString("999999999999.9999")
-	d.AssetSnapshots[0].Amount = decimal.Zero
-	d.AssetSnapshots[1].Amount = decimal.RequireFromString("-1234567.8901")
-	d.AssetSnapshots[2].Amount = maxMoney
+	d.AssetSnapshots[0].Amount = scaled.N4(decimal.Zero)
+	d.AssetSnapshots[1].Amount = scaled.N4(decimal.RequireFromString("-1234567.8901"))
+	d.AssetSnapshots[2].Amount = scaled.N4(maxMoney)
 	d.AssetSnapshots[2].Currency = "USD"
 	leap := time.Date(2004, 2, 29, 0, 0, 0, 0, time.UTC)
 	yearEnd := time.Date(1999, 12, 31, 0, 0, 0, 0, time.UTC)
-	d.AssetSnapshots[0].YearMonth = time.Date(2004, 2, 1, 0, 0, 0, 0, time.UTC)
-	d.AssetSnapshots[0].AsOfDate = &leap
-	d.AssetSnapshots[1].AsOfDate = &yearEnd
-	d.AssetSnapshots[1].YearMonth = time.Date(1999, 12, 1, 0, 0, 0, 0, time.UTC)
-	d.FxRates[0].Rate = decimal.RequireFromString("0.00001234")
+	d.AssetSnapshots[0].YearMonth = dbtime.NewDate(time.Date(2004, 2, 1, 0, 0, 0, 0, time.UTC))
+	d.AssetSnapshots[0].AsOfDate = dbtime.DatePtr(&leap)
+	d.AssetSnapshots[1].AsOfDate = dbtime.DatePtr(&yearEnd)
+	d.AssetSnapshots[1].YearMonth = dbtime.NewDate(time.Date(1999, 12, 1, 0, 0, 0, 0, time.UTC))
+	d.FxRates[0].Rate = scaled.N8(decimal.RequireFromString("0.00001234"))
 	d.FxRates[0].Currency = "USD"
-	d.Income[0].Amount = decimal.RequireFromString("0.0001")
+	d.Income[0].Amount = scaled.N4(decimal.RequireFromString("0.0001"))
 
 	if err := restoreEnvelope(alice.pool, env, alice.caller); err != nil {
 		t.Fatalf("restore: %v", err)
@@ -888,7 +905,7 @@ func TestRestore_KeepsBoundaryValuesExact(t *testing.T) {
 			t.Errorf("snapshot %d amount = %s, want %s", i, s.Amount, wantAmount)
 		}
 	}
-	if s := byID[d.AssetSnapshots[0].ID]; !s.YearMonth.Equal(d.AssetSnapshots[0].YearMonth) || s.AsOfDate == nil || !s.AsOfDate.Equal(leap) {
+	if s := byID[d.AssetSnapshots[0].ID]; !s.YearMonth.Equal(d.AssetSnapshots[0].YearMonth.Time) || s.AsOfDate == nil || !s.AsOfDate.Equal(leap) {
 		t.Errorf("leap-day snapshot = %v / %v", s.YearMonth, s.AsOfDate)
 	}
 	if s := byID[d.AssetSnapshots[1].ID]; s.AsOfDate == nil || !s.AsOfDate.Equal(yearEnd) {
@@ -941,7 +958,7 @@ func TestRestore_PassTwoLeavesUpdatedAtAlone(t *testing.T) {
 	}
 	for _, c := range twoPassColumns {
 		moved := rawCount(t, alice.pool,
-			fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s IS NOT NULL AND updated_at <> $1`, c.Table, c.Column), marker.Time)
+			fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s IS NOT NULL AND updated_at <> ?1`, c.Table, c.Column), restoredInstant(marker))
 		if moved != 0 {
 			t.Errorf("%s.%s: %d rows holding a value have a moved updated_at", c.Table, c.Column, moved)
 		}
@@ -993,7 +1010,7 @@ func TestRestore_APassTwoFailureRollsEverythingBack(t *testing.T) {
 				return out
 			}
 			before := counts()
-			beforeUpdated := rawCount(t, tdb.Pool, `SELECT COUNT(*) FROM users WHERE household_id = $1 AND updated_by IS NOT NULL`, hid)
+			beforeUpdated := rawCount(t, tdb.Pool, `SELECT COUNT(*) FROM users WHERE household_id = ?1 AND updated_by IS NOT NULL`, hid)
 
 			tc.poison(&env.Household, uuid.New())
 			raw, _ := json.Marshal(env)
@@ -1008,7 +1025,7 @@ func TestRestore_APassTwoFailureRollsEverythingBack(t *testing.T) {
 			if after := counts(); !reflect.DeepEqual(before, after) {
 				t.Errorf("row counts after the failed Restore = %v, want %v (the wipe must have rolled back)", after, before)
 			}
-			if got := rawCount(t, tdb.Pool, `SELECT COUNT(*) FROM users WHERE household_id = $1 AND updated_by IS NOT NULL`, hid); got != beforeUpdated {
+			if got := rawCount(t, tdb.Pool, `SELECT COUNT(*) FROM users WHERE household_id = ?1 AND updated_by IS NOT NULL`, hid); got != beforeUpdated {
 				t.Errorf("users with updated_by = %d, want %d", got, beforeUpdated)
 			}
 		})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -26,7 +28,7 @@ import (
 func countLiveChildren(t *testing.T, pool *sql.DB, table, fkCol string, parentID uuid.UUID) int {
 	t.Helper()
 	var n int
-	stmt := "SELECT count(*) FROM " + table + " WHERE " + fkCol + " = $1 AND deleted_at IS NULL"
+	stmt := "SELECT count(*) FROM " + table + " WHERE " + fkCol + " = ?1 AND deleted_at IS NULL"
 	if err := pool.QueryRowContext(context.Background(), stmt, parentID).Scan(&n); err != nil {
 		t.Fatalf("count live %s: %v", table, err)
 	}
@@ -38,47 +40,49 @@ func countLiveChildren(t *testing.T, pool *sql.DB, table, fkCol string, parentID
 // tombstoned by a delete that failed partway.
 func deletedAtOf(t *testing.T, pool *sql.DB, table string, id uuid.UUID) *time.Time {
 	t.Helper()
-	var ts *time.Time
-	stmt := "SELECT deleted_at FROM " + table + " WHERE id = $1"
-	if err := pool.QueryRowContext(context.Background(), stmt, id).Scan(&ts); err != nil {
+	var at dbtime.Instant
+	stmt := "SELECT deleted_at FROM " + table + " WHERE id = ?1"
+	if err := pool.QueryRowContext(context.Background(), stmt, id).Scan(&at); err != nil {
 		t.Fatalf("read deleted_at from %s: %v", table, err)
 	}
-	return ts
+	if !at.Valid {
+		return nil
+	}
+	return &at.Time
 }
 
 // anyRowID returns some row id from a child table for one parent, so a test can
-// lock it and make the cascade that touches it block.
+// make that row refuse an update, so the cascade that touches it fails.
 func anyRowID(t *testing.T, pool *sql.DB, table, fkCol string, parentID uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	stmt := "SELECT id FROM " + table + " WHERE " + fkCol + " = $1 LIMIT 1"
+	stmt := "SELECT id FROM " + table + " WHERE " + fkCol + " = ?1 LIMIT 1"
 	if err := pool.QueryRowContext(context.Background(), stmt, parentID).Scan(&id); err != nil {
 		t.Fatalf("pick a row from %s: %v", table, err)
 	}
 	return id
 }
 
-// lockRow holds a row lock on one row from a separate session until the
-// returned release is called, so the statement in the delete's transaction that
-// touches that row blocks until the caller's context deadline aborts it. This
-// is how both failure-injection tests below reach an error branch that is
-// otherwise unreachable from outside the package: nothing about a well-formed
-// delete can be made to fail on demand, but anything can be made to *wait*.
-func lockRow(t *testing.T, pool *sql.DB, table string, id uuid.UUID) (release func()) {
+// failOnUpdate makes any UPDATE of one row fail with an error, until the
+// returned release is called. A trigger does it: the statement in the delete's
+// transaction that touches that row aborts, and the transaction must roll back
+// what it already did. This is how both failure-injection tests below reach an
+// error branch that is otherwise unreachable from outside the package: nothing
+// about a well-formed delete can be made to fail on demand, but a row can be made
+// to refuse. (On Postgres this was a row lock the delete waited on until its
+// context expired; SQLite has one writer, so a second session cannot hold a row,
+// only the whole file, and the delete would never begin.)
+func failOnUpdate(t *testing.T, pool *sql.DB, table string, id uuid.UUID) (release func()) {
 	t.Helper()
-	tx, err := pool.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("begin blocker tx: %v", err)
-	}
-	var locked uuid.UUID
-	stmt := "SELECT id FROM " + table + " WHERE id = $1 FOR UPDATE"
-	if err := tx.QueryRowContext(context.Background(), stmt, id).Scan(&locked); err != nil {
-		_ = tx.Rollback()
-		t.Fatalf("lock %s row: %v", table, err)
+	name := "fail_" + strings.NewReplacer("-", "", ".", "").Replace(table+"_"+id.String())
+	create := "CREATE TRIGGER " + name + " BEFORE UPDATE ON " + table +
+		" FOR EACH ROW WHEN OLD.id = '" + id.String() + "' BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
+	if _, err := pool.ExecContext(context.Background(), create); err != nil {
+		t.Fatalf("arm failure on %s row: %v", table, err)
 	}
 	return func() {
-		if err := tx.Rollback(); err != nil {
-			t.Errorf("rollback blocker tx: %v", err)
+		if _, err := pool.ExecContext(context.Background(), "DROP TRIGGER "+name); err != nil {
+			t.Errorf("disarm failure on %s row: %v", table, err)
 		}
 	}
 }
@@ -174,7 +178,7 @@ func cascadeGroups() []cascadeGroup {
 		{
 			name:   "investment",
 			parent: "investments",
-			// Ordered as the cascade runs them, so locking the second child
+			// Ordered as the cascade runs them, so failing the second child
 			// exercises a failure *after* the first cascade already succeeded
 			// inside the transaction.
 			children: []childRef{
@@ -464,16 +468,9 @@ func TestSoftDeletePosition_CascadeKeepsExistingChildTombstone(t *testing.T) {
 	}
 }
 
-// blockedDeleteTimeout bounds how long a delete is allowed to sit on a lock
-// before the test gives up on it. The lock is held for the whole call, so the
-// blocked statement can never succeed no matter how slow the runner is — this
-// only decides how long the test waits to find that out.
-const blockedDeleteTimeout = time.Second
-
 // TestSoftDeletePosition_CascadeIsAtomic proves the cascade and the parent
 // tombstone share one transaction, for every group. With the parent row locked
-// by another session, the parent UPDATE blocks and the caller's context
-// deadline aborts the delete — and the children, already updated earlier in the
+// set to fail, the parent UPDATE aborts the delete — and the children, already updated earlier in the
 // same transaction, must come back live. A non-transactional cascade would
 // leave the position half-deleted: children gone, parent still on the books.
 //
@@ -489,14 +486,12 @@ func TestSoftDeletePosition_CascadeIsAtomic(t *testing.T) {
 		t.Run(g.name, func(t *testing.T) {
 			parentID, del := g.build(ctx, t, tdb.Pool, "Atomic "+g.name)
 
-			release := lockRow(t, tdb.Pool, g.parent, parentID)
-			deadlineCtx, cancel := context.WithTimeout(ctx, blockedDeleteTimeout)
-			err := del(deadlineCtx)
-			cancel()
+			release := failOnUpdate(t, tdb.Pool, g.parent, parentID)
+			err := del(ctx)
 			release()
 
 			if err == nil {
-				t.Fatalf("%s: delete succeeded while the parent row was locked; the lock/timeout setup no longer blocks", g.name)
+				t.Fatalf("%s: delete succeeded while the parent row was set to refuse; the failure injection no longer bites", g.name)
 			}
 			assertNothingDeleted(t, tdb.Pool, g, parentID)
 		})
@@ -509,8 +504,8 @@ func TestSoftDeletePosition_CascadeIsAtomic(t *testing.T) {
 // parent, which is the mirror image; here the failure lands inside the cascade
 // itself, one subtest per child table.
 //
-// For Investment that matters twice over: locking a transaction row makes the
-// *second* cascade block after the snapshot cascade has already succeeded
+// For Investment that matters twice over: making a transaction row refuse makes the
+// *second* cascade fail after the snapshot cascade has already succeeded
 // inside the transaction, so this is the only test that proves an in-flight
 // cascade is undone rather than merely never started.
 //
@@ -527,14 +522,12 @@ func TestSoftDeletePosition_CascadeFailureLeavesPositionIntact(t *testing.T) {
 			t.Run(g.name+"/"+c.table, func(t *testing.T) {
 				parentID, del := g.build(ctx, t, tdb.Pool, "Blocked "+c.table)
 
-				release := lockRow(t, tdb.Pool, c.table, anyRowID(t, tdb.Pool, c.table, c.fkCol, parentID))
-				deadlineCtx, cancel := context.WithTimeout(ctx, blockedDeleteTimeout)
-				err := del(deadlineCtx)
-				cancel()
+				release := failOnUpdate(t, tdb.Pool, c.table, anyRowID(t, tdb.Pool, c.table, c.fkCol, parentID))
+				err := del(ctx)
 				release()
 
 				if err == nil {
-					t.Fatalf("%s: delete succeeded while a %s row was locked; the cascade is not touching that table", g.name, c.table)
+					t.Fatalf("%s: delete succeeded while a %s row was set to refuse; the cascade is not touching that table", g.name, c.table)
 				}
 				assertNothingDeleted(t, tdb.Pool, g, parentID)
 			})

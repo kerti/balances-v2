@@ -12,7 +12,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // ReceivableRepo wraps the generated queries for the Receivable position
@@ -26,7 +28,7 @@ type ReceivableRepo struct {
 }
 
 func NewReceivableRepo(pool *sql.DB, opts ...Option) *ReceivableRepo {
-	return &ReceivableRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &ReceivableRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 type ReceivableListItem struct {
@@ -133,7 +135,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -148,7 +150,7 @@ func (r *ReceivableRepo) UpdateReceivable(ctx context.Context, id uuid.UUID, p U
 		OwnershipType:    p.OwnershipType,
 		SoleOwnerUserID:  p.SoleOwnerUserID,
 		CounterpartyName: p.CounterpartyName,
-		DueDate:          p.DueDate,
+		DueDate:          dbtime.DatePtr(p.DueDate),
 		UpdatedBy:        &user,
 		EntryType:        p.EntryType,
 		Now:              tx.Now,
@@ -181,7 +183,7 @@ func (r *ReceivableRepo) DeleteReceivable(ctx context.Context, id uuid.UUID) err
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -331,7 +333,7 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -346,7 +348,7 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 		SoleOwnerUserID:  p.SoleOwnerUserID,
 		NativeCurrency:   p.NativeCurrency,
 		CounterpartyName: p.CounterpartyName,
-		DueDate:          p.DueDate,
+		DueDate:          dbtime.DatePtr(p.DueDate),
 		CreatedBy:        &user,
 		EntryType:        entryTypeOrDefault(p.EntryType),
 		NewID:            uuid.New(),
@@ -366,10 +368,10 @@ func (r *ReceivableRepo) CreateReceivableWithSnapshots(ctx context.Context, p Cr
 	for _, s := range snaps {
 		if _, err := qtx.UpsertReceivableSnapshot(ctx, db.UpsertReceivableSnapshotParams{
 			ID:          row.ID,
-			YearMonth:   s.YearMonth,
-			Amount:      s.Amount,
+			YearMonth:   dbtime.NewDate(s.YearMonth),
+			Amount:      scaled.N4(s.Amount),
 			Currency:    s.Currency,
-			AsOfDate:    s.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(s.AsOfDate),
 			Description: s.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -411,7 +413,7 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create receivable snapshot: begin tx: %w", err)
 	}
@@ -431,7 +433,7 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 		return nil, err
 	}
 	_, err = qtx.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{
-		ReceivableID: p.ReceivableID, YearMonth: p.YearMonth, HouseholdID: hid,
+		ReceivableID: p.ReceivableID, YearMonth: dbtime.NewDate(p.YearMonth), HouseholdID: hid,
 	})
 	if err := monthTaken("create receivable snapshot: read month", err); err != nil {
 		return nil, err
@@ -439,10 +441,10 @@ func (r *ReceivableRepo) CreateReceivableSnapshot(ctx context.Context, p CreateR
 
 	snap, err := qtx.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
 		ID:          p.ReceivableID,
-		YearMonth:   p.YearMonth,
-		Amount:      p.Amount,
+		YearMonth:   dbtime.NewDate(p.YearMonth),
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,
@@ -482,7 +484,7 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update receivable snapshot: begin tx: %w", err)
 	}
@@ -499,9 +501,9 @@ func (r *ReceivableRepo) UpdateReceivableSnapshot(ctx context.Context, p UpdateR
 	snap, replacedID, _, err := replaceReceivableSnapshot(ctx, qtx, user, db.CreateReceivableSnapshotParams{
 		ID:          cur.ReceivableID,
 		YearMonth:   cur.YearMonth,
-		Amount:      p.Amount,
+		Amount:      scaled.N4(p.Amount),
 		Currency:    p.Currency,
-		AsOfDate:    p.AsOfDate,
+		AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 		Description: p.Description,
 		CreatedBy:   &user,
 		HouseholdID: hid,

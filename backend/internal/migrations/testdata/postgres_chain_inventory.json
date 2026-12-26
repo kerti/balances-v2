@@ -1,0 +1,3688 @@
+{
+ "_comment": "Golden inventory of the PostgreSQL migration chain's final schema (00001 to 00018, goose_db_version excluded), extracted once from the catalog by a throwaway script before the ADR-0060 swap removed that chain. Test data for TestBaselineMatchesPostgresInventory; do not edit by hand.",
+ "tables": {
+  "tags": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "color",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "tags_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "tags_household_name_live",
+     "unique": true,
+     "columns": [
+      "household_id",
+      "lower(name)"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "tags_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "tags_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "tags_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "users": {
+   "checks": [
+    "users_locale_check",
+    "users_nickname_check",
+    "users_theme_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "google_sub",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "locale",
+     "type": "text",
+     "default": "'en-GB'::text",
+     "nullable": false
+    },
+    {
+     "name": "time_zone",
+     "type": "text",
+     "default": "'Asia/Jakarta'::text",
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "nickname",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "picture_url",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "theme",
+     "type": "text",
+     "default": "'dark'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "users_email_idx",
+     "unique": true,
+     "columns": [
+      "email"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "users_google_sub_idx",
+     "unique": true,
+     "columns": [
+      "google_sub"
+     ],
+     "predicate": "((google_sub IS NOT NULL) AND (deleted_at IS NULL))"
+    },
+    {
+     "name": "users_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "users_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "users_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "users_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "assets": {
+   "checks": [
+    "assets_check",
+    "assets_entry_type_check",
+    "assets_lifecycle_chk",
+    "assets_ownership_type_check",
+    "assets_status_check",
+    "assets_subtype_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "subtype",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "ownership_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "sole_owner_user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "native_currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'active'::text",
+     "nullable": false
+    },
+    {
+     "name": "terminated_at",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "termination_note",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "tag_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "entry_type",
+     "type": "text",
+     "default": "'acquired'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "assets_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "assets_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "assets_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "assets_sole_owner_user_id_fkey",
+     "columns": [
+      "sole_owner_user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "assets_tag_id_fkey",
+     "columns": [
+      "tag_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "tags",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "assets_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "income": {
+   "checks": [
+    "income_amount_check",
+    "income_category_check",
+    "income_check",
+    "income_ownership_type_check",
+    "income_regularity_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "date",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "category",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "ownership_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "sole_owner_user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "regularity",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "income_household_date_idx",
+     "unique": false,
+     "columns": [
+      "household_id",
+      "date"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "income_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "income_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "income_sole_owner_user_id_fkey",
+     "columns": [
+      "sole_owner_user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "income_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "fx_rates": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "fx_rates_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "fx_rates_household_year_month_currency_idx",
+     "unique": true,
+     "columns": [
+      "household_id",
+      "year_month",
+      "currency"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "fx_rates_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "fx_rates_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "fx_rates_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "sessions": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "last_seen_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "user_agent",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "sessions_expires_at_idx",
+     "unique": false,
+     "columns": [
+      "expires_at"
+     ],
+     "predicate": null
+    },
+    {
+     "name": "sessions_user_id_idx",
+     "unique": false,
+     "columns": [
+      "user_id"
+     ],
+     "predicate": null
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "sessions_user_id_fkey",
+     "columns": [
+      "user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "households": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "reporting_currency",
+     "type": "text",
+     "default": "'IDR'::text",
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "multi_currency_enabled",
+     "type": "boolean",
+     "default": "false",
+     "nullable": false
+    },
+    {
+     "name": "assumed_annual_inflation",
+     "type": "numeric(9,4)",
+     "default": "3.5",
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "households_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "households_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "investments": {
+   "checks": [
+    "investments_check",
+    "investments_entry_type_check",
+    "investments_lifecycle_chk",
+    "investments_ownership_type_check",
+    "investments_risk_profile_check",
+    "investments_status_check",
+    "investments_subtype_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "subtype",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "ownership_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "sole_owner_user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "native_currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'active'::text",
+     "nullable": false
+    },
+    {
+     "name": "terminated_at",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "termination_note",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "risk_profile",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "rolled_from_investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "tag_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "entry_type",
+     "type": "text",
+     "default": "'acquired'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "investments_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "investments_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investments_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investments_rolled_from_investment_id_fkey",
+     "columns": [
+      "rolled_from_investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investments_sole_owner_user_id_fkey",
+     "columns": [
+      "sole_owner_user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investments_tag_id_fkey",
+     "columns": [
+      "tag_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "tags",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investments_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "liabilities": {
+   "checks": [
+    "liabilities_check",
+    "liabilities_entry_type_check",
+    "liabilities_lifecycle_chk",
+    "liabilities_ownership_type_check",
+    "liabilities_status_check",
+    "liabilities_subtype_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "subtype",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "ownership_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "sole_owner_user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "native_currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'active'::text",
+     "nullable": false
+    },
+    {
+     "name": "terminated_at",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "termination_note",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "counterparty_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "principal",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "interest_rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "term_months",
+     "type": "integer",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "start_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "maturity_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "tag_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "entry_type",
+     "type": "text",
+     "default": "'acquired'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "liabilities_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "liabilities_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liabilities_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liabilities_sole_owner_user_id_fkey",
+     "columns": [
+      "sole_owner_user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liabilities_tag_id_fkey",
+     "columns": [
+      "tag_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "tags",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liabilities_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "receivables": {
+   "checks": [
+    "receivables_check",
+    "receivables_entry_type_check",
+    "receivables_lifecycle_chk",
+    "receivables_ownership_type_check",
+    "receivables_status_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "ownership_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "sole_owner_user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "native_currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'active'::text",
+     "nullable": false
+    },
+    {
+     "name": "terminated_at",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "termination_note",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "counterparty_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "due_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "tag_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "entry_type",
+     "type": "text",
+     "default": "'acquired'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "receivables_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "receivables_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivables_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivables_sole_owner_user_id_fkey",
+     "columns": [
+      "sole_owner_user_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivables_tag_id_fkey",
+     "columns": [
+      "tag_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "tags",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivables_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "bond_details": {
+   "checks": [
+    "bond_details_bond_type_check",
+    "bond_details_coupon_disposition_check",
+    "bond_details_coupon_frequency_check"
+   ],
+   "columns": [
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "bond_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "issuer",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "coupon_rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "coupon_frequency",
+     "type": "text",
+     "default": "'monthly'::text",
+     "nullable": false
+    },
+    {
+     "name": "maturity_date",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "series_code",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "coupon_disposition",
+     "type": "text",
+     "default": "'pays_out'::text",
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "investment_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "bond_details_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "gold_details": {
+   "checks": [
+    "gold_details_form_check",
+    "gold_details_purity_check"
+   ],
+   "columns": [
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "form",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "purity",
+     "type": "numeric(5,4)",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "investment_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "gold_details_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "stock_details": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "ticker",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "exchange",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "investment_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "stock_details_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "asset_snapshots": {
+   "checks": [
+    "asset_snapshots_as_of_in_month"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "asset_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "as_of_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "supersedes",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "asset_snapshots_asset_id_idx",
+     "unique": false,
+     "columns": [
+      "asset_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "asset_snapshots_asset_year_month_idx",
+     "unique": true,
+     "columns": [
+      "asset_id",
+      "year_month"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "asset_snapshots_supersedes_idx",
+     "unique": false,
+     "columns": [
+      "supersedes"
+     ],
+     "predicate": "(supersedes IS NOT NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "asset_snapshots_asset_id_fkey",
+     "columns": [
+      "asset_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "assets",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "asset_snapshots_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "asset_snapshots_supersedes_fkey",
+     "columns": [
+      "supersedes"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "asset_snapshots",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "asset_snapshots_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "inflation_rates": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "rate",
+     "type": "numeric(9,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "inflation_rates_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "inflation_rates_household_year_month_idx",
+     "unique": true,
+     "columns": [
+      "household_id",
+      "year_month"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "inflation_rates_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "inflation_rates_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "inflation_rates_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "monthly_reports": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "generated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "nw_total",
+     "type": "numeric(20,4)",
+     "default": "0",
+     "nullable": false
+    },
+    {
+     "name": "nw_assets",
+     "type": "numeric(20,4)",
+     "default": "0",
+     "nullable": false
+    },
+    {
+     "name": "nw_liabilities",
+     "type": "numeric(20,4)",
+     "default": "0",
+     "nullable": false
+    },
+    {
+     "name": "nw_receivables",
+     "type": "numeric(20,4)",
+     "default": "0",
+     "nullable": false
+    },
+    {
+     "name": "nw_investments",
+     "type": "numeric(20,4)",
+     "default": "0",
+     "nullable": false
+    },
+    {
+     "name": "earned_income_total",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_salary",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_business",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_rental",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_gift",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_tax_refund",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_insurance",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_other",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_total",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_stock",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_mutual_fund",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_bond",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_gold",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_time_deposit",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "asset_value_change",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "derived_living_expenses",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "user_breakdowns",
+     "type": "jsonb",
+     "default": "'{}'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "fx_rates_used",
+     "type": "jsonb",
+     "default": "'{}'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "stale_positions",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "missing_fx",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "earned_income_pension",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_interest",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_total_routine",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_rental_routine",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_pension_routine",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "earned_income_interest_routine",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "engine_version",
+     "type": "integer",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "passive_coupon_cash",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_low",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_medium",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_return_high",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_stock",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_mutual_fund",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_bond",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_gold",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_time_deposit",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_low",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_medium",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_value_high",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "investment_placement",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "write_offs",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "write_off_positions",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "unsettled_terminations",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "nullable": false
+    },
+    {
+     "name": "tracking_changes",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "tracking_change_positions",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "nullable": false
+    }
+   ],
+   "indexes": [
+    {
+     "name": "monthly_reports_household_year_month_idx",
+     "unique": true,
+     "columns": [
+      "household_id",
+      "year_month"
+     ],
+     "predicate": null
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "monthly_reports_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "vehicle_details": {
+   "checks": [
+    "vehicle_details_vehicle_type_check"
+   ],
+   "columns": [
+    {
+     "name": "asset_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "vehicle_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "make",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "model",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "year",
+     "type": "integer",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "plate_number",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "annual_depreciation_rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "asset_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "vehicle_details_asset_id_fkey",
+     "columns": [
+      "asset_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "assets",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "property_details": {
+   "checks": [
+    "property_details_property_type_check"
+   ],
+   "columns": [
+    {
+     "name": "asset_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "property_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "address",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "acquisition_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "acquisition_cost",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "annual_appreciation_rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "asset_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "property_details_asset_id_fkey",
+     "columns": [
+      "asset_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "assets",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "local_credentials": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "password_hash",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "user_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "local_credentials_user_id_fkey",
+     "columns": [
+      "user_id"
+     ],
+     "on_delete": "CASCADE",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "liability_snapshots": {
+   "checks": [
+    "liability_snapshots_as_of_in_month"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "liability_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "as_of_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "supersedes",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "liability_snapshots_liability_id_idx",
+     "unique": false,
+     "columns": [
+      "liability_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "liability_snapshots_liability_year_month_idx",
+     "unique": true,
+     "columns": [
+      "liability_id",
+      "year_month"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "liability_snapshots_supersedes_idx",
+     "unique": false,
+     "columns": [
+      "supersedes"
+     ],
+     "predicate": "(supersedes IS NOT NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "liability_snapshots_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liability_snapshots_liability_id_fkey",
+     "columns": [
+      "liability_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "liabilities",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liability_snapshots_supersedes_fkey",
+     "columns": [
+      "supersedes"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "liability_snapshots",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "liability_snapshots_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "mutual_fund_details": {
+   "checks": [
+    "mutual_fund_details_fund_type_check"
+   ],
+   "columns": [
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "fund_code",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "fund_manager",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "fund_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "investment_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "mutual_fund_details_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "bank_account_details": {
+   "checks": [
+    "bank_account_details_account_type_check"
+   ],
+   "columns": [
+    {
+     "name": "asset_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "bank_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "account_number",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "account_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "asset_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "bank_account_details_asset_id_fkey",
+     "columns": [
+      "asset_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "assets",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "investment_snapshots": {
+   "checks": [
+    "investment_snapshot_shape",
+    "investment_snapshots_as_of_in_month"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "quantity",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "price_per_unit",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "accrued_interest",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "as_of_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "supersedes",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "investment_snapshots_investment_id_idx",
+     "unique": false,
+     "columns": [
+      "investment_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "investment_snapshots_investment_year_month_idx",
+     "unique": true,
+     "columns": [
+      "investment_id",
+      "year_month"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "investment_snapshots_supersedes_idx",
+     "unique": false,
+     "columns": [
+      "supersedes"
+     ],
+     "predicate": "(supersedes IS NOT NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "investment_snapshots_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investment_snapshots_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investment_snapshots_supersedes_fkey",
+     "columns": [
+      "supersedes"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investment_snapshots",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investment_snapshots_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "receivable_snapshots": {
+   "checks": [
+    "receivable_snapshots_as_of_in_month"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "receivable_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "year_month",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "as_of_date",
+     "type": "date",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "supersedes",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "receivable_snapshots_receivable_id_idx",
+     "unique": false,
+     "columns": [
+      "receivable_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "receivable_snapshots_receivable_year_month_idx",
+     "unique": true,
+     "columns": [
+      "receivable_id",
+      "year_month"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "receivable_snapshots_supersedes_idx",
+     "unique": false,
+     "columns": [
+      "supersedes"
+     ],
+     "predicate": "(supersedes IS NOT NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "receivable_snapshots_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivable_snapshots_receivable_id_fkey",
+     "columns": [
+      "receivable_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "receivables",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivable_snapshots_supersedes_fkey",
+     "columns": [
+      "supersedes"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "receivable_snapshots",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "receivable_snapshots_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "time_deposit_details": {
+   "checks": [
+    "time_deposit_details_maturity_after_placement",
+    "time_deposit_details_rollover_policy_check",
+    "time_deposit_details_term_months_check"
+   ],
+   "columns": [
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "bank_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "principal",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "interest_rate",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "term_months",
+     "type": "integer",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "placement_date",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "maturity_date",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "rollover_policy",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    }
+   ],
+   "indexes": [],
+   "primary_key": [
+    "investment_id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "time_deposit_details_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "household_invitations": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "household_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "invited_email",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "token_hash",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "used_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "household_invitations_household_id_idx",
+     "unique": false,
+     "columns": [
+      "household_id"
+     ],
+     "predicate": "(used_at IS NULL)"
+    },
+    {
+     "name": "household_invitations_token_hash_key",
+     "unique": true,
+     "columns": [
+      "token_hash"
+     ],
+     "predicate": null
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "household_invitations_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "household_invitations_household_id_fkey",
+     "columns": [
+      "household_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "households",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "onboarding_handshakes": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "google_sub",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "picture_url",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "seed_locale",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "hint_invitation_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "password_hash",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "onboarding_handshakes_email_idx",
+     "unique": false,
+     "columns": [
+      "email"
+     ],
+     "predicate": null
+    },
+    {
+     "name": "onboarding_handshakes_expires_at_idx",
+     "unique": false,
+     "columns": [
+      "expires_at"
+     ],
+     "predicate": null
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": []
+  },
+  "password_reset_tokens": {
+   "checks": [],
+   "columns": [
+    {
+     "name": "token_hash",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "used_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "password_reset_tokens_user_id_idx",
+     "unique": false,
+     "columns": [
+      "user_id"
+     ],
+     "predicate": null
+    }
+   ],
+   "primary_key": [
+    "token_hash"
+   ],
+   "foreign_keys": [
+    {
+     "name": "password_reset_tokens_user_id_fkey",
+     "columns": [
+      "user_id"
+     ],
+     "on_delete": "CASCADE",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  },
+  "investment_transactions": {
+   "checks": [
+    "investment_transaction_shape",
+    "investment_transactions_interest_disposition_check",
+    "investment_transactions_principal_disposition_check",
+    "investment_transactions_transaction_type_check"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "nullable": false
+    },
+    {
+     "name": "investment_id",
+     "type": "uuid",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "transaction_type",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "transaction_date",
+     "type": "date",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "currency",
+     "type": "text",
+     "default": null,
+     "nullable": false
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "quantity",
+     "type": "numeric(20,8)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "price_per_unit",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "principal_amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "interest_amount",
+     "type": "numeric(20,4)",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "principal_disposition",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "interest_disposition",
+     "type": "text",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid",
+     "default": null,
+     "nullable": true
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "nullable": false
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "nullable": true
+    }
+   ],
+   "indexes": [
+    {
+     "name": "investment_transactions_investment_date_idx",
+     "unique": false,
+     "columns": [
+      "investment_id",
+      "transaction_date"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    },
+    {
+     "name": "investment_transactions_investment_id_idx",
+     "unique": false,
+     "columns": [
+      "investment_id"
+     ],
+     "predicate": "(deleted_at IS NULL)"
+    }
+   ],
+   "primary_key": [
+    "id"
+   ],
+   "foreign_keys": [
+    {
+     "name": "investment_transactions_created_by_fkey",
+     "columns": [
+      "created_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investment_transactions_investment_id_fkey",
+     "columns": [
+      "investment_id"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "investments",
+     "ref_columns": [
+      "id"
+     ]
+    },
+    {
+     "name": "investment_transactions_updated_by_fkey",
+     "columns": [
+      "updated_by"
+     ],
+     "on_delete": "NO ACTION",
+     "on_update": "NO ACTION",
+     "ref_table": "users",
+     "ref_columns": [
+      "id"
+     ]
+    }
+   ]
+  }
+ }
+}

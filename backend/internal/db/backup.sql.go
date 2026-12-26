@@ -13,7 +13,7 @@ import (
 
 const getHouseholdForExport = `-- name: GetHouseholdForExport :one
 
-SELECT id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation FROM households WHERE id = $1
+SELECT id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation FROM households WHERE id = ?1
 `
 
 // Backup export reads (ADR-0036, issue #174).
@@ -24,8 +24,8 @@ SELECT id, display_name, reporting_currency, created_by, created_at, updated_by,
 //	compacted      -> include_deleted = false (rows the user deleted are dropped)
 //
 // "Compacted" means *the user's* Recycle Bin is left behind. A snapshot a live
-// close row supersedes was never thrown away by anyone — the termination
-// displaced it, and un-terminate hands it back (ADR-0052 §2, INV-LIFECYCLE-04) —
+// close row supersedes was never thrown away by anyone - the termination
+// displaced it, and un-terminate hands it back (ADR-0052 section 2, INV-LIFECYCLE-04)  -
 // so the four snapshot queries carry it even when compacting, or a household
 // restored from the file would silently lose its undo (#602).
 // Detail tables (1:1 with their position, no own deleted_at/household_id) and
@@ -55,8 +55,8 @@ const listAssetSnapshotsForExport = `-- name: ListAssetSnapshotsForExport :many
 
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE a.household_id = $1
-  AND ($2::bool OR (a.deleted_at IS NULL AND (
+WHERE a.household_id = ?1
+  AND (CAST(?2 AS BOOLEAN) OR (a.deleted_at IS NULL AND (
         s.deleted_at IS NULL
      OR EXISTS (SELECT 1 FROM asset_snapshots c
                  WHERE c.supersedes = s.id AND c.deleted_at IS NULL))))
@@ -71,7 +71,7 @@ type ListAssetSnapshotsForExportParams struct {
 // ----- Snapshots + ledger (scoped via parent; liveness follows parent) -----
 //
 // The snapshot queries carry one class of soft-deleted row when compacting: one
-// a *live* close row supersedes. The referrer must be live — once un-terminate
+// a *live* close row supersedes. The referrer must be live - once un-terminate
 // archives a close row, the row it displaced is live again and needs no
 // exception. This also keeps the file's foreign keys closed: every carried close
 // row's `supersedes` target is carried with it.
@@ -114,8 +114,8 @@ func (q *Queries) ListAssetSnapshotsForExport(ctx context.Context, arg ListAsset
 
 const listAssetsForExport = `-- name: ListAssetsForExport :many
 SELECT id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type FROM assets
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -170,8 +170,8 @@ const listBankAccountsForExport = `-- name: ListBankAccountsForExport :many
 
 SELECT d.asset_id, d.bank_name, d.account_number, d.account_type FROM bank_account_details d
 JOIN assets a ON a.id = d.asset_id
-WHERE a.household_id = $1
-  AND (a.deleted_at IS NULL OR $2::bool)
+WHERE a.household_id = ?1
+  AND (a.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.asset_id
 `
 
@@ -212,8 +212,8 @@ func (q *Queries) ListBankAccountsForExport(ctx context.Context, arg ListBankAcc
 const listBondsForExport = `-- name: ListBondsForExport :many
 SELECT d.investment_id, d.bond_type, d.issuer, d.coupon_rate, d.coupon_frequency, d.maturity_date, d.series_code, d.coupon_disposition FROM bond_details d
 JOIN investments i ON i.id = d.investment_id
-WHERE i.household_id = $1
-  AND (i.deleted_at IS NULL OR $2::bool)
+WHERE i.household_id = ?1
+  AND (i.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.investment_id
 `
 
@@ -256,8 +256,8 @@ func (q *Queries) ListBondsForExport(ctx context.Context, arg ListBondsForExport
 
 const listFxRatesForExport = `-- name: ListFxRatesForExport :many
 SELECT id, household_id, year_month, currency, rate, created_by, created_at, updated_by, updated_at, deleted_at FROM fx_rates
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY year_month, currency, id
 `
 
@@ -303,8 +303,8 @@ func (q *Queries) ListFxRatesForExport(ctx context.Context, arg ListFxRatesForEx
 const listGoldsForExport = `-- name: ListGoldsForExport :many
 SELECT d.investment_id, d.form, d.purity FROM gold_details d
 JOIN investments i ON i.id = d.investment_id
-WHERE i.household_id = $1
-  AND (i.deleted_at IS NULL OR $2::bool)
+WHERE i.household_id = ?1
+  AND (i.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.investment_id
 `
 
@@ -338,8 +338,8 @@ func (q *Queries) ListGoldsForExport(ctx context.Context, arg ListGoldsForExport
 
 const listIncomeForExport = `-- name: ListIncomeForExport :many
 SELECT id, household_id, date, amount, currency, category, description, ownership_type, sole_owner_user_id, created_by, created_at, updated_by, updated_at, deleted_at, regularity FROM income
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY date, id
 `
 
@@ -390,8 +390,8 @@ func (q *Queries) ListIncomeForExport(ctx context.Context, arg ListIncomeForExpo
 const listInvestmentSnapshotsForExport = `-- name: ListInvestmentSnapshotsForExport :many
 SELECT s.id, s.investment_id, s.year_month, s.amount, s.currency, s.quantity, s.price_per_unit, s.accrued_interest, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE i.household_id = $1
-  AND ($2::bool OR (i.deleted_at IS NULL AND (
+WHERE i.household_id = ?1
+  AND (CAST(?2 AS BOOLEAN) OR (i.deleted_at IS NULL AND (
         s.deleted_at IS NULL
      OR EXISTS (SELECT 1 FROM investment_snapshots c
                  WHERE c.supersedes = s.id AND c.deleted_at IS NULL))))
@@ -446,8 +446,8 @@ func (q *Queries) ListInvestmentSnapshotsForExport(ctx context.Context, arg List
 const listInvestmentTransactionsForExport = `-- name: ListInvestmentTransactionsForExport :many
 SELECT t.id, t.investment_id, t.transaction_type, t.transaction_date, t.currency, t.description, t.amount, t.quantity, t.price_per_unit, t.principal_amount, t.interest_amount, t.principal_disposition, t.interest_disposition, t.created_by, t.created_at, t.updated_by, t.updated_at, t.deleted_at FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE i.household_id = $1
-  AND ($2::bool OR (t.deleted_at IS NULL AND i.deleted_at IS NULL))
+WHERE i.household_id = ?1
+  AND (CAST(?2 AS BOOLEAN) OR (t.deleted_at IS NULL AND i.deleted_at IS NULL))
 ORDER BY t.investment_id, t.transaction_date, t.id
 `
 
@@ -500,8 +500,8 @@ func (q *Queries) ListInvestmentTransactionsForExport(ctx context.Context, arg L
 
 const listInvestmentsForExport = `-- name: ListInvestmentsForExport :many
 SELECT id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, created_by, created_at, updated_by, updated_at, deleted_at, risk_profile, rolled_from_investment_id, tag_id, entry_type FROM investments
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -556,8 +556,8 @@ func (q *Queries) ListInvestmentsForExport(ctx context.Context, arg ListInvestme
 
 const listLiabilitiesForExport = `-- name: ListLiabilitiesForExport :many
 SELECT id, household_id, display_name, description, subtype, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, principal, interest_rate, term_months, start_date, maturity_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type FROM liabilities
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -617,8 +617,8 @@ func (q *Queries) ListLiabilitiesForExport(ctx context.Context, arg ListLiabilit
 const listLiabilitySnapshotsForExport = `-- name: ListLiabilitySnapshotsForExport :many
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE l.household_id = $1
-  AND ($2::bool OR (l.deleted_at IS NULL AND (
+WHERE l.household_id = ?1
+  AND (CAST(?2 AS BOOLEAN) OR (l.deleted_at IS NULL AND (
         s.deleted_at IS NULL
      OR EXISTS (SELECT 1 FROM liability_snapshots c
                  WHERE c.supersedes = s.id AND c.deleted_at IS NULL))))
@@ -670,8 +670,8 @@ func (q *Queries) ListLiabilitySnapshotsForExport(ctx context.Context, arg ListL
 const listMutualFundsForExport = `-- name: ListMutualFundsForExport :many
 SELECT d.investment_id, d.fund_code, d.fund_manager, d.fund_type FROM mutual_fund_details d
 JOIN investments i ON i.id = d.investment_id
-WHERE i.household_id = $1
-  AND (i.deleted_at IS NULL OR $2::bool)
+WHERE i.household_id = ?1
+  AND (i.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.investment_id
 `
 
@@ -711,8 +711,8 @@ func (q *Queries) ListMutualFundsForExport(ctx context.Context, arg ListMutualFu
 const listPropertiesForExport = `-- name: ListPropertiesForExport :many
 SELECT d.asset_id, d.property_type, d.address, d.acquisition_date, d.acquisition_cost, d.annual_appreciation_rate FROM property_details d
 JOIN assets a ON a.id = d.asset_id
-WHERE a.household_id = $1
-  AND (a.deleted_at IS NULL OR $2::bool)
+WHERE a.household_id = ?1
+  AND (a.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.asset_id
 `
 
@@ -754,8 +754,8 @@ func (q *Queries) ListPropertiesForExport(ctx context.Context, arg ListPropertie
 const listReceivableSnapshotsForExport = `-- name: ListReceivableSnapshotsForExport :many
 SELECT s.id, s.receivable_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes FROM receivable_snapshots s
 JOIN receivables r ON r.id = s.receivable_id
-WHERE r.household_id = $1
-  AND ($2::bool OR (r.deleted_at IS NULL AND (
+WHERE r.household_id = ?1
+  AND (CAST(?2 AS BOOLEAN) OR (r.deleted_at IS NULL AND (
         s.deleted_at IS NULL
      OR EXISTS (SELECT 1 FROM receivable_snapshots c
                  WHERE c.supersedes = s.id AND c.deleted_at IS NULL))))
@@ -806,8 +806,8 @@ func (q *Queries) ListReceivableSnapshotsForExport(ctx context.Context, arg List
 
 const listReceivablesForExport = `-- name: ListReceivablesForExport :many
 SELECT id, household_id, display_name, description, ownership_type, sole_owner_user_id, native_currency, status, terminated_at, termination_note, counterparty_name, due_date, created_by, created_at, updated_by, updated_at, deleted_at, tag_id, entry_type FROM receivables
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -863,8 +863,8 @@ const listStocksForExport = `-- name: ListStocksForExport :many
 
 SELECT d.investment_id, d.ticker, d.exchange FROM stock_details d
 JOIN investments i ON i.id = d.investment_id
-WHERE i.household_id = $1
-  AND (i.deleted_at IS NULL OR $2::bool)
+WHERE i.household_id = ?1
+  AND (i.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.investment_id
 `
 
@@ -899,8 +899,8 @@ func (q *Queries) ListStocksForExport(ctx context.Context, arg ListStocksForExpo
 
 const listTagsForExport = `-- name: ListTagsForExport :many
 SELECT id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at FROM tags
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -945,8 +945,8 @@ func (q *Queries) ListTagsForExport(ctx context.Context, arg ListTagsForExportPa
 const listTimeDepositsForExport = `-- name: ListTimeDepositsForExport :many
 SELECT d.investment_id, d.bank_name, d.principal, d.interest_rate, d.term_months, d.placement_date, d.maturity_date, d.rollover_policy FROM time_deposit_details d
 JOIN investments i ON i.id = d.investment_id
-WHERE i.household_id = $1
-  AND (i.deleted_at IS NULL OR $2::bool)
+WHERE i.household_id = ?1
+  AND (i.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.investment_id
 `
 
@@ -989,8 +989,8 @@ func (q *Queries) ListTimeDepositsForExport(ctx context.Context, arg ListTimeDep
 
 const listUsersForExport = `-- name: ListUsersForExport :many
 SELECT id, household_id, display_name, email, google_sub, locale, time_zone, created_by, created_at, updated_by, updated_at, deleted_at, nickname, picture_url, theme FROM users
-WHERE household_id = $1
-  AND (deleted_at IS NULL OR $2::bool)
+WHERE household_id = ?1
+  AND (deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY created_at, id
 `
 
@@ -1041,8 +1041,8 @@ func (q *Queries) ListUsersForExport(ctx context.Context, arg ListUsersForExport
 const listVehiclesForExport = `-- name: ListVehiclesForExport :many
 SELECT d.asset_id, d.vehicle_type, d.make, d.model, d.year, d.plate_number, d.annual_depreciation_rate FROM vehicle_details d
 JOIN assets a ON a.id = d.asset_id
-WHERE a.household_id = $1
-  AND (a.deleted_at IS NULL OR $2::bool)
+WHERE a.household_id = ?1
+  AND (a.deleted_at IS NULL OR CAST(?2 AS BOOLEAN))
 ORDER BY d.asset_id
 `
 

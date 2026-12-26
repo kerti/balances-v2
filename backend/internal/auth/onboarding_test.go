@@ -230,7 +230,7 @@ func TestOnboardingChoice_FoundingDisabled(t *testing.T) {
 		if body := decodeBody[struct {
 			Code string `json:"code"`
 		}](t, rec); body.Code != "FOUNDING_DISABLED" {
-			t.Errorf("code: want FOUNDING_DISABLED, got %q", body.Code)
+			t.Errorf("code: want BALANCES_FOUNDING_DISABLED, got %q", body.Code)
 		}
 
 		if _, err := h.q.GetUserByGoogleSub(context.Background(), "sub-blocked"); err == nil {

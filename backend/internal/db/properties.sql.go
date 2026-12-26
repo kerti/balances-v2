@@ -7,11 +7,11 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createPropertyDetails = `-- name: CreatePropertyDetails :one
@@ -19,18 +19,18 @@ INSERT INTO property_details (
     asset_id, property_type, address,
     acquisition_date, acquisition_cost, annual_appreciation_rate
 ) VALUES (
-    $1, $2, $3, $4, $5, $6
+    ?1, ?2, ?3, ?4, ?5, ?6
 )
 RETURNING asset_id, property_type, address, acquisition_date, acquisition_cost, annual_appreciation_rate
 `
 
 type CreatePropertyDetailsParams struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	PropertyType           string           `json:"property_type"`
-	Address                *string          `json:"address"`
-	AcquisitionDate        *time.Time       `json:"acquisition_date"`
-	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost"`
-	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	PropertyType           string       `json:"property_type"`
+	Address                *string      `json:"address"`
+	AcquisitionDate        *dbtime.Date `json:"acquisition_date"`
+	AcquisitionCost        *scaled.Num4 `json:"acquisition_cost"`
+	AnnualAppreciationRate *scaled.Num8 `json:"annual_appreciation_rate"`
 }
 
 func (q *Queries) CreatePropertyDetails(ctx context.Context, arg CreatePropertyDetailsParams) (PropertyDetail, error) {
@@ -57,7 +57,7 @@ func (q *Queries) CreatePropertyDetails(ctx context.Context, arg CreatePropertyD
 const getPropertyDetailsByAssetID = `-- name: GetPropertyDetailsByAssetID :one
 SELECT asset_id, property_type, address, acquisition_date, acquisition_cost, annual_appreciation_rate
 FROM property_details
-WHERE asset_id = $1
+WHERE asset_id = ?1
 `
 
 func (q *Queries) GetPropertyDetailsByAssetID(ctx context.Context, assetID uuid.UUID) (PropertyDetail, error) {
@@ -78,8 +78,8 @@ const listPropertyDetailsByAssetIDs = `-- name: ListPropertyDetailsByAssetIDs :m
 SELECT d.asset_id, d.property_type, d.address, d.acquisition_date, d.acquisition_cost, d.annual_appreciation_rate
 FROM property_details d
 JOIN assets p ON p.id = d.asset_id
-WHERE p.household_id = $1::uuid
-  AND d.asset_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.asset_id IN (/*SLICE:asset_ids*/?)
 `
 
 type ListPropertyDetailsByAssetIDsParams struct {
@@ -87,10 +87,21 @@ type ListPropertyDetailsByAssetIDsParams struct {
 	AssetIds    []uuid.UUID `json:"asset_ids"`
 }
 
-// Batch fetch — used to populate details for a list of assets in one query
+// Batch fetch - used to populate details for a list of assets in one query
 // (avoids N+1 lookups when listing properties for a household).
 func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, arg ListPropertyDetailsByAssetIDsParams) ([]PropertyDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listPropertyDetailsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
+	query := listPropertyDetailsByAssetIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,22 +132,22 @@ func (q *Queries) ListPropertyDetailsByAssetIDs(ctx context.Context, arg ListPro
 
 const updatePropertyDetails = `-- name: UpdatePropertyDetails :one
 UPDATE property_details
-SET property_type            = $2,
-    address                  = $3,
-    acquisition_date         = $4,
-    acquisition_cost         = $5,
-    annual_appreciation_rate = $6
-WHERE asset_id = $1
+SET property_type            = ?2,
+    address                  = ?3,
+    acquisition_date         = ?4,
+    acquisition_cost         = ?5,
+    annual_appreciation_rate = ?6
+WHERE asset_id = ?1
 RETURNING asset_id, property_type, address, acquisition_date, acquisition_cost, annual_appreciation_rate
 `
 
 type UpdatePropertyDetailsParams struct {
-	AssetID                uuid.UUID        `json:"asset_id"`
-	PropertyType           string           `json:"property_type"`
-	Address                *string          `json:"address"`
-	AcquisitionDate        *time.Time       `json:"acquisition_date"`
-	AcquisitionCost        *decimal.Decimal `json:"acquisition_cost"`
-	AnnualAppreciationRate *decimal.Decimal `json:"annual_appreciation_rate"`
+	AssetID                uuid.UUID    `json:"asset_id"`
+	PropertyType           string       `json:"property_type"`
+	Address                *string      `json:"address"`
+	AcquisitionDate        *dbtime.Date `json:"acquisition_date"`
+	AcquisitionCost        *scaled.Num4 `json:"acquisition_cost"`
+	AnnualAppreciationRate *scaled.Num8 `json:"annual_appreciation_rate"`
 }
 
 func (q *Queries) UpdatePropertyDetails(ctx context.Context, arg UpdatePropertyDetailsParams) (PropertyDetail, error) {

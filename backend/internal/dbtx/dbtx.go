@@ -49,17 +49,39 @@ type Tx struct {
 	*sql.Tx
 	// Now is the instant every statement in this transaction is given.
 	Now dbtime.Instant
+
+	state *txState
+}
+
+// Commit commits and lifts the pool guard's mark: once the transaction is over a
+// call that goes to the pool is ordinary again.
+func (t *Tx) Commit() error {
+	t.state.done.Store(true)
+	return t.Tx.Commit()
+}
+
+// Rollback rolls back and lifts the pool guard's mark.
+func (t *Tx) Rollback() error {
+	t.state.done.Store(true)
+	return t.Tx.Rollback()
 }
 
 // Begin opens the transaction and only then reads the clock. The order is the
-// point: once the write lock is held no other writer can commit between the
-// reading and this transaction's first statement, so instant order agrees with
-// commit order (ADR-0060 R2). On Postgres the "lock" is simply the transaction
-// begin; SQLite's BEGIN IMMEDIATE (the DSN's _txlock) takes its place in the swap.
-func Begin(ctx context.Context, pool Beginner, clock Clock) (*Tx, error) {
+// point: SQLite's BEGIN IMMEDIATE (the DSN's _txlock, dbconn) takes the write
+// lock at BeginTx, so once the lock is held no other writer can commit between
+// the reading and this transaction's first statement, and instant order agrees
+// with commit order (ADR-0060 R2). A reading taken before a wait of up to
+// busy_timeout would date a row earlier than one a competing transaction
+// committed meanwhile.
+//
+// It returns the context to use for every statement of the unit of work: the one
+// it was given, marked as inside a transaction (see Guard). Rebind it
+// (`ctx, tx, err := dbtx.Begin(ctx, ...)`).
+func Begin(ctx context.Context, pool Beginner, clock Clock) (context.Context, *Tx, error) {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return ctx, nil, err
 	}
-	return &Tx{Tx: tx, Now: clock.Now()}, nil
+	state := &txState{}
+	return context.WithValue(ctx, txKey{}, state), &Tx{Tx: tx, Now: clock.Now(), state: state}, nil
 }

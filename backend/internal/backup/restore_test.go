@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -189,7 +190,7 @@ func TestRestoreParseValidate(t *testing.T) {
 		env.Household.AssetSnapshots = append(env.Household.AssetSnapshots, db.AssetSnapshot{
 			ID:        uuid.New(),
 			AssetID:   uuid.New(), // points at no asset in the payload
-			YearMonth: time.Now(),
+			YearMonth: dbtime.NewDate(time.Now()),
 		})
 		_, err := Validate(env, callerFrom(alice))
 		if !errors.Is(err, ErrValidationFailed) {

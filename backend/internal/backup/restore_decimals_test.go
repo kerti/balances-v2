@@ -52,10 +52,27 @@ func setDecimal(t *testing.T, h *HouseholdData, section, column string, d decima
 			continue
 		}
 		f := row.Field(i)
+		// The field is a decimal.Decimal or one of the scaled wrappers, possibly
+		// behind a pointer; build a value of whichever it holds.
+		elem := f.Type()
 		if f.Kind() == reflect.Pointer {
-			f.Set(reflect.ValueOf(&d))
+			elem = elem.Elem()
+		}
+		v := reflect.New(elem).Elem()
+		switch elem {
+		case num4Type:
+			v.Set(reflect.ValueOf(scaled.Num4{Decimal: d}))
+		case num8Type:
+			v.Set(reflect.ValueOf(scaled.Num8{Decimal: d}))
+		default:
+			v.Set(reflect.ValueOf(d))
+		}
+		if f.Kind() == reflect.Pointer {
+			p := reflect.New(elem)
+			p.Elem().Set(v)
+			f.Set(p)
 		} else {
-			f.Set(reflect.ValueOf(d))
+			f.Set(v)
 		}
 		return
 	}
@@ -68,7 +85,7 @@ func setDecimal(t *testing.T, h *HouseholdData, section, column string, d decima
 func withEveryDecimalSection() *Envelope {
 	env := fullValidEnv()
 	env.Household.InflationRates = []db.InflationRate{{}}
-	env.Household.Golds[0].Purity = decimal.RequireFromString("0.9999")
+	env.Household.Golds[0].Purity = scaled.N4(decimal.RequireFromString("0.9999"))
 	return env
 }
 
@@ -302,7 +319,7 @@ func TestBackupDecimalFields_matchTheFrontendList(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = append(want, '\n')
-	if os.Getenv("UPDATE_BACKUP_FIELDS") == "1" {
+	if os.Getenv("BALANCES_UPDATE_BACKUP_FIELDS") == "1" {
 		if err := os.WriteFile(fieldsFile, want, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -312,6 +329,6 @@ func TestBackupDecimalFields_matchTheFrontendList(t *testing.T) {
 		t.Fatalf("read %s: %v", fieldsFile, err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Errorf("%s is out of date with the sections and decimal columns a Restore can refuse; regenerate with UPDATE_BACKUP_FIELDS=1 go test ./internal/backup -run TestBackupDecimalFields, then add the en and id labels (BACKUP_SECTION / BACKUP_FIELD in errors.json)", fieldsFile)
+		t.Errorf("%s is out of date with the sections and decimal columns a Restore can refuse; regenerate with BALANCES_UPDATE_BACKUP_FIELDS=1 go test ./internal/backup -run TestBackupDecimalFields, then add the en and id labels (BACKUP_SECTION / BACKUP_FIELD in errors.json)", fieldsFile)
 	}
 }

@@ -1,6 +1,6 @@
 version: "2"
 sql:
-  - engine: "postgresql"
+  - engine: "sqlite"
     queries: "queries"
     schema: "internal/migrations"
     gen:
@@ -8,77 +8,1136 @@ sql:
         package: "db"
         out: "internal/db"
         sql_package: "database/sql"
-        emit_pointers_for_null_types: true
         emit_json_tags: true
         overrides:
-          - db_type: "uuid"
-            go_type:
-              import: "github.com/google/uuid"
-              type: "UUID"
-          - db_type: "uuid"
+          # SQLite STRICT tables have only INTEGER, TEXT, REAL, BLOB and ANY, so every
+          # column whose Go type is not the storage class says so here (ADR-0060 R3).
+          # One entry per column; TestSqlcOverridesCoverEveryTypedColumn keeps this list
+          # and the baseline in step (a new column that is missing here would come out
+          # a bare string or int64).
+          #
+          # emit_pointers_for_null_types has no effect under database/sql, which would
+          # emit sql.NullString; this keeps a nullable text column a pointer.
+          - db_type: "TEXT"
             nullable: true
             go_type:
-              import: "github.com/google/uuid"
-              type: "UUID"
+              type: "string"
               pointer: true
-          - db_type: "pg_catalog.numeric"
-            go_type:
-              import: "github.com/shopspring/decimal"
-              type: "Decimal"
-          - db_type: "pg_catalog.numeric"
-            nullable: true
-            go_type:
-              import: "github.com/shopspring/decimal"
-              type: "Decimal"
-              pointer: true
-          - db_type: "date"
-            go_type:
-              import: "time"
-              type: "Time"
-          - db_type: "date"
-            nullable: true
-            go_type:
-              import: "time"
-              type: "Time"
-              pointer: true
-          - db_type: "pg_catalog.timestamptz"
-            go_type:
-              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
-              type: "Instant"
-          - db_type: "pg_catalog.timestamptz"
-            nullable: true
-            go_type:
-              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
-              type: "Instant"
-          # a ::timestamptz cast (the MAX() watermarks) names the type without the schema
-          - db_type: "timestamptz"
-            go_type:
-              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
-              type: "Instant"
-          - db_type: "timestamptz"
-            nullable: true
-            go_type:
-              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
-              type: "Instant"
-          # emit_pointers_for_null_types has no effect under database/sql, which
-          # would emit sql.NullString / sql.NullInt32; these keep a nullable
-          # column a pointer, as it was under pgx.
           - db_type: "text"
             nullable: true
             go_type:
               type: "string"
               pointer: true
-          - db_type: "pg_catalog.int4"
-            nullable: true
+          - column: "tags.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "tags.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "tags.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "tags.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "tags.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "tags.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "tags.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "users.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "users.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "users.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "users.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "users.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "users.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "users.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "assets.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "assets.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "assets.sole_owner_user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "assets.terminated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "assets.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "assets.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "assets.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "assets.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "assets.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "assets.tag_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "income.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "income.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "income.date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "income.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "income.sole_owner_user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "income.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "income.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "income.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "income.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "income.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "fx_rates.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "fx_rates.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "fx_rates.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "fx_rates.rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+          - column: "fx_rates.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "fx_rates.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "fx_rates.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "fx_rates.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "fx_rates.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "sessions.user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "sessions.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "sessions.expires_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "sessions.last_seen_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "households.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "households.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "households.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "households.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "households.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "households.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "households.multi_currency_enabled"
+            go_type:
+              type: "bool"
+          - column: "households.assumed_annual_inflation"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "investments.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investments.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investments.sole_owner_user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investments.terminated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "investments.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investments.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investments.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investments.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investments.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investments.rolled_from_investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investments.tag_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liabilities.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "liabilities.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "liabilities.sole_owner_user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liabilities.terminated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "liabilities.principal"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "liabilities.interest_rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+              pointer: true
+          - column: "liabilities.term_months"
             go_type:
               type: "int32"
               pointer: true
-          # database/sql would emit json.RawMessage, which marshals as raw JSON where
-          # []byte marshals as base64; keep the pgx-era Go type.
-          - db_type: "jsonb"
+          - column: "liabilities.start_date"
             go_type:
-              type: "[]byte"
-          - db_type: "jsonb"
-            nullable: true
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "liabilities.maturity_date"
             go_type:
-              type: "[]byte"
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "liabilities.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liabilities.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liabilities.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liabilities.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liabilities.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liabilities.tag_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivables.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "receivables.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "receivables.sole_owner_user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivables.terminated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "receivables.due_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "receivables.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivables.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivables.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivables.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivables.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivables.tag_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "bond_details.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "bond_details.coupon_rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+          - column: "bond_details.maturity_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "gold_details.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "gold_details.purity"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "stock_details.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "asset_snapshots.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "asset_snapshots.asset_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "asset_snapshots.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "asset_snapshots.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "asset_snapshots.as_of_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "asset_snapshots.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "asset_snapshots.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "asset_snapshots.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "asset_snapshots.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "asset_snapshots.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "asset_snapshots.supersedes"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "inflation_rates.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "inflation_rates.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "inflation_rates.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "inflation_rates.rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "inflation_rates.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "inflation_rates.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "inflation_rates.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "inflation_rates.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "inflation_rates.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "monthly_reports.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "monthly_reports.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "monthly_reports.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "monthly_reports.generated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "monthly_reports.nw_total"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "monthly_reports.nw_assets"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "monthly_reports.nw_liabilities"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "monthly_reports.nw_receivables"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "monthly_reports.nw_investments"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "monthly_reports.earned_income_total"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_salary"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_business"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_rental"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_gift"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_tax_refund"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_insurance"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_other"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_total"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_stock"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_mutual_fund"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_bond"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_gold"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_time_deposit"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.asset_value_change"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.derived_living_expenses"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.user_breakdowns"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.fx_rates_used"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.stale_positions"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.missing_fx"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.earned_income_pension"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_interest"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_total_routine"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_rental_routine"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_pension_routine"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.earned_income_interest_routine"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.engine_version"
+            go_type:
+              type: "int32"
+              pointer: true
+          - column: "monthly_reports.passive_coupon_cash"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_low"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_medium"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_return_high"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_stock"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_mutual_fund"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_bond"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_gold"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_time_deposit"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_low"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_medium"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_value_high"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.investment_placement"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.write_offs"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.write_off_positions"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.unsettled_terminations"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "monthly_reports.tracking_changes"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "monthly_reports.tracking_change_positions"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbjson"
+              type: "Text"
+          - column: "vehicle_details.asset_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "vehicle_details.year"
+            go_type:
+              type: "int32"
+              pointer: true
+          - column: "vehicle_details.annual_depreciation_rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+              pointer: true
+          - column: "property_details.asset_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "property_details.acquisition_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "property_details.acquisition_cost"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "property_details.annual_appreciation_rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+              pointer: true
+          - column: "local_credentials.user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "local_credentials.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "local_credentials.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liability_snapshots.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "liability_snapshots.liability_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "liability_snapshots.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "liability_snapshots.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "liability_snapshots.as_of_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "liability_snapshots.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liability_snapshots.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liability_snapshots.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "liability_snapshots.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liability_snapshots.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "liability_snapshots.supersedes"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "mutual_fund_details.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "bank_account_details.asset_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investment_snapshots.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investment_snapshots.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investment_snapshots.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "investment_snapshots.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "investment_snapshots.quantity"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+              pointer: true
+          - column: "investment_snapshots.price_per_unit"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_snapshots.accrued_interest"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_snapshots.as_of_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "investment_snapshots.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investment_snapshots.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_snapshots.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investment_snapshots.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_snapshots.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_snapshots.supersedes"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivable_snapshots.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "receivable_snapshots.receivable_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "receivable_snapshots.year_month"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "receivable_snapshots.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "receivable_snapshots.as_of_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+              pointer: true
+          - column: "receivable_snapshots.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivable_snapshots.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivable_snapshots.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "receivable_snapshots.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivable_snapshots.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "receivable_snapshots.supersedes"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "time_deposit_details.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "time_deposit_details.principal"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+          - column: "time_deposit_details.interest_rate"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+          - column: "time_deposit_details.term_months"
+            go_type:
+              type: "int32"
+          - column: "time_deposit_details.placement_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "time_deposit_details.maturity_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "household_invitations.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "household_invitations.household_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "household_invitations.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "household_invitations.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "household_invitations.expires_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "household_invitations.used_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "onboarding_handshakes.hint_invitation_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "onboarding_handshakes.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "onboarding_handshakes.expires_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "password_reset_tokens.user_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "password_reset_tokens.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "password_reset_tokens.expires_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "password_reset_tokens.used_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_transactions.id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investment_transactions.investment_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+          - column: "investment_transactions.transaction_date"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Date"
+          - column: "investment_transactions.amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_transactions.quantity"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num8"
+              pointer: true
+          - column: "investment_transactions.price_per_unit"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_transactions.principal_amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_transactions.interest_amount"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/scaled"
+              type: "Num4"
+              pointer: true
+          - column: "investment_transactions.created_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investment_transactions.created_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_transactions.updated_by"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
+              pointer: true
+          - column: "investment_transactions.updated_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"
+          - column: "investment_transactions.deleted_at"
+            go_type:
+              import: "github.com/kerti/balances-v2/backend/internal/dbtime"
+              type: "Instant"

@@ -93,7 +93,7 @@ func (f bondWindowFx) buy(id uuid.UUID, date time.Time) (*db.InvestmentTransacti
 func (f bondWindowFx) moveBuy(txn db.InvestmentTransaction, date time.Time) error {
 	_, err := f.r.UpdateInvestmentTransaction(f.ctx, repo.UpdateInvestmentTransactionParams{
 		TransactionID: txn.ID, TransactionDate: date, Currency: txn.Currency,
-		Amount: txn.Amount, Quantity: txn.Quantity, PricePerUnit: txn.PricePerUnit,
+		Amount: txn.Amount.Dec(), Quantity: txn.Quantity.Dec(), PricePerUnit: txn.PricePerUnit.Dec(),
 	})
 	return err
 }
@@ -110,7 +110,7 @@ func (f bondWindowFx) earliestBuy(t *testing.T, id uuid.UUID) db.InvestmentTrans
 		if txns[i].TransactionType != repo.TxnTypeBuy {
 			continue
 		}
-		if out == nil || txns[i].TransactionDate.Before(out.TransactionDate) {
+		if out == nil || txns[i].TransactionDate.Before(out.TransactionDate.Time) {
 			out = &txns[i]
 		}
 	}
@@ -204,7 +204,7 @@ func TestBondTransaction_ConfinedToWindow(t *testing.T) {
 
 	// Editing a coupon out of the window is refused as well.
 	_, err = f.r.UpdateInvestmentTransaction(f.ctx, repo.UpdateInvestmentTransactionParams{
-		TransactionID: onBuy.ID, TransactionDate: day(2025, 12, 1), Currency: "IDR", Amount: onBuy.Amount,
+		TransactionID: onBuy.ID, TransactionDate: day(2025, 12, 1), Currency: "IDR", Amount: onBuy.Amount.Dec(),
 	})
 	wantErr(t, "edit coupon before the window", err, repo.ErrOutsideBondTerm)
 }
@@ -247,7 +247,7 @@ func TestBond_MaturityEditCannotStrandHistory(t *testing.T) {
 	if _, err := f.r.UpdateBond(f.ctx, id, f.updateParams(day(2028, 1, 15))); err != nil {
 		t.Fatalf("widen maturity: %v", err)
 	}
-	if _, err := f.r.UpdateBond(f.ctx, id, f.updateParams(coupon.TransactionDate)); err != nil {
+	if _, err := f.r.UpdateBond(f.ctx, id, f.updateParams(coupon.TransactionDate.Time)); err != nil {
 		t.Fatalf("narrow onto the last transaction day: %v", err)
 	}
 }
@@ -442,13 +442,13 @@ func TestBond_WindowWritePathsTenancy(t *testing.T) {
 	wantErr(t, "bob edits alice's maturity", err, repo.ErrNotFound)
 	_, err = r.CreateInvestmentTransaction(bobCtx, repo.CreateInvestmentTransactionParams{
 		InvestmentID: b.Investment.ID, TransactionType: repo.TxnTypeBuy, TransactionDate: day(2026, 2, 1),
-		Currency: "IDR", Amount: buy.Amount, Quantity: buy.Quantity, PricePerUnit: buy.PricePerUnit,
+		Currency: "IDR", Amount: buy.Amount.Dec(), Quantity: buy.Quantity.Dec(), PricePerUnit: buy.PricePerUnit.Dec(),
 	})
 	wantErr(t, "bob adds a Buy", err, repo.ErrNotFound)
 
 	var live int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`,
+		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = ?1 AND deleted_at IS NULL`,
 		b.Investment.ID).Scan(&live); err != nil || live != 1 {
 		t.Fatalf("alice's ledger must be untouched by bob: live=%d err=%v", live, err)
 	}
@@ -461,7 +461,7 @@ func TestBond_WindowWritePathsTenancy(t *testing.T) {
 		t.Fatalf("alice deletes her Buy: %v", err)
 	}
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = $1 AND deleted_at IS NULL`,
+		`SELECT COUNT(*) FROM investment_transactions WHERE investment_id = ?1 AND deleted_at IS NULL`,
 		b.Investment.ID).Scan(&live); err != nil || live != 0 {
 		t.Fatalf("alice's delete must archive the row: live=%d err=%v", live, err)
 	}

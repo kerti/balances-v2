@@ -17,16 +17,22 @@
 # upgrade contract, not a data-migration test.
 #
 # Contract with the caller (Makefile target / CI workflow):
-#   - DATABASE_URL must point at a FRESH, EMPTY database this script may write.
-#     The caller owns that DB's create/drop lifecycle; the script never touches
-#     the developer's dev DB.
+#   - BALANCES_DATABASE_PATH must name a FRESH, EMPTY SQLite file in an existing,
+#     writable directory. The caller owns that file's lifecycle; the script never
+#     touches the developer's dev DB.
+#   - The baseline ref must itself be a SQLite build (ADR-0060). A Postgres-era tag
+#     (v0.10.0 and earlier) has no schema this binary can open, and the move from
+#     Postgres is a re-import (SELF-HOSTING.md), not a migration, so there is
+#     nothing to rehearse: the script says so and exits 0. It is a skip, not a
+#     pass, and un-guards by itself once the baseline tag carries
+#     backend/internal/dbconn (the first such tag is v0.11.0-alpha.1).
 #   - PREV_REF (optional) overrides the baseline ref; defaults to the most
 #     recent tag reachable from HEAD.
 #   - HEALTHZ_PORT (optional) is the port the boot check listens on (default
 #     16715, off the dev ports).
 set -euo pipefail
 
-: "${DATABASE_URL:?set DATABASE_URL to a fresh, empty database}"
+: "${BALANCES_DATABASE_PATH:?set BALANCES_DATABASE_PATH to a fresh, empty SQLite file}"
 PREV_REF="${PREV_REF:-$(git describe --tags --abbrev=0)}"
 HEALTHZ_PORT="${HEALTHZ_PORT:-16715}"
 
@@ -48,6 +54,11 @@ trap cleanup EXIT
 
 log "baseline ref: $PREV_REF   (HEAD $(git -C "$REPO_ROOT" rev-parse --short HEAD))"
 
+if ! git -C "$REPO_ROOT" cat-file -e "$PREV_REF:backend/internal/dbconn/dbconn.go" 2>/dev/null; then
+  log "SKIPPED: $PREV_REF is a Postgres-era build, so there is no SQLite schema to upgrade from (ADR-0060). Not a pass: this runs for real once a release tag is a SQLite build."
+  exit 0
+fi
+
 log "build previous ($PREV_REF) binary"
 git -C "$REPO_ROOT" worktree add --detach --force "$WORKTREE" "$PREV_REF" >/dev/null
 ( cd "$WORKTREE/backend" && go build -o "$PREV_BIN" ./cmd/balances )
@@ -55,11 +66,11 @@ git -C "$REPO_ROOT" worktree add --detach --force "$WORKTREE" "$PREV_REF" >/dev/
 log "build current (HEAD) binary"
 ( cd "$REPO_ROOT/backend" && go build -o "$HEAD_BIN" ./cmd/balances )
 
-# migrate needs a valid config too (config.Load): DATABASE_URL + one auth
+# migrate needs a valid config too (config.Load): the database path + one auth
 # provider. Local auth avoids any outbound OIDC discovery; mail stays off.
-export AUTH_LOCAL_ENABLED=true
-export AUTH_GOOGLE_ENABLED=false
-export EMAIL_ENABLED=false
+export BALANCES_AUTH_LOCAL_ENABLED=true
+export BALANCES_AUTH_GOOGLE_ENABLED=false
+export BALANCES_EMAIL_ENABLED=false
 
 goose_version() { "$1" migrate version 2>&1 | grep -oE 'version:? [0-9]+' | grep -oE '[0-9]+' | tail -1; }
 
@@ -73,7 +84,7 @@ echo "  N   goose version: $(goose_version "$HEAD_BIN")"
 "$HEAD_BIN" migrate status | tail -20
 
 log "step 3 — current binary serve boots on the upgraded schema"
-PORT="$HEALTHZ_PORT" "$HEAD_BIN" serve &
+BALANCES_PORT="$HEALTHZ_PORT" "$HEAD_BIN" serve &
 SERVER_PID=$!
 ok=""
 for _ in $(seq 1 50); do

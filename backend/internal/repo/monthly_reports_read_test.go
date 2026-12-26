@@ -161,6 +161,14 @@ func TestMonthlyReportRepo_EngineVersionForcesRegen(t *testing.T) {
 
 	r := repo.NewMonthlyReportRepo(tdb.Pool)
 
+	// Instants are stored at the millisecond and an equal instant reads as stale
+	// (a regeneration and an input write in one millisecond must not look fresh),
+	// so a fast machine could generate the report in the very millisecond the input
+	// was written and the cache-hit case below would see one extra regeneration.
+	// Let the clock tick past the input first; the rule itself is pinned by
+	// TestNeedsRegen_EqualityIsStale.
+	time.Sleep(5 * time.Millisecond)
+
 	rows, err := r.ListReports(aliceCtx)
 	if err != nil {
 		t.Fatalf("ListReports materialize: %v", err)
@@ -188,7 +196,7 @@ func TestMonthlyReportRepo_EngineVersionForcesRegen(t *testing.T) {
 
 	t.Run("version-unknown rows regenerate despite unchanged inputs", func(t *testing.T) {
 		if _, err := tdb.Pool.ExecContext(context.Background(),
-			`UPDATE monthly_reports SET engine_version = NULL WHERE household_id = $1`,
+			`UPDATE monthly_reports SET engine_version = NULL WHERE household_id = ?1`,
 			alice.HouseholdID); err != nil {
 			t.Fatalf("null engine_version: %v", err)
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Pure unit tests for the monthly-report engine — no DB. These carry the
@@ -876,10 +877,10 @@ func TestEngine_BondTwoTranchePlacementsBookZero(t *testing.T) {
 func TestOutstandingFaceFromLedger(t *testing.T) {
 	q := func(s string) *decimal.Decimal { d := dec(s); return &d }
 	ledger := []db.InvestmentTransaction{
-		{TransactionType: "buy", Quantity: q("20")},  // 20M
-		{TransactionType: "buy", Quantity: q("80")},  // +80M → 100M
-		{TransactionType: "sell", Quantity: q("30")}, // −30M → 70M
-		{TransactionType: "coupon"},                  // no quantity — ignored
+		{TransactionType: "buy", Quantity: scaled.N8Ptr(q("20"))},  // 20M
+		{TransactionType: "buy", Quantity: scaled.N8Ptr(q("80"))},  // +80M → 100M
+		{TransactionType: "sell", Quantity: scaled.N8Ptr(q("30"))}, // −30M → 70M
+		{TransactionType: "coupon"},                                // no quantity — ignored
 	}
 	if got := outstandingFaceFromLedger(ledger); !got.Equal(dec("70000000")) {
 		t.Fatalf("outstanding face: got %s, want 70000000", got)

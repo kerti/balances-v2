@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -21,13 +22,12 @@ func seedInvitationAt(t *testing.T, h *authHarness, householdID, inviterID uuid.
 	if err != nil {
 		t.Fatalf("GenerateToken: %v", err)
 	}
-	var id uuid.UUID
-	err = h.pool.QueryRowContext(context.Background(),
+	id := uuid.New()
+	_, err = h.pool.ExecContext(context.Background(),
 		`INSERT INTO household_invitations
-		   (household_id, invited_email, token_hash, created_by, created_at, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
-		 RETURNING id`,
-		householdID, email, tokenHash, inviterID, createdAt, expiresAt).Scan(&id)
+		   (id, household_id, invited_email, token_hash, created_by, created_at, expires_at)
+		 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+		id, householdID, email, tokenHash, inviterID, dbtime.NewInstant(createdAt), dbtime.NewInstant(expiresAt))
 	if err != nil {
 		t.Fatalf("seed invitation: %v", err)
 	}

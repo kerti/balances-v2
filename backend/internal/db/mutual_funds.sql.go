@@ -7,16 +7,16 @@ package db
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const createMutualFundDetails = `-- name: CreateMutualFundDetails :one
 INSERT INTO mutual_fund_details (
     investment_id, fund_code, fund_manager, fund_type
 ) VALUES (
-    $1, $2, $3, $4
+    ?1, ?2, ?3, ?4
 )
 RETURNING investment_id, fund_code, fund_manager, fund_type
 `
@@ -48,7 +48,7 @@ func (q *Queries) CreateMutualFundDetails(ctx context.Context, arg CreateMutualF
 const getMutualFundDetailsByInvestmentID = `-- name: GetMutualFundDetailsByInvestmentID :one
 SELECT investment_id, fund_code, fund_manager, fund_type
 FROM mutual_fund_details
-WHERE investment_id = $1
+WHERE investment_id = ?1
 `
 
 func (q *Queries) GetMutualFundDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (MutualFundDetail, error) {
@@ -67,8 +67,8 @@ const listMutualFundDetailsByInvestmentIDs = `-- name: ListMutualFundDetailsByIn
 SELECT d.investment_id, d.fund_code, d.fund_manager, d.fund_type
 FROM mutual_fund_details d
 JOIN investments p ON p.id = d.investment_id
-WHERE p.household_id = $1::uuid
-  AND d.investment_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.investment_id IN (/*SLICE:investment_ids*/?)
 `
 
 type ListMutualFundDetailsByInvestmentIDsParams struct {
@@ -77,7 +77,18 @@ type ListMutualFundDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, arg ListMutualFundDetailsByInvestmentIDsParams) ([]MutualFundDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listMutualFundDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listMutualFundDetailsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,10 +117,10 @@ func (q *Queries) ListMutualFundDetailsByInvestmentIDs(ctx context.Context, arg 
 
 const updateMutualFundDetails = `-- name: UpdateMutualFundDetails :one
 UPDATE mutual_fund_details
-SET fund_code    = $2,
-    fund_manager = $3,
-    fund_type    = $4
-WHERE investment_id = $1
+SET fund_code    = ?2,
+    fund_manager = ?3,
+    fund_type    = ?4
+WHERE investment_id = ?1
 RETURNING investment_id, fund_code, fund_manager, fund_type
 `
 

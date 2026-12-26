@@ -52,7 +52,7 @@ func addMember(t *testing.T, q *db.Queries, householdID uuid.UUID, name, locale 
 func softDeleteUser(t *testing.T, h *authHarness, id uuid.UUID) {
 	t.Helper()
 	if _, err := h.pool.ExecContext(context.Background(),
-		`UPDATE users SET deleted_at = now() WHERE id = $1`, id); err != nil {
+		`UPDATE users SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1`, id); err != nil {
 		t.Fatalf("soft-delete user: %v", err)
 	}
 }
@@ -127,7 +127,7 @@ func TestNotifyRestore_LocaleRenderedPerRecipient(t *testing.T) {
 	hid := h.user.HouseholdID
 	// Restorer renders in en-GB; members render independently.
 	if _, err := h.pool.ExecContext(context.Background(),
-		`UPDATE users SET locale = 'en-GB' WHERE id = $1`, h.user.ID); err != nil {
+		`UPDATE users SET locale = 'en-GB' WHERE id = ?1`, h.user.ID); err != nil {
 		t.Fatalf("set restorer locale: %v", err)
 	}
 	idMember := addMember(t, h.q, hid, "Budi", "id-ID")

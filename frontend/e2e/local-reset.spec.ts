@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 // Drives the emailed password-reset UI end-to-end (ADR-0039, #282): the sign-in
 // screen's "Forgot password?" link, the request form's generic confirmation
 // (which never reveals whether the email exists), and the invalid-link notice on
-// the set screen. The e2e backend runs with AUTH_LOCAL_ENABLED + EMAIL_ENABLED
+// the set screen. The e2e backend runs with BALANCES_AUTH_LOCAL_ENABLED + BALANCES_EMAIL_ENABLED
 // (the default), so the methods endpoint advertises reset and the link renders.
 //
 // The full request → emailed-token → set → login round-trip is verified by the

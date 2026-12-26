@@ -7,11 +7,11 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const createTimeDepositDetails = `-- name: CreateTimeDepositDetails :one
@@ -19,20 +19,20 @@ INSERT INTO time_deposit_details (
     investment_id, bank_name, principal, interest_rate,
     term_months, placement_date, maturity_date, rollover_policy
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
 )
 RETURNING investment_id, bank_name, principal, interest_rate, term_months, placement_date, maturity_date, rollover_policy
 `
 
 type CreateTimeDepositDetailsParams struct {
-	InvestmentID   uuid.UUID       `json:"investment_id"`
-	BankName       string          `json:"bank_name"`
-	Principal      decimal.Decimal `json:"principal"`
-	InterestRate   decimal.Decimal `json:"interest_rate"`
-	TermMonths     int32           `json:"term_months"`
-	PlacementDate  time.Time       `json:"placement_date"`
-	MaturityDate   time.Time       `json:"maturity_date"`
-	RolloverPolicy string          `json:"rollover_policy"`
+	InvestmentID   uuid.UUID   `json:"investment_id"`
+	BankName       string      `json:"bank_name"`
+	Principal      scaled.Num4 `json:"principal"`
+	InterestRate   scaled.Num8 `json:"interest_rate"`
+	TermMonths     int32       `json:"term_months"`
+	PlacementDate  dbtime.Date `json:"placement_date"`
+	MaturityDate   dbtime.Date `json:"maturity_date"`
+	RolloverPolicy string      `json:"rollover_policy"`
 }
 
 func (q *Queries) CreateTimeDepositDetails(ctx context.Context, arg CreateTimeDepositDetailsParams) (TimeDepositDetail, error) {
@@ -63,7 +63,7 @@ func (q *Queries) CreateTimeDepositDetails(ctx context.Context, arg CreateTimeDe
 const getTimeDepositDetailsByInvestmentID = `-- name: GetTimeDepositDetailsByInvestmentID :one
 SELECT investment_id, bank_name, principal, interest_rate, term_months, placement_date, maturity_date, rollover_policy
 FROM time_deposit_details
-WHERE investment_id = $1
+WHERE investment_id = ?1
 `
 
 func (q *Queries) GetTimeDepositDetailsByInvestmentID(ctx context.Context, investmentID uuid.UUID) (TimeDepositDetail, error) {
@@ -86,8 +86,8 @@ const listTimeDepositDetailsByInvestmentIDs = `-- name: ListTimeDepositDetailsBy
 SELECT d.investment_id, d.bank_name, d.principal, d.interest_rate, d.term_months, d.placement_date, d.maturity_date, d.rollover_policy
 FROM time_deposit_details d
 JOIN investments p ON p.id = d.investment_id
-WHERE p.household_id = $1::uuid
-  AND d.investment_id = ANY($2::uuid[])
+WHERE p.household_id = ?1
+  AND d.investment_id IN (/*SLICE:investment_ids*/?)
 `
 
 type ListTimeDepositDetailsByInvestmentIDsParams struct {
@@ -96,7 +96,18 @@ type ListTimeDepositDetailsByInvestmentIDsParams struct {
 }
 
 func (q *Queries) ListTimeDepositDetailsByInvestmentIDs(ctx context.Context, arg ListTimeDepositDetailsByInvestmentIDsParams) ([]TimeDepositDetail, error) {
-	rows, err := q.db.QueryContext(ctx, listTimeDepositDetailsByInvestmentIDs, arg.HouseholdID, pq.Array(arg.InvestmentIds))
+	query := listTimeDepositDetailsByInvestmentIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.InvestmentIds) > 0 {
+		for _, v := range arg.InvestmentIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", strings.Repeat(",?", len(arg.InvestmentIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:investment_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -129,26 +140,26 @@ func (q *Queries) ListTimeDepositDetailsByInvestmentIDs(ctx context.Context, arg
 
 const updateTimeDepositDetails = `-- name: UpdateTimeDepositDetails :one
 UPDATE time_deposit_details
-SET bank_name        = $2,
-    principal        = $3,
-    interest_rate    = $4,
-    term_months      = $5,
-    placement_date   = $6,
-    maturity_date    = $7,
-    rollover_policy  = $8
-WHERE investment_id = $1
+SET bank_name        = ?2,
+    principal        = ?3,
+    interest_rate    = ?4,
+    term_months      = ?5,
+    placement_date   = ?6,
+    maturity_date    = ?7,
+    rollover_policy  = ?8
+WHERE investment_id = ?1
 RETURNING investment_id, bank_name, principal, interest_rate, term_months, placement_date, maturity_date, rollover_policy
 `
 
 type UpdateTimeDepositDetailsParams struct {
-	InvestmentID   uuid.UUID       `json:"investment_id"`
-	BankName       string          `json:"bank_name"`
-	Principal      decimal.Decimal `json:"principal"`
-	InterestRate   decimal.Decimal `json:"interest_rate"`
-	TermMonths     int32           `json:"term_months"`
-	PlacementDate  time.Time       `json:"placement_date"`
-	MaturityDate   time.Time       `json:"maturity_date"`
-	RolloverPolicy string          `json:"rollover_policy"`
+	InvestmentID   uuid.UUID   `json:"investment_id"`
+	BankName       string      `json:"bank_name"`
+	Principal      scaled.Num4 `json:"principal"`
+	InterestRate   scaled.Num8 `json:"interest_rate"`
+	TermMonths     int32       `json:"term_months"`
+	PlacementDate  dbtime.Date `json:"placement_date"`
+	MaturityDate   dbtime.Date `json:"maturity_date"`
+	RolloverPolicy string      `json:"rollover_policy"`
 }
 
 func (q *Queries) UpdateTimeDepositDetails(ctx context.Context, arg UpdateTimeDepositDetailsParams) (TimeDepositDetail, error) {

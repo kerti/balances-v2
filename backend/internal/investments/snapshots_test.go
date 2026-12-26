@@ -27,7 +27,7 @@ func TestInvestmentSnapshotHandlers_QuantityPriceShape(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusCreated)
 		body := decodeBody[db.InvestmentSnapshot](t, rec)
-		if !decimal.NewFromInt(5000000).Equal(body.Amount) {
+		if !decimal.NewFromInt(5000000).Equal(body.Amount.Decimal) {
 			t.Errorf("amount: want 5000000, got %s", body.Amount.String())
 		}
 	})
@@ -67,7 +67,7 @@ func TestInvestmentSnapshotHandlers_AccruedInterestShape(t *testing.T) {
 		})
 		requireStatus(t, rec, http.StatusCreated)
 		body := decodeBody[db.InvestmentSnapshot](t, rec)
-		if body.AccruedInterest == nil || !decimal.NewFromInt(500000).Equal(*body.AccruedInterest) {
+		if body.AccruedInterest == nil || !decimal.NewFromInt(500000).Equal(body.AccruedInterest.Decimal) {
 			t.Errorf("accrued_interest: got %v", body.AccruedInterest)
 		}
 	})

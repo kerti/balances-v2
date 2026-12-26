@@ -12,14 +12,14 @@ import (
 
 // countRows is a raw, expiry-agnostic existence check. Every getter sweep()
 // touches (GetSessionByID, GetOnboardingHandshake, ConsumePasswordResetToken)
-// itself filters `WHERE ... expires_at > now()`, so asserting sweep's effect
+// itself filters `WHERE ... expires_at > <now>`, so asserting sweep's effect
 // through one of those would pass even if sweep deleted nothing at all — the
 // getter's own expiry guard, not the DELETE, would explain the miss. Counting
 // the raw row is the only way to prove the row is actually gone.
 func countRows(t *testing.T, h *authHarness, table, whereCol string, whereVal any) int {
 	t.Helper()
 	var count int
-	query := "SELECT count(*) FROM " + table + " WHERE " + whereCol + " = $1"
+	query := "SELECT count(*) FROM " + table + " WHERE " + whereCol + " = ?1"
 	if err := h.pool.QueryRowContext(context.Background(), query, whereVal).Scan(&count); err != nil {
 		t.Fatalf("count %s: %v", table, err)
 	}

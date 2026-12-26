@@ -15,9 +15,11 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/reports"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -52,8 +54,8 @@ func newHarness(t *testing.T) (*chi.Mux, db.User) {
 	}
 	if _, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 		ID: asset.ID, HouseholdID: user.HouseholdID,
-		YearMonth: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-		Amount:    decimal.NewFromInt(100), Currency: "IDR", CreatedBy: &user.ID,
+		YearMonth: dbtime.NewDate(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)),
+		Amount:    scaled.N4(decimal.NewFromInt(100)), Currency: "IDR", CreatedBy: &user.ID,
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -336,7 +338,10 @@ func TestReportsHandlers_figureOverflowIs500(t *testing.T) {
 	q := db.New(tdb.Pool)
 	user := testutil.CreateHouseholdWithUser(t, q, "Alice")
 	ctx := context.Background()
-	for _, amount := range []string{"99999999999999.9999", "1"} { // 14 digits, then one more
+	// Each input is at the 12-digit cap (R1); a hundred of them sum to 14 digits and
+	// fit, and the 101st carries the total to a 15th digit.
+	for i := 0; i < 101; i++ {
+		amount := "999999999999.9999"
 		asset, err := q.CreateAsset(ctx, db.CreateAssetParams{
 			HouseholdID: user.HouseholdID, DisplayName: "Acct", Subtype: "bank_account",
 			OwnershipType: "joint", NativeCurrency: "IDR", CreatedBy: &user.ID,
@@ -348,8 +353,8 @@ func TestReportsHandlers_figureOverflowIs500(t *testing.T) {
 		}
 		if _, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 			ID: asset.ID, HouseholdID: user.HouseholdID,
-			YearMonth: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-			Amount:    decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: &user.ID,
+			YearMonth: dbtime.NewDate(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)),
+			Amount:    scaled.N4(decimal.RequireFromString(amount)), Currency: "IDR", CreatedBy: &user.ID,
 			NewID: uuid.New(), Now: testutil.Now(),
 		}); err != nil {
 			t.Fatalf("CreateAssetSnapshot: %v", err)
@@ -368,7 +373,7 @@ func TestReportsHandlers_figureOverflowIs500(t *testing.T) {
 		}
 	}
 	var n int
-	if err := tdb.Pool.QueryRowContext(ctx, `SELECT COUNT(*) FROM monthly_reports WHERE household_id = $1`, user.HouseholdID).Scan(&n); err != nil {
+	if err := tdb.Pool.QueryRowContext(ctx, `SELECT COUNT(*) FROM monthly_reports WHERE household_id = ?1`, user.HouseholdID).Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if n != 0 {

@@ -9,7 +9,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -69,7 +71,7 @@ func (r *AssetRepo) ListAssetEntryRows(ctx context.Context, yearMonth time.Time)
 
 	assets, err := r.q.ListEligibleAssetsForMonth(ctx, db.ListEligibleAssetsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDatePtr(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("asset entry rows: list eligible: %w", err)
@@ -85,7 +87,7 @@ func (r *AssetRepo) ListAssetEntryRows(ctx context.Context, yearMonth time.Time)
 	latest, err := r.q.ListLatestSnapshotsByAssetIDsAsOfMonth(ctx, db.ListLatestSnapshotsByAssetIDsAsOfMonthParams{
 		HouseholdID: hid,
 		AssetIds:    ids,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDate(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("asset entry rows: list prefill: %w", err)
@@ -108,8 +110,8 @@ func (r *AssetRepo) ListAssetEntryRows(ctx context.Context, yearMonth time.Time)
 		if s, ok := prefill[a.ID]; ok {
 			amt := s.Amount
 			ym := s.YearMonth
-			row.PrefillAmount = &amt
-			row.CarriedFrom = &ym
+			row.PrefillAmount = &amt.Decimal
+			row.CarriedFrom = dbtime.TimePtr(&ym)
 		}
 		rows[i] = row
 	}
@@ -136,7 +138,7 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 
 	eligible, err := r.q.ListEligibleAssetIDsForMonth(ctx, db.ListEligibleAssetIDsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDatePtr(p.YearMonth),
 	})
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk asset snapshots: list eligible: %w", err)
@@ -156,7 +158,7 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk asset snapshots: begin tx: %w", err)
 	}
@@ -167,10 +169,10 @@ func (r *AssetRepo) BulkUpsertAssetSnapshots(ctx context.Context, p BulkUpsertAs
 	for _, row := range p.Rows {
 		_, _, outcome, err := replaceAssetSnapshot(ctx, qtx, user, db.CreateAssetSnapshotParams{
 			ID:          row.AssetID,
-			YearMonth:   p.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(p.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    p.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -238,7 +240,7 @@ func (r *LiabilityRepo) ListLiabilityEntryRows(ctx context.Context, yearMonth ti
 
 	liabilities, err := r.q.ListEligibleLiabilitiesForMonth(ctx, db.ListEligibleLiabilitiesForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDatePtr(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("liability entry rows: list eligible: %w", err)
@@ -254,7 +256,7 @@ func (r *LiabilityRepo) ListLiabilityEntryRows(ctx context.Context, yearMonth ti
 	latest, err := r.q.ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx, db.ListLatestSnapshotsByLiabilityIDsAsOfMonthParams{
 		HouseholdID:  hid,
 		LiabilityIds: ids,
-		YearMonth:    yearMonth,
+		YearMonth:    dbtime.NewDate(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("liability entry rows: list prefill: %w", err)
@@ -277,8 +279,8 @@ func (r *LiabilityRepo) ListLiabilityEntryRows(ctx context.Context, yearMonth ti
 		if s, ok := prefill[l.ID]; ok {
 			amt := s.Amount
 			ym := s.YearMonth
-			row.PrefillAmount = &amt
-			row.CarriedFrom = &ym
+			row.PrefillAmount = &amt.Decimal
+			row.CarriedFrom = dbtime.TimePtr(&ym)
 		}
 		rows[i] = row
 	}
@@ -302,7 +304,7 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 
 	eligible, err := r.q.ListEligibleLiabilityIDsForMonth(ctx, db.ListEligibleLiabilityIDsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDatePtr(p.YearMonth),
 	})
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk liability snapshots: list eligible: %w", err)
@@ -322,7 +324,7 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk liability snapshots: begin tx: %w", err)
 	}
@@ -333,10 +335,10 @@ func (r *LiabilityRepo) BulkUpsertLiabilitySnapshots(ctx context.Context, p Bulk
 	for _, row := range p.Rows {
 		_, _, outcome, err := replaceLiabilitySnapshot(ctx, qtx, user, db.CreateLiabilitySnapshotParams{
 			ID:          row.LiabilityID,
-			YearMonth:   p.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(p.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    p.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -401,7 +403,7 @@ func (r *ReceivableRepo) ListReceivableEntryRows(ctx context.Context, yearMonth 
 
 	receivables, err := r.q.ListEligibleReceivablesForMonth(ctx, db.ListEligibleReceivablesForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDatePtr(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("receivable entry rows: list eligible: %w", err)
@@ -417,7 +419,7 @@ func (r *ReceivableRepo) ListReceivableEntryRows(ctx context.Context, yearMonth 
 	latest, err := r.q.ListLatestSnapshotsByReceivableIDsAsOfMonth(ctx, db.ListLatestSnapshotsByReceivableIDsAsOfMonthParams{
 		HouseholdID:   hid,
 		ReceivableIds: ids,
-		YearMonth:     yearMonth,
+		YearMonth:     dbtime.NewDate(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("receivable entry rows: list prefill: %w", err)
@@ -439,8 +441,8 @@ func (r *ReceivableRepo) ListReceivableEntryRows(ctx context.Context, yearMonth 
 		if s, ok := prefill[rv.ID]; ok {
 			amt := s.Amount
 			ym := s.YearMonth
-			row.PrefillAmount = &amt
-			row.CarriedFrom = &ym
+			row.PrefillAmount = &amt.Decimal
+			row.CarriedFrom = dbtime.TimePtr(&ym)
 		}
 		rows[i] = row
 	}
@@ -464,7 +466,7 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 
 	eligible, err := r.q.ListEligibleReceivableIDsForMonth(ctx, db.ListEligibleReceivableIDsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDatePtr(p.YearMonth),
 	})
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk receivable snapshots: list eligible: %w", err)
@@ -484,7 +486,7 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk receivable snapshots: begin tx: %w", err)
 	}
@@ -495,10 +497,10 @@ func (r *ReceivableRepo) BulkUpsertReceivableSnapshots(ctx context.Context, p Bu
 	for _, row := range p.Rows {
 		_, _, outcome, err := replaceReceivableSnapshot(ctx, qtx, user, db.CreateReceivableSnapshotParams{
 			ID:          row.ReceivableID,
-			YearMonth:   p.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(p.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    p.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(p.AsOfDate),
 			Description: nil,
 			CreatedBy:   &user,
 			HouseholdID: hid,
@@ -574,7 +576,7 @@ func (r *InvestmentRepo) ListInvestmentEntryRows(ctx context.Context, yearMonth 
 
 	investments, err := r.q.ListEligibleQtyPriceInvestmentsForMonth(ctx, db.ListEligibleQtyPriceInvestmentsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDatePtr(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("investment entry rows: list eligible: %w", err)
@@ -590,7 +592,7 @@ func (r *InvestmentRepo) ListInvestmentEntryRows(ctx context.Context, yearMonth 
 	latest, err := r.q.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestQtyPriceSnapshotsByInvestmentIDsAsOfMonthParams{
 		HouseholdID:   hid,
 		InvestmentIds: ids,
-		YearMonth:     yearMonth,
+		YearMonth:     dbtime.NewDate(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("investment entry rows: list prefill: %w", err)
@@ -612,9 +614,9 @@ func (r *InvestmentRepo) ListInvestmentEntryRows(ctx context.Context, yearMonth 
 		}
 		if s, ok := prefill[iv.ID]; ok {
 			ym := s.YearMonth
-			row.PrefillQuantity = s.Quantity
-			row.PrefillPrice = s.PricePerUnit
-			row.CarriedFrom = &ym
+			row.PrefillQuantity = s.Quantity.Dec()
+			row.PrefillPrice = s.PricePerUnit.Dec()
+			row.CarriedFrom = dbtime.TimePtr(&ym)
 		}
 		rows[i] = row
 	}
@@ -641,7 +643,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 
 	eligible, err := r.q.ListEligibleQtyPriceInvestmentIDsForMonth(ctx, db.ListEligibleQtyPriceInvestmentIDsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDatePtr(p.YearMonth),
 	})
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk investment snapshots: list eligible: %w", err)
@@ -661,7 +663,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 		return BulkResult{}, rowErrs, nil
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk investment snapshots: begin tx: %w", err)
 	}
@@ -678,13 +680,13 @@ func (r *InvestmentRepo) BulkUpsertInvestmentSnapshots(ctx context.Context, p Bu
 		}
 		_, _, outcome, err := replaceInvestmentSnapshot(ctx, qtx, user, db.CreateInvestmentSnapshotParams{
 			ID:              row.InvestmentID,
-			YearMonth:       p.YearMonth,
-			Amount:          amount,
+			YearMonth:       dbtime.NewDate(p.YearMonth),
+			Amount:          scaled.N4(amount),
 			Currency:        row.Currency,
-			Quantity:        &qty,
-			PricePerUnit:    &price,
+			Quantity:        scaled.N8Ptr(&qty),
+			PricePerUnit:    scaled.N4Ptr(&price),
 			AccruedInterest: nil,
-			AsOfDate:        p.AsOfDate,
+			AsOfDate:        dbtime.DatePtr(p.AsOfDate),
 			Description:     nil,
 			CreatedBy:       &user,
 			HouseholdID:     hid,
@@ -768,7 +770,7 @@ func (r *InvestmentRepo) ListInvestmentAccruedEntryRows(ctx context.Context, yea
 
 	investments, err := r.q.ListEligibleAccruedInvestmentsForMonth(ctx, db.ListEligibleAccruedInvestmentsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   yearMonth,
+		YearMonth:   dbtime.NewDatePtr(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("accrued entry rows: list eligible: %w", err)
@@ -784,7 +786,7 @@ func (r *InvestmentRepo) ListInvestmentAccruedEntryRows(ctx context.Context, yea
 	latest, err := r.q.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonth(ctx, db.ListLatestAccruedSnapshotsByInvestmentIDsAsOfMonthParams{
 		HouseholdID:   hid,
 		InvestmentIds: ids,
-		YearMonth:     yearMonth,
+		YearMonth:     dbtime.NewDate(yearMonth),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("accrued entry rows: list prefill: %w", err)
@@ -796,6 +798,10 @@ func (r *InvestmentRepo) ListInvestmentAccruedEntryRows(ctx context.Context, yea
 
 	rows := make([]InvestmentAccruedEntryRow, len(investments))
 	for i, iv := range investments {
+		principal, err := scaled.OptDec4(iv.Principal)
+		if err != nil {
+			return nil, fmt.Errorf("read time deposit principal: %w", err)
+		}
 		row := InvestmentAccruedEntryRow{
 			InvestmentID:      iv.ID,
 			DisplayName:       iv.DisplayName,
@@ -804,14 +810,14 @@ func (r *InvestmentRepo) ListInvestmentAccruedEntryRows(ctx context.Context, yea
 			OwnershipType:     iv.OwnershipType,
 			SoleOwnerUserID:   iv.SoleOwnerUserID,
 			CouponDisposition: iv.CouponDisposition,
-			Principal:         iv.Principal,
+			Principal:         principal,
 		}
 		if s, ok := prefill[iv.ID]; ok {
 			amt := s.Amount
 			ym := s.YearMonth
-			row.PrefillAmount = &amt
-			row.PrefillAccruedInterest = s.AccruedInterest
-			row.CarriedFrom = &ym
+			row.PrefillAmount = &amt.Decimal
+			row.PrefillAccruedInterest = s.AccruedInterest.Dec()
+			row.CarriedFrom = dbtime.TimePtr(&ym)
 		}
 		rows[i] = row
 	}
@@ -838,7 +844,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 
 	eligible, err := r.q.ListEligibleAccruedInvestmentIDsForMonth(ctx, db.ListEligibleAccruedInvestmentIDsForMonthParams{
 		HouseholdID: hid,
-		YearMonth:   p.YearMonth,
+		YearMonth:   dbtime.NewDatePtr(p.YearMonth),
 	})
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk accrued snapshots: list eligible: %w", err)
@@ -874,7 +880,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 	}
 	principals := make(map[uuid.UUID]decimal.Decimal, len(principalRows))
 	for _, pr := range principalRows {
-		principals[pr.InvestmentID] = pr.Principal
+		principals[pr.InvestmentID] = pr.Principal.Decimal
 	}
 	accruedFor := make([]decimal.Decimal, len(p.Rows))
 	for i, row := range p.Rows {
@@ -890,7 +896,7 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 		accruedFor[i] = *row.AccruedInterest
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return BulkResult{}, nil, fmt.Errorf("bulk accrued snapshots: begin tx: %w", err)
 	}
@@ -903,13 +909,13 @@ func (r *InvestmentRepo) BulkUpsertInvestmentAccruedSnapshots(ctx context.Contex
 		accrued := accruedFor[i]
 		_, _, outcome, err := replaceInvestmentSnapshot(ctx, qtx, user, db.CreateInvestmentSnapshotParams{
 			ID:              row.InvestmentID,
-			YearMonth:       p.YearMonth,
-			Amount:          amount,
+			YearMonth:       dbtime.NewDate(p.YearMonth),
+			Amount:          scaled.N4(amount),
 			Currency:        row.Currency,
 			Quantity:        nil,
 			PricePerUnit:    nil,
-			AccruedInterest: &accrued,
-			AsOfDate:        p.AsOfDate,
+			AccruedInterest: scaled.N4Ptr(&accrued),
+			AsOfDate:        dbtime.DatePtr(p.AsOfDate),
 			Description:     nil,
 			CreatedBy:       &user,
 			HouseholdID:     hid,

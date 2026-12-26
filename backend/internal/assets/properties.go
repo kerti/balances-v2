@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/snapshotimport"
@@ -213,9 +214,9 @@ func propertyDetailFields(data *repo.PropertyExport) []snapshotimport.DetailFiel
 		{Key: "tag", Value: data.TagName, Note: "tag name; blank when untagged"},
 		{Key: "property_type", Value: details.PropertyType, Note: "house | apartment | land | commercial"},
 		{Key: "address", Value: derefStr(details.Address)},
-		{Key: "acquisition_date", Value: dateStr(details.AcquisitionDate), Note: "YYYY-MM-DD"},
-		{Key: "acquisition_cost", Value: decStr(details.AcquisitionCost), Note: "digits only, no thousands separators"},
-		{Key: "annual_appreciation_rate", Value: decStr(details.AnnualAppreciationRate), Note: "percent per year (e.g. 5)"},
+		{Key: "acquisition_date", Value: dateStr(dbtime.TimePtr(details.AcquisitionDate)), Note: "YYYY-MM-DD"},
+		{Key: "acquisition_cost", Value: decStr(details.AcquisitionCost.Dec()), Note: "digits only, no thousands separators"},
+		{Key: "annual_appreciation_rate", Value: decStr(details.AnnualAppreciationRate.Dec()), Note: "percent per year (e.g. 5)"},
 	}
 }
 

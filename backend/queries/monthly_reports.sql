@@ -12,20 +12,20 @@
 -- name: ListMonthlyReports :many
 SELECT *
 FROM monthly_reports
-WHERE household_id = $1
+WHERE household_id = ?1
 ORDER BY year_month;
 
 -- name: GetMonthlyReport :one
 SELECT *
 FROM monthly_reports
-WHERE household_id = $1 AND year_month = $2;
+WHERE household_id = ?1 AND year_month = ?2;
 
 -- Drop cache rows for months no longer in range (e.g. the earliest snapshots
 -- were deleted, shrinking the report window). Keeps the materialized set in
 -- sync with the engine's month range on regeneration.
 -- name: DeleteMonthlyReportsOutsideRange :exec
 DELETE FROM monthly_reports
-WHERE household_id = $1 AND (year_month < $2 OR year_month > $3);
+WHERE household_id = ?1 AND (year_month < ?2 OR year_month > ?3);
 
 -- name: UpsertMonthlyReport :one
 INSERT INTO monthly_reports (
@@ -51,26 +51,26 @@ INSERT INTO monthly_reports (
     write_offs, write_off_positions, unsettled_terminations,
     tracking_changes, tracking_change_positions
 ) VALUES (
-    sqlc.arg(new_id), $1, $2, sqlc.arg(now),
-    $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    $17, $18, $19, $20, $21, $22,
-    $23, $24,
-    $25, $26, $27, $28,
-    $29,
-    $30, $31, $32, $33,
-    $34,
-    $35,
-    $36, $37, $38,
-    $39, $40, $41,
-    $42, $43,
-    $44, $45, $46,
-    $47,
-    $48, $49, $50,
-    $51, $52
+    sqlc.arg(new_id), ?1, ?2, sqlc.arg(now),
+    ?3, ?4, ?5, ?6, ?7,
+    ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+    ?17, ?18, ?19, ?20, ?21, ?22,
+    ?23, ?24,
+    ?25, ?26, ?27, ?28,
+    ?29,
+    ?30, ?31, ?32, ?33,
+    ?34,
+    ?35,
+    ?36, ?37, ?38,
+    ?39, ?40, ?41,
+    ?42, ?43,
+    ?44, ?45, ?46,
+    ?47,
+    ?48, ?49, ?50,
+    ?51, ?52
 )
 ON CONFLICT (household_id, year_month) DO UPDATE SET
-    generated_at                   = sqlc.arg(now),
+    generated_at                   = EXCLUDED.generated_at,
     nw_total                       = EXCLUDED.nw_total,
     nw_assets                      = EXCLUDED.nw_assets,
     nw_liabilities                 = EXCLUDED.nw_liabilities,
@@ -135,38 +135,38 @@ RETURNING *;
 -- fx_rates in slice 3.
 -- name: MaxReportInputUpdatedAt :one
 SELECT
-    (SELECT MAX(s.updated_at) FROM asset_snapshots s
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM asset_snapshots s
         JOIN assets a ON a.id = s.asset_id
-        WHERE a.household_id = $1 AND s.year_month <= $2)::timestamptz AS asset_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM liability_snapshots s
+        WHERE a.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS asset_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM liability_snapshots s
         JOIN liabilities l ON l.id = s.liability_id
-        WHERE l.household_id = $1 AND s.year_month <= $2)::timestamptz AS liability_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM receivable_snapshots s
+        WHERE l.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS liability_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM receivable_snapshots s
         JOIN receivables rc ON rc.id = s.receivable_id
-        WHERE rc.household_id = $1 AND s.year_month <= $2)::timestamptz AS receivable_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM investment_snapshots s
+        WHERE rc.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS receivable_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM investment_snapshots s
         JOIN investments i ON i.id = s.investment_id
-        WHERE i.household_id = $1 AND s.year_month <= $2)::timestamptz AS investment_snapshots_at,
-    (SELECT MAX(updated_at) FROM income
-        WHERE household_id = $1 AND date <= $2)::timestamptz AS income_at,
-    (SELECT MAX(t.updated_at) FROM investment_transactions t
+        WHERE i.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS investment_snapshots_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM income
+        WHERE household_id = ?1 AND date <= ?2), '') AS TEXT) AS income_at,
+    CAST(COALESCE((SELECT MAX(t.updated_at) FROM investment_transactions t
         JOIN investments i ON i.id = t.investment_id
-        WHERE i.household_id = $1 AND t.transaction_date <= $2)::timestamptz AS investment_transactions_at,
-    (SELECT MAX(updated_at) FROM fx_rates
-        WHERE household_id = $1 AND year_month <= $2)::timestamptz AS fx_rates_at,
-    (SELECT MAX(updated_at) FROM assets       WHERE household_id = $1)::timestamptz AS assets_at,
-    (SELECT MAX(updated_at) FROM liabilities  WHERE household_id = $1)::timestamptz AS liabilities_at,
-    (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1)::timestamptz AS receivables_at,
-    (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1)::timestamptz AS investments_at,
-    (SELECT MAX(updated_at) FROM households   WHERE id = $1)::timestamptz AS households_at;
+        WHERE i.household_id = ?1 AND t.transaction_date <= ?2), '') AS TEXT) AS investment_transactions_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM fx_rates
+        WHERE household_id = ?1 AND year_month <= ?2), '') AS TEXT) AS fx_rates_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM assets       WHERE household_id = ?1), '') AS TEXT) AS assets_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM liabilities  WHERE household_id = ?1), '') AS TEXT) AS liabilities_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM receivables  WHERE household_id = ?1), '') AS TEXT) AS receivables_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM investments  WHERE household_id = ?1), '') AS TEXT) AS investments_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM households   WHERE id = ?1), '') AS TEXT) AS households_at;
 
 -- ----- engine inputs: positions (lifecycle + ownership) -------------------
 -- terminated_at NULL => active (biconditional CHECK, migration 00012); the
 -- engine needs terminated_at for month-granular lifecycle suppression, status
 -- to tell a cash-settled termination from a non-cash one (the Write-Off term,
 -- ADR-0052) and either from a departure over the books' edge (the exit side of
--- the Tracking Change term, ADR-0053), entry_type for that term's entry side —
--- which cannot be inferred from the snapshots (ADR-0053) — plus ownership for
+-- the Tracking Change term, ADR-0053), entry_type for that term's entry side  - 
+-- which cannot be inferred from the snapshots (ADR-0053) - plus ownership for
 -- the per-user / Joint breakdown.
 
 -- display_name + subtype let the report name unrecorded positions in the
@@ -176,42 +176,46 @@ SELECT
 -- name: ListAssetsForReport :many
 SELECT id, display_name, subtype, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM assets
-WHERE household_id = $1 AND deleted_at IS NULL;
+WHERE household_id = ?1 AND deleted_at IS NULL;
 
 -- name: ListLiabilitiesForReport :many
 SELECT id, display_name, subtype, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM liabilities
-WHERE household_id = $1 AND deleted_at IS NULL;
+WHERE household_id = ?1 AND deleted_at IS NULL;
 
 -- name: ListReceivablesForReport :many
 SELECT id, display_name, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM receivables
-WHERE household_id = $1 AND deleted_at IS NULL;
+WHERE household_id = ?1 AND deleted_at IS NULL;
 
 -- native_currency + the time_deposit placement fields let the engine synthesize
 -- a placement cash_in for TDs (issue #27): a TD records no Buy, so without it
--- the placement-month snapshot 0→principal reads as pure return. td.principal /
+-- the placement-month snapshot 0->principal reads as pure return. td.principal /
 -- td.placement_date are NULL for non-TD subtypes.
 -- name: ListInvestmentsForReport :many
+-- NULLIF(x, NULL) is x. A column override in sqlc.yaml ignores a LEFT JOIN's
+-- nullability, so a joined column that carries one would be typed non-null and
+-- fail to scan a NULL; wrapped, sqlc reads it as interface{} and the repo turns
+-- it into a pointer (scaled.OptDec4, dbtime.OptDate).
 SELECT i.id, i.display_name, i.subtype, i.risk_profile, i.status, i.entry_type,
        i.ownership_type, i.sole_owner_user_id, i.terminated_at,
        i.native_currency, i.rolled_from_investment_id, i.tag_id,
-       td.principal AS td_principal, td.placement_date AS td_placement_date,
+       NULLIF(td.principal, NULL) AS td_principal, NULLIF(td.placement_date, NULL) AS td_placement_date,
        bd.coupon_disposition AS coupon_disposition
 FROM investments i
 LEFT JOIN time_deposit_details td ON td.investment_id = i.id
 LEFT JOIN bond_details bd ON bd.investment_id = i.id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL;
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL;
 
 -- ----- engine inputs: income + investment transactions (slice 2) ----------
 
 -- name: ListIncomeForReport :many
 SELECT date, amount, currency, category, regularity, ownership_type, sole_owner_user_id
 FROM income
-WHERE household_id = $1 AND deleted_at IS NULL;
+WHERE household_id = ?1 AND deleted_at IS NULL;
 
 -- Transaction cash-flow fields the engine maps to cash_in/cash_out (ADR-0008).
--- price_per_unit is omitted — it doesn't enter the return formula.
+-- price_per_unit is omitted - it doesn't enter the return formula.
 -- name: ListInvestmentTransactionsForReport :many
 SELECT t.investment_id, t.transaction_date, t.transaction_type, t.currency,
        t.amount, t.quantity,
@@ -219,7 +223,7 @@ SELECT t.investment_id, t.transaction_date, t.transaction_type, t.currency,
        t.principal_disposition, t.interest_disposition
 FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL AND t.deleted_at IS NULL
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL AND t.deleted_at IS NULL
 ORDER BY t.investment_id, t.transaction_date;
 
 -- ----- engine inputs: flat snapshots (position_id, year_month, amount) -----
@@ -230,28 +234,28 @@ ORDER BY t.investment_id, t.transaction_date;
 SELECT s.asset_id AS position_id, s.year_month, s.amount, s.currency
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE a.household_id = $1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE a.household_id = ?1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.asset_id, s.year_month;
 
 -- name: ListLiabilitySnapshotsForReport :many
 SELECT s.liability_id AS position_id, s.year_month, s.amount, s.currency
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE l.household_id = $1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE l.household_id = ?1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.liability_id, s.year_month;
 
 -- name: ListReceivableSnapshotsForReport :many
 SELECT s.receivable_id AS position_id, s.year_month, s.amount, s.currency
 FROM receivable_snapshots s
 JOIN receivables rc ON rc.id = s.receivable_id
-WHERE rc.household_id = $1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE rc.household_id = ?1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.receivable_id, s.year_month;
 
 -- name: ListInvestmentSnapshotsForReport :many
 SELECT s.investment_id AS position_id, s.year_month, s.amount, s.currency
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.investment_id, s.year_month;
 
 -- All non-deleted FX rates for the household; the engine indexes them by
@@ -259,5 +263,5 @@ ORDER BY s.investment_id, s.year_month;
 -- name: ListFxRatesForReport :many
 SELECT currency, year_month, rate
 FROM fx_rates
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 ORDER BY currency, year_month;

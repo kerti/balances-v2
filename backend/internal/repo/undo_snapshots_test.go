@@ -337,7 +337,7 @@ func TestUndo_RestoresReportEffect(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetReport: %v", err)
 		}
-		return rep.NwTotal
+		return rep.NwTotal.Decimal
 	}
 	want := func(t *testing.T, label, amount string) {
 		t.Helper()
@@ -396,7 +396,7 @@ func TestUndoDeleteSnapshot_NotUnderDeletedPosition(t *testing.T) {
 		if err := e.ops.del(e.alice, id); err != nil {
 			t.Fatalf("delete: %v", err)
 		}
-		if _, err := e.pool.ExecContext(context.Background(), "UPDATE "+parentOf[e.g.table]+" SET deleted_at = now() WHERE id = $1", e.position); err != nil {
+		if _, err := e.pool.ExecContext(context.Background(), "UPDATE "+parentOf[e.g.table]+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", e.position); err != nil {
 			t.Fatalf("delete position: %v", err)
 		}
 

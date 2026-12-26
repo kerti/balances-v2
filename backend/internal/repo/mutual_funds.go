@@ -77,7 +77,7 @@ func (r *InvestmentRepo) CreateMutualFund(ctx context.Context, p CreateMutualFun
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -224,7 +224,7 @@ func (r *InvestmentRepo) UpdateMutualFund(ctx context.Context, id uuid.UUID, p U
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}

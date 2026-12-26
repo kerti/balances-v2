@@ -280,9 +280,7 @@ func TestWriteRestoreErr_missingKeyShape(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // requiredKeyProblems compares, for every section Restore loads, the keys a row
-// must carry with the table's NOT NULL columns. Postgres' spelling
-// (information_schema); slice 6 re-spells it with pragma_table_info against the
-// same requiredKeys.
+// must carry with the table's NOT NULL columns, read from pragma_table_info.
 func requiredKeyProblems(t *testing.T, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }) []string {
@@ -290,8 +288,7 @@ func requiredKeyProblems(t *testing.T, q interface {
 	var problems []string
 	for _, s := range loadSections {
 		rows, err := q.QueryContext(context.Background(),
-			`SELECT column_name FROM information_schema.columns
-			 WHERE table_schema = 'public' AND table_name = $1 AND is_nullable = 'NO'`, s.table)
+			`SELECT name FROM pragma_table_info(?1) WHERE "notnull" = 1`, s.table)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,26 +300,37 @@ func requiredKeyProblems(t *testing.T, q interface {
 			}
 			notNull[c] = true
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		_ = rows.Close()
 		if len(notNull) == 0 {
 			t.Fatalf("%s: no NOT NULL columns found: the enumeration is broken", s.table)
 		}
-		required := map[string]bool{}
-		for _, k := range requiredKeys(sectionRowType(s.section)) {
-			required[k] = true
-		}
-		for c := range notNull {
-			if !required[c] {
-				problems = append(problems, s.table+"."+c+" is NOT NULL and no key of its row is required")
-			}
-		}
-		for k := range required {
-			if !notNull[k] {
-				problems = append(problems, s.table+"."+k+" is required of a row but its column is nullable")
-			}
-		}
+		problems = append(problems, compareRequired(s.table, notNull, requiredKeys(sectionRowType(s.section)))...)
 	}
 	sort.Strings(problems)
+	return problems
+}
+
+// compareRequired is the comparison itself, apart from where the NOT NULL set
+// came from.
+func compareRequired(table string, notNull map[string]bool, keys []string) []string {
+	var problems []string
+	required := map[string]bool{}
+	for _, k := range keys {
+		required[k] = true
+	}
+	for c := range notNull {
+		if !required[c] {
+			problems = append(problems, table+"."+c+" is NOT NULL and no key of its row is required")
+		}
+	}
+	for k := range required {
+		if !notNull[k] {
+			problems = append(problems, table+"."+k+" is required of a row but its column is nullable")
+		}
+	}
 	return problems
 }
 
@@ -341,8 +349,7 @@ func TestRequiredKeys_matchTheSchema(t *testing.T) {
 func TestRequiredKeys_aNewColumnIsCaught(t *testing.T) {
 	tdb := testutil.NewTestDB(t)
 	for _, tc := range []struct{ name, ddl, want string }{
-		{"a NOT NULL column", `ALTER TABLE tags ADD COLUMN shade text NOT NULL DEFAULT 'x'`, "tags.shade is NOT NULL"},
-		{"a column that stops being NOT NULL", `ALTER TABLE tags ALTER COLUMN color DROP NOT NULL`, "tags.color is required"},
+		{"a NOT NULL column", `ALTER TABLE tags ADD COLUMN shade TEXT NOT NULL DEFAULT 'x'`, "tags.shade is NOT NULL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx, err := tdb.Pool.BeginTx(context.Background(), nil)
@@ -361,6 +368,21 @@ func TestRequiredKeys_aNewColumnIsCaught(t *testing.T) {
 	}
 	if p := requiredKeyProblems(t, tdb.Pool); len(p) != 0 {
 		t.Errorf("the rolled-back DDL leaked: %v", p)
+	}
+}
+
+// SQLite has no ALTER COLUMN, so a column that stops being NOT NULL cannot be
+// staged in the live schema inside a rolled-back transaction as it could be on
+// Postgres; the comparison is exercised directly for that direction.
+//
+// covers: INV-BACKUP-20
+func TestCompareRequired_aRequiredKeyOverANullableColumnIsCaught(t *testing.T) {
+	got := compareRequired("tags", map[string]bool{"id": true}, []string{"id", "color"})
+	if len(got) != 1 || !strings.Contains(got[0], "tags.color is required of a row but its column is nullable") {
+		t.Errorf("problems = %v, want the nullable required column named", got)
+	}
+	if got := compareRequired("tags", map[string]bool{"id": true, "color": true}, []string{"id", "color"}); len(got) != 0 {
+		t.Errorf("an agreeing pair reported %v", got)
 	}
 }
 
@@ -391,7 +413,7 @@ func TestBackupRequiredFields_matchTheFrontendList(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = append(want, '\n')
-	if os.Getenv("UPDATE_BACKUP_FIELDS") == "1" {
+	if os.Getenv("BALANCES_UPDATE_BACKUP_FIELDS") == "1" {
 		if err := os.WriteFile(requiredFieldsFile, want, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -401,6 +423,6 @@ func TestBackupRequiredFields_matchTheFrontendList(t *testing.T) {
 		t.Fatalf("read %s: %v", requiredFieldsFile, err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Errorf("%s is out of date with the keys a Restore requires; regenerate with UPDATE_BACKUP_FIELDS=1 go test ./internal/backup -run TestBackupRequiredFields, then add the en and id labels (BACKUP_SECTION / BACKUP_FIELD in errors.json)", requiredFieldsFile)
+		t.Errorf("%s is out of date with the keys a Restore requires; regenerate with BALANCES_UPDATE_BACKUP_FIELDS=1 go test ./internal/backup -run TestBackupRequiredFields, then add the en and id labels (BACKUP_SECTION / BACKUP_FIELD in errors.json)", requiredFieldsFile)
 	}
 }

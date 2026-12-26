@@ -7,22 +7,22 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
+	"github.com/kerti/balances-v2/backend/internal/dbjson"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const deleteMonthlyReportsOutsideRange = `-- name: DeleteMonthlyReportsOutsideRange :exec
 DELETE FROM monthly_reports
-WHERE household_id = $1 AND (year_month < $2 OR year_month > $3)
+WHERE household_id = ?1 AND (year_month < ?2 OR year_month > ?3)
 `
 
 type DeleteMonthlyReportsOutsideRangeParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
-	YearMonth_2 time.Time `json:"year_month_2"`
+	HouseholdID uuid.UUID   `json:"household_id"`
+	YearMonth   dbtime.Date `json:"year_month"`
+	YearMonth_2 dbtime.Date `json:"year_month_2"`
 }
 
 // Drop cache rows for months no longer in range (e.g. the earliest snapshots
@@ -36,12 +36,12 @@ func (q *Queries) DeleteMonthlyReportsOutsideRange(ctx context.Context, arg Dele
 const getMonthlyReport = `-- name: GetMonthlyReport :one
 SELECT id, household_id, year_month, generated_at, nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments, earned_income_total, earned_income_salary, earned_income_business, earned_income_rental, earned_income_gift, earned_income_tax_refund, earned_income_insurance, earned_income_other, investment_return_total, investment_return_stock, investment_return_mutual_fund, investment_return_bond, investment_return_gold, investment_return_time_deposit, asset_value_change, derived_living_expenses, user_breakdowns, fx_rates_used, stale_positions, missing_fx, earned_income_pension, earned_income_interest, earned_income_total_routine, earned_income_rental_routine, earned_income_pension_routine, earned_income_interest_routine, engine_version, passive_coupon_cash, investment_return_low, investment_return_medium, investment_return_high, investment_value_stock, investment_value_mutual_fund, investment_value_bond, investment_value_gold, investment_value_time_deposit, investment_value_low, investment_value_medium, investment_value_high, investment_placement, write_offs, write_off_positions, unsettled_terminations, tracking_changes, tracking_change_positions
 FROM monthly_reports
-WHERE household_id = $1 AND year_month = $2
+WHERE household_id = ?1 AND year_month = ?2
 `
 
 type GetMonthlyReportParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID   `json:"household_id"`
+	YearMonth   dbtime.Date `json:"year_month"`
 }
 
 func (q *Queries) GetMonthlyReport(ctx context.Context, arg GetMonthlyReportParams) (MonthlyReport, error) {
@@ -111,15 +111,15 @@ const listAssetSnapshotsForReport = `-- name: ListAssetSnapshotsForReport :many
 SELECT s.asset_id AS position_id, s.year_month, s.amount, s.currency
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE a.household_id = $1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE a.household_id = ?1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.asset_id, s.year_month
 `
 
 type ListAssetSnapshotsForReportRow struct {
-	PositionID uuid.UUID       `json:"position_id"`
-	YearMonth  time.Time       `json:"year_month"`
-	Amount     decimal.Decimal `json:"amount"`
-	Currency   string          `json:"currency"`
+	PositionID uuid.UUID   `json:"position_id"`
+	YearMonth  dbtime.Date `json:"year_month"`
+	Amount     scaled.Num4 `json:"amount"`
+	Currency   string      `json:"currency"`
 }
 
 // ----- engine inputs: flat snapshots (position_id, year_month, amount) -----
@@ -157,19 +157,19 @@ const listAssetsForReport = `-- name: ListAssetsForReport :many
 
 SELECT id, display_name, subtype, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM assets
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 `
 
 type ListAssetsForReportRow struct {
-	ID              uuid.UUID  `json:"id"`
-	DisplayName     string     `json:"display_name"`
-	Subtype         string     `json:"subtype"`
-	Status          string     `json:"status"`
-	EntryType       string     `json:"entry_type"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TagID           *uuid.UUID `json:"tag_id"`
+	ID              uuid.UUID    `json:"id"`
+	DisplayName     string       `json:"display_name"`
+	Subtype         string       `json:"subtype"`
+	Status          string       `json:"status"`
+	EntryType       string       `json:"entry_type"`
+	OwnershipType   string       `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID   `json:"sole_owner_user_id"`
+	TerminatedAt    *dbtime.Date `json:"terminated_at"`
+	TagID           *uuid.UUID   `json:"tag_id"`
 }
 
 // ----- engine inputs: positions (lifecycle + ownership) -------------------
@@ -177,8 +177,8 @@ type ListAssetsForReportRow struct {
 // engine needs terminated_at for month-granular lifecycle suppression, status
 // to tell a cash-settled termination from a non-cash one (the Write-Off term,
 // ADR-0052) and either from a departure over the books' edge (the exit side of
-// the Tracking Change term, ADR-0053), entry_type for that term's entry side —
-// which cannot be inferred from the snapshots (ADR-0053) — plus ownership for
+// the Tracking Change term, ADR-0053), entry_type for that term's entry side  -
+// which cannot be inferred from the snapshots (ADR-0053) - plus ownership for
 // the per-user / Joint breakdown.
 // display_name + subtype let the report name unrecorded positions in the
 // dashboard drill-down (issue #50): the stale-position list carries enough to
@@ -220,14 +220,14 @@ func (q *Queries) ListAssetsForReport(ctx context.Context, householdID uuid.UUID
 const listFxRatesForReport = `-- name: ListFxRatesForReport :many
 SELECT currency, year_month, rate
 FROM fx_rates
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 ORDER BY currency, year_month
 `
 
 type ListFxRatesForReportRow struct {
-	Currency  string          `json:"currency"`
-	YearMonth time.Time       `json:"year_month"`
-	Rate      decimal.Decimal `json:"rate"`
+	Currency  string      `json:"currency"`
+	YearMonth dbtime.Date `json:"year_month"`
+	Rate      scaled.Num8 `json:"rate"`
 }
 
 // All non-deleted FX rates for the household; the engine indexes them by
@@ -259,17 +259,17 @@ const listIncomeForReport = `-- name: ListIncomeForReport :many
 
 SELECT date, amount, currency, category, regularity, ownership_type, sole_owner_user_id
 FROM income
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 `
 
 type ListIncomeForReportRow struct {
-	Date            time.Time       `json:"date"`
-	Amount          decimal.Decimal `json:"amount"`
-	Currency        string          `json:"currency"`
-	Category        string          `json:"category"`
-	Regularity      string          `json:"regularity"`
-	OwnershipType   string          `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID      `json:"sole_owner_user_id"`
+	Date            dbtime.Date `json:"date"`
+	Amount          scaled.Num4 `json:"amount"`
+	Currency        string      `json:"currency"`
+	Category        string      `json:"category"`
+	Regularity      string      `json:"regularity"`
+	OwnershipType   string      `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID  `json:"sole_owner_user_id"`
 }
 
 // ----- engine inputs: income + investment transactions (slice 2) ----------
@@ -308,15 +308,15 @@ const listInvestmentSnapshotsForReport = `-- name: ListInvestmentSnapshotsForRep
 SELECT s.investment_id AS position_id, s.year_month, s.amount, s.currency
 FROM investment_snapshots s
 JOIN investments i ON i.id = s.investment_id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.investment_id, s.year_month
 `
 
 type ListInvestmentSnapshotsForReportRow struct {
-	PositionID uuid.UUID       `json:"position_id"`
-	YearMonth  time.Time       `json:"year_month"`
-	Amount     decimal.Decimal `json:"amount"`
-	Currency   string          `json:"currency"`
+	PositionID uuid.UUID   `json:"position_id"`
+	YearMonth  dbtime.Date `json:"year_month"`
+	Amount     scaled.Num4 `json:"amount"`
+	Currency   string      `json:"currency"`
 }
 
 func (q *Queries) ListInvestmentSnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentSnapshotsForReportRow, error) {
@@ -354,25 +354,25 @@ SELECT t.investment_id, t.transaction_date, t.transaction_type, t.currency,
        t.principal_disposition, t.interest_disposition
 FROM investment_transactions t
 JOIN investments i ON i.id = t.investment_id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL AND t.deleted_at IS NULL
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL AND t.deleted_at IS NULL
 ORDER BY t.investment_id, t.transaction_date
 `
 
 type ListInvestmentTransactionsForReportRow struct {
-	InvestmentID         uuid.UUID        `json:"investment_id"`
-	TransactionDate      time.Time        `json:"transaction_date"`
-	TransactionType      string           `json:"transaction_type"`
-	Currency             string           `json:"currency"`
-	Amount               *decimal.Decimal `json:"amount"`
-	Quantity             *decimal.Decimal `json:"quantity"`
-	PrincipalAmount      *decimal.Decimal `json:"principal_amount"`
-	InterestAmount       *decimal.Decimal `json:"interest_amount"`
-	PrincipalDisposition *string          `json:"principal_disposition"`
-	InterestDisposition  *string          `json:"interest_disposition"`
+	InvestmentID         uuid.UUID    `json:"investment_id"`
+	TransactionDate      dbtime.Date  `json:"transaction_date"`
+	TransactionType      string       `json:"transaction_type"`
+	Currency             string       `json:"currency"`
+	Amount               *scaled.Num4 `json:"amount"`
+	Quantity             *scaled.Num8 `json:"quantity"`
+	PrincipalAmount      *scaled.Num4 `json:"principal_amount"`
+	InterestAmount       *scaled.Num4 `json:"interest_amount"`
+	PrincipalDisposition *string      `json:"principal_disposition"`
+	InterestDisposition  *string      `json:"interest_disposition"`
 }
 
 // Transaction cash-flow fields the engine maps to cash_in/cash_out (ADR-0008).
-// price_per_unit is omitted — it doesn't enter the return formula.
+// price_per_unit is omitted - it doesn't enter the return formula.
 func (q *Queries) ListInvestmentTransactionsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentTransactionsForReportRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInvestmentTransactionsForReport, householdID)
 	if err != nil {
@@ -411,36 +411,40 @@ const listInvestmentsForReport = `-- name: ListInvestmentsForReport :many
 SELECT i.id, i.display_name, i.subtype, i.risk_profile, i.status, i.entry_type,
        i.ownership_type, i.sole_owner_user_id, i.terminated_at,
        i.native_currency, i.rolled_from_investment_id, i.tag_id,
-       td.principal AS td_principal, td.placement_date AS td_placement_date,
+       NULLIF(td.principal, NULL) AS td_principal, NULLIF(td.placement_date, NULL) AS td_placement_date,
        bd.coupon_disposition AS coupon_disposition
 FROM investments i
 LEFT JOIN time_deposit_details td ON td.investment_id = i.id
 LEFT JOIN bond_details bd ON bd.investment_id = i.id
-WHERE i.household_id = $1 AND i.deleted_at IS NULL
+WHERE i.household_id = ?1 AND i.deleted_at IS NULL
 `
 
 type ListInvestmentsForReportRow struct {
-	ID                     uuid.UUID        `json:"id"`
-	DisplayName            string           `json:"display_name"`
-	Subtype                string           `json:"subtype"`
-	RiskProfile            string           `json:"risk_profile"`
-	Status                 string           `json:"status"`
-	EntryType              string           `json:"entry_type"`
-	OwnershipType          string           `json:"ownership_type"`
-	SoleOwnerUserID        *uuid.UUID       `json:"sole_owner_user_id"`
-	TerminatedAt           *time.Time       `json:"terminated_at"`
-	NativeCurrency         string           `json:"native_currency"`
-	RolledFromInvestmentID *uuid.UUID       `json:"rolled_from_investment_id"`
-	TagID                  *uuid.UUID       `json:"tag_id"`
-	TdPrincipal            *decimal.Decimal `json:"td_principal"`
-	TdPlacementDate        *time.Time       `json:"td_placement_date"`
-	CouponDisposition      *string          `json:"coupon_disposition"`
+	ID                     uuid.UUID    `json:"id"`
+	DisplayName            string       `json:"display_name"`
+	Subtype                string       `json:"subtype"`
+	RiskProfile            string       `json:"risk_profile"`
+	Status                 string       `json:"status"`
+	EntryType              string       `json:"entry_type"`
+	OwnershipType          string       `json:"ownership_type"`
+	SoleOwnerUserID        *uuid.UUID   `json:"sole_owner_user_id"`
+	TerminatedAt           *dbtime.Date `json:"terminated_at"`
+	NativeCurrency         string       `json:"native_currency"`
+	RolledFromInvestmentID *uuid.UUID   `json:"rolled_from_investment_id"`
+	TagID                  *uuid.UUID   `json:"tag_id"`
+	TdPrincipal            interface{}  `json:"td_principal"`
+	TdPlacementDate        interface{}  `json:"td_placement_date"`
+	CouponDisposition      *string      `json:"coupon_disposition"`
 }
 
 // native_currency + the time_deposit placement fields let the engine synthesize
 // a placement cash_in for TDs (issue #27): a TD records no Buy, so without it
-// the placement-month snapshot 0→principal reads as pure return. td.principal /
+// the placement-month snapshot 0->principal reads as pure return. td.principal /
 // td.placement_date are NULL for non-TD subtypes.
+// NULLIF(x, NULL) is x. A column override in sqlc.yaml ignores a LEFT JOIN's
+// nullability, so a joined column that carries one would be typed non-null and
+// fail to scan a NULL; wrapped, sqlc reads it as interface{} and the repo turns
+// it into a pointer (scaled.OptDec4, dbtime.OptDate).
 func (q *Queries) ListInvestmentsForReport(ctx context.Context, householdID uuid.UUID) ([]ListInvestmentsForReportRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInvestmentsForReport, householdID)
 	if err != nil {
@@ -483,19 +487,19 @@ func (q *Queries) ListInvestmentsForReport(ctx context.Context, householdID uuid
 const listLiabilitiesForReport = `-- name: ListLiabilitiesForReport :many
 SELECT id, display_name, subtype, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM liabilities
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 `
 
 type ListLiabilitiesForReportRow struct {
-	ID              uuid.UUID  `json:"id"`
-	DisplayName     string     `json:"display_name"`
-	Subtype         string     `json:"subtype"`
-	Status          string     `json:"status"`
-	EntryType       string     `json:"entry_type"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TagID           *uuid.UUID `json:"tag_id"`
+	ID              uuid.UUID    `json:"id"`
+	DisplayName     string       `json:"display_name"`
+	Subtype         string       `json:"subtype"`
+	Status          string       `json:"status"`
+	EntryType       string       `json:"entry_type"`
+	OwnershipType   string       `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID   `json:"sole_owner_user_id"`
+	TerminatedAt    *dbtime.Date `json:"terminated_at"`
+	TagID           *uuid.UUID   `json:"tag_id"`
 }
 
 func (q *Queries) ListLiabilitiesForReport(ctx context.Context, householdID uuid.UUID) ([]ListLiabilitiesForReportRow, error) {
@@ -535,15 +539,15 @@ const listLiabilitySnapshotsForReport = `-- name: ListLiabilitySnapshotsForRepor
 SELECT s.liability_id AS position_id, s.year_month, s.amount, s.currency
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE l.household_id = $1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE l.household_id = ?1 AND l.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.liability_id, s.year_month
 `
 
 type ListLiabilitySnapshotsForReportRow struct {
-	PositionID uuid.UUID       `json:"position_id"`
-	YearMonth  time.Time       `json:"year_month"`
-	Amount     decimal.Decimal `json:"amount"`
-	Currency   string          `json:"currency"`
+	PositionID uuid.UUID   `json:"position_id"`
+	YearMonth  dbtime.Date `json:"year_month"`
+	Amount     scaled.Num4 `json:"amount"`
+	Currency   string      `json:"currency"`
 }
 
 func (q *Queries) ListLiabilitySnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListLiabilitySnapshotsForReportRow, error) {
@@ -578,7 +582,7 @@ const listMonthlyReports = `-- name: ListMonthlyReports :many
 
 SELECT id, household_id, year_month, generated_at, nw_total, nw_assets, nw_liabilities, nw_receivables, nw_investments, earned_income_total, earned_income_salary, earned_income_business, earned_income_rental, earned_income_gift, earned_income_tax_refund, earned_income_insurance, earned_income_other, investment_return_total, investment_return_stock, investment_return_mutual_fund, investment_return_bond, investment_return_gold, investment_return_time_deposit, asset_value_change, derived_living_expenses, user_breakdowns, fx_rates_used, stale_positions, missing_fx, earned_income_pension, earned_income_interest, earned_income_total_routine, earned_income_rental_routine, earned_income_pension_routine, earned_income_interest_routine, engine_version, passive_coupon_cash, investment_return_low, investment_return_medium, investment_return_high, investment_value_stock, investment_value_mutual_fund, investment_value_bond, investment_value_gold, investment_value_time_deposit, investment_value_low, investment_value_medium, investment_value_high, investment_placement, write_offs, write_off_positions, unsettled_terminations, tracking_changes, tracking_change_positions
 FROM monthly_reports
-WHERE household_id = $1
+WHERE household_id = ?1
 ORDER BY year_month
 `
 
@@ -674,15 +678,15 @@ const listReceivableSnapshotsForReport = `-- name: ListReceivableSnapshotsForRep
 SELECT s.receivable_id AS position_id, s.year_month, s.amount, s.currency
 FROM receivable_snapshots s
 JOIN receivables rc ON rc.id = s.receivable_id
-WHERE rc.household_id = $1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
+WHERE rc.household_id = ?1 AND rc.deleted_at IS NULL AND s.deleted_at IS NULL
 ORDER BY s.receivable_id, s.year_month
 `
 
 type ListReceivableSnapshotsForReportRow struct {
-	PositionID uuid.UUID       `json:"position_id"`
-	YearMonth  time.Time       `json:"year_month"`
-	Amount     decimal.Decimal `json:"amount"`
-	Currency   string          `json:"currency"`
+	PositionID uuid.UUID   `json:"position_id"`
+	YearMonth  dbtime.Date `json:"year_month"`
+	Amount     scaled.Num4 `json:"amount"`
+	Currency   string      `json:"currency"`
 }
 
 func (q *Queries) ListReceivableSnapshotsForReport(ctx context.Context, householdID uuid.UUID) ([]ListReceivableSnapshotsForReportRow, error) {
@@ -716,18 +720,18 @@ func (q *Queries) ListReceivableSnapshotsForReport(ctx context.Context, househol
 const listReceivablesForReport = `-- name: ListReceivablesForReport :many
 SELECT id, display_name, status, entry_type, ownership_type, sole_owner_user_id, terminated_at, tag_id
 FROM receivables
-WHERE household_id = $1 AND deleted_at IS NULL
+WHERE household_id = ?1 AND deleted_at IS NULL
 `
 
 type ListReceivablesForReportRow struct {
-	ID              uuid.UUID  `json:"id"`
-	DisplayName     string     `json:"display_name"`
-	Status          string     `json:"status"`
-	EntryType       string     `json:"entry_type"`
-	OwnershipType   string     `json:"ownership_type"`
-	SoleOwnerUserID *uuid.UUID `json:"sole_owner_user_id"`
-	TerminatedAt    *time.Time `json:"terminated_at"`
-	TagID           *uuid.UUID `json:"tag_id"`
+	ID              uuid.UUID    `json:"id"`
+	DisplayName     string       `json:"display_name"`
+	Status          string       `json:"status"`
+	EntryType       string       `json:"entry_type"`
+	OwnershipType   string       `json:"ownership_type"`
+	SoleOwnerUserID *uuid.UUID   `json:"sole_owner_user_id"`
+	TerminatedAt    *dbtime.Date `json:"terminated_at"`
+	TagID           *uuid.UUID   `json:"tag_id"`
 }
 
 func (q *Queries) ListReceivablesForReport(ctx context.Context, householdID uuid.UUID) ([]ListReceivablesForReportRow, error) {
@@ -764,50 +768,50 @@ func (q *Queries) ListReceivablesForReport(ctx context.Context, householdID uuid
 
 const maxReportInputUpdatedAt = `-- name: MaxReportInputUpdatedAt :one
 SELECT
-    (SELECT MAX(s.updated_at) FROM asset_snapshots s
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM asset_snapshots s
         JOIN assets a ON a.id = s.asset_id
-        WHERE a.household_id = $1 AND s.year_month <= $2)::timestamptz AS asset_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM liability_snapshots s
+        WHERE a.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS asset_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM liability_snapshots s
         JOIN liabilities l ON l.id = s.liability_id
-        WHERE l.household_id = $1 AND s.year_month <= $2)::timestamptz AS liability_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM receivable_snapshots s
+        WHERE l.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS liability_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM receivable_snapshots s
         JOIN receivables rc ON rc.id = s.receivable_id
-        WHERE rc.household_id = $1 AND s.year_month <= $2)::timestamptz AS receivable_snapshots_at,
-    (SELECT MAX(s.updated_at) FROM investment_snapshots s
+        WHERE rc.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS receivable_snapshots_at,
+    CAST(COALESCE((SELECT MAX(s.updated_at) FROM investment_snapshots s
         JOIN investments i ON i.id = s.investment_id
-        WHERE i.household_id = $1 AND s.year_month <= $2)::timestamptz AS investment_snapshots_at,
-    (SELECT MAX(updated_at) FROM income
-        WHERE household_id = $1 AND date <= $2)::timestamptz AS income_at,
-    (SELECT MAX(t.updated_at) FROM investment_transactions t
+        WHERE i.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS investment_snapshots_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM income
+        WHERE household_id = ?1 AND date <= ?2), '') AS TEXT) AS income_at,
+    CAST(COALESCE((SELECT MAX(t.updated_at) FROM investment_transactions t
         JOIN investments i ON i.id = t.investment_id
-        WHERE i.household_id = $1 AND t.transaction_date <= $2)::timestamptz AS investment_transactions_at,
-    (SELECT MAX(updated_at) FROM fx_rates
-        WHERE household_id = $1 AND year_month <= $2)::timestamptz AS fx_rates_at,
-    (SELECT MAX(updated_at) FROM assets       WHERE household_id = $1)::timestamptz AS assets_at,
-    (SELECT MAX(updated_at) FROM liabilities  WHERE household_id = $1)::timestamptz AS liabilities_at,
-    (SELECT MAX(updated_at) FROM receivables  WHERE household_id = $1)::timestamptz AS receivables_at,
-    (SELECT MAX(updated_at) FROM investments  WHERE household_id = $1)::timestamptz AS investments_at,
-    (SELECT MAX(updated_at) FROM households   WHERE id = $1)::timestamptz AS households_at
+        WHERE i.household_id = ?1 AND t.transaction_date <= ?2), '') AS TEXT) AS investment_transactions_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM fx_rates
+        WHERE household_id = ?1 AND year_month <= ?2), '') AS TEXT) AS fx_rates_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM assets       WHERE household_id = ?1), '') AS TEXT) AS assets_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM liabilities  WHERE household_id = ?1), '') AS TEXT) AS liabilities_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM receivables  WHERE household_id = ?1), '') AS TEXT) AS receivables_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM investments  WHERE household_id = ?1), '') AS TEXT) AS investments_at,
+    CAST(COALESCE((SELECT MAX(updated_at) FROM households   WHERE id = ?1), '') AS TEXT) AS households_at
 `
 
 type MaxReportInputUpdatedAtParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID   `json:"household_id"`
+	YearMonth   dbtime.Date `json:"year_month"`
 }
 
 type MaxReportInputUpdatedAtRow struct {
-	AssetSnapshotsAt         dbtime.Instant `json:"asset_snapshots_at"`
-	LiabilitySnapshotsAt     dbtime.Instant `json:"liability_snapshots_at"`
-	ReceivableSnapshotsAt    dbtime.Instant `json:"receivable_snapshots_at"`
-	InvestmentSnapshotsAt    dbtime.Instant `json:"investment_snapshots_at"`
-	IncomeAt                 dbtime.Instant `json:"income_at"`
-	InvestmentTransactionsAt dbtime.Instant `json:"investment_transactions_at"`
-	FxRatesAt                dbtime.Instant `json:"fx_rates_at"`
-	AssetsAt                 dbtime.Instant `json:"assets_at"`
-	LiabilitiesAt            dbtime.Instant `json:"liabilities_at"`
-	ReceivablesAt            dbtime.Instant `json:"receivables_at"`
-	InvestmentsAt            dbtime.Instant `json:"investments_at"`
-	HouseholdsAt             dbtime.Instant `json:"households_at"`
+	AssetSnapshotsAt         string `json:"asset_snapshots_at"`
+	LiabilitySnapshotsAt     string `json:"liability_snapshots_at"`
+	ReceivableSnapshotsAt    string `json:"receivable_snapshots_at"`
+	InvestmentSnapshotsAt    string `json:"investment_snapshots_at"`
+	IncomeAt                 string `json:"income_at"`
+	InvestmentTransactionsAt string `json:"investment_transactions_at"`
+	FxRatesAt                string `json:"fx_rates_at"`
+	AssetsAt                 string `json:"assets_at"`
+	LiabilitiesAt            string `json:"liabilities_at"`
+	ReceivablesAt            string `json:"receivables_at"`
+	InvestmentsAt            string `json:"investments_at"`
+	HouseholdsAt             string `json:"households_at"`
 }
 
 // Staleness watermark inputs: the newest updated_at of each input that feeds
@@ -864,26 +868,26 @@ INSERT INTO monthly_reports (
     write_offs, write_off_positions, unsettled_terminations,
     tracking_changes, tracking_change_positions
 ) VALUES (
-    $53, $1, $2, $54,
-    $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    $17, $18, $19, $20, $21, $22,
-    $23, $24,
-    $25, $26, $27, $28,
-    $29,
-    $30, $31, $32, $33,
-    $34,
-    $35,
-    $36, $37, $38,
-    $39, $40, $41,
-    $42, $43,
-    $44, $45, $46,
-    $47,
-    $48, $49, $50,
-    $51, $52
+    ?53, ?1, ?2, ?54,
+    ?3, ?4, ?5, ?6, ?7,
+    ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+    ?17, ?18, ?19, ?20, ?21, ?22,
+    ?23, ?24,
+    ?25, ?26, ?27, ?28,
+    ?29,
+    ?30, ?31, ?32, ?33,
+    ?34,
+    ?35,
+    ?36, ?37, ?38,
+    ?39, ?40, ?41,
+    ?42, ?43,
+    ?44, ?45, ?46,
+    ?47,
+    ?48, ?49, ?50,
+    ?51, ?52
 )
 ON CONFLICT (household_id, year_month) DO UPDATE SET
-    generated_at                   = $54,
+    generated_at                   = EXCLUDED.generated_at,
     nw_total                       = EXCLUDED.nw_total,
     nw_assets                      = EXCLUDED.nw_assets,
     nw_liabilities                 = EXCLUDED.nw_liabilities,
@@ -938,60 +942,60 @@ RETURNING id, household_id, year_month, generated_at, nw_total, nw_assets, nw_li
 `
 
 type UpsertMonthlyReportParams struct {
-	HouseholdID                 uuid.UUID        `json:"household_id"`
-	YearMonth                   time.Time        `json:"year_month"`
-	NwTotal                     decimal.Decimal  `json:"nw_total"`
-	NwAssets                    decimal.Decimal  `json:"nw_assets"`
-	NwLiabilities               decimal.Decimal  `json:"nw_liabilities"`
-	NwReceivables               decimal.Decimal  `json:"nw_receivables"`
-	NwInvestments               decimal.Decimal  `json:"nw_investments"`
-	EarnedIncomeTotal           *decimal.Decimal `json:"earned_income_total"`
-	EarnedIncomeSalary          *decimal.Decimal `json:"earned_income_salary"`
-	EarnedIncomeBusiness        *decimal.Decimal `json:"earned_income_business"`
-	EarnedIncomeRental          *decimal.Decimal `json:"earned_income_rental"`
-	EarnedIncomePension         *decimal.Decimal `json:"earned_income_pension"`
-	EarnedIncomeGift            *decimal.Decimal `json:"earned_income_gift"`
-	EarnedIncomeTaxRefund       *decimal.Decimal `json:"earned_income_tax_refund"`
-	EarnedIncomeInsurance       *decimal.Decimal `json:"earned_income_insurance"`
-	EarnedIncomeOther           *decimal.Decimal `json:"earned_income_other"`
-	InvestmentReturnTotal       *decimal.Decimal `json:"investment_return_total"`
-	InvestmentReturnStock       *decimal.Decimal `json:"investment_return_stock"`
-	InvestmentReturnMutualFund  *decimal.Decimal `json:"investment_return_mutual_fund"`
-	InvestmentReturnBond        *decimal.Decimal `json:"investment_return_bond"`
-	InvestmentReturnGold        *decimal.Decimal `json:"investment_return_gold"`
-	InvestmentReturnTimeDeposit *decimal.Decimal `json:"investment_return_time_deposit"`
-	AssetValueChange            *decimal.Decimal `json:"asset_value_change"`
-	DerivedLivingExpenses       *decimal.Decimal `json:"derived_living_expenses"`
-	UserBreakdowns              []byte           `json:"user_breakdowns"`
-	StalePositions              []byte           `json:"stale_positions"`
-	FxRatesUsed                 []byte           `json:"fx_rates_used"`
-	MissingFx                   []byte           `json:"missing_fx"`
-	EarnedIncomeInterest        *decimal.Decimal `json:"earned_income_interest"`
-	EarnedIncomeTotalRoutine    *decimal.Decimal `json:"earned_income_total_routine"`
-	EarnedIncomeRentalRoutine   *decimal.Decimal `json:"earned_income_rental_routine"`
-	EarnedIncomePensionRoutine  *decimal.Decimal `json:"earned_income_pension_routine"`
-	EarnedIncomeInterestRoutine *decimal.Decimal `json:"earned_income_interest_routine"`
-	PassiveCouponCash           *decimal.Decimal `json:"passive_coupon_cash"`
-	EngineVersion               *int32           `json:"engine_version"`
-	InvestmentReturnLow         *decimal.Decimal `json:"investment_return_low"`
-	InvestmentReturnMedium      *decimal.Decimal `json:"investment_return_medium"`
-	InvestmentReturnHigh        *decimal.Decimal `json:"investment_return_high"`
-	InvestmentValueStock        *decimal.Decimal `json:"investment_value_stock"`
-	InvestmentValueMutualFund   *decimal.Decimal `json:"investment_value_mutual_fund"`
-	InvestmentValueBond         *decimal.Decimal `json:"investment_value_bond"`
-	InvestmentValueGold         *decimal.Decimal `json:"investment_value_gold"`
-	InvestmentValueTimeDeposit  *decimal.Decimal `json:"investment_value_time_deposit"`
-	InvestmentValueLow          *decimal.Decimal `json:"investment_value_low"`
-	InvestmentValueMedium       *decimal.Decimal `json:"investment_value_medium"`
-	InvestmentValueHigh         *decimal.Decimal `json:"investment_value_high"`
-	InvestmentPlacement         *decimal.Decimal `json:"investment_placement"`
-	WriteOffs                   *decimal.Decimal `json:"write_offs"`
-	WriteOffPositions           []byte           `json:"write_off_positions"`
-	UnsettledTerminations       []byte           `json:"unsettled_terminations"`
-	TrackingChanges             *decimal.Decimal `json:"tracking_changes"`
-	TrackingChangePositions     []byte           `json:"tracking_change_positions"`
-	NewID                       uuid.UUID        `json:"new_id"`
-	Now                         dbtime.Instant   `json:"now"`
+	HouseholdID                 uuid.UUID      `json:"household_id"`
+	YearMonth                   dbtime.Date    `json:"year_month"`
+	NwTotal                     scaled.Num4    `json:"nw_total"`
+	NwAssets                    scaled.Num4    `json:"nw_assets"`
+	NwLiabilities               scaled.Num4    `json:"nw_liabilities"`
+	NwReceivables               scaled.Num4    `json:"nw_receivables"`
+	NwInvestments               scaled.Num4    `json:"nw_investments"`
+	EarnedIncomeTotal           *scaled.Num4   `json:"earned_income_total"`
+	EarnedIncomeSalary          *scaled.Num4   `json:"earned_income_salary"`
+	EarnedIncomeBusiness        *scaled.Num4   `json:"earned_income_business"`
+	EarnedIncomeRental          *scaled.Num4   `json:"earned_income_rental"`
+	EarnedIncomePension         *scaled.Num4   `json:"earned_income_pension"`
+	EarnedIncomeGift            *scaled.Num4   `json:"earned_income_gift"`
+	EarnedIncomeTaxRefund       *scaled.Num4   `json:"earned_income_tax_refund"`
+	EarnedIncomeInsurance       *scaled.Num4   `json:"earned_income_insurance"`
+	EarnedIncomeOther           *scaled.Num4   `json:"earned_income_other"`
+	InvestmentReturnTotal       *scaled.Num4   `json:"investment_return_total"`
+	InvestmentReturnStock       *scaled.Num4   `json:"investment_return_stock"`
+	InvestmentReturnMutualFund  *scaled.Num4   `json:"investment_return_mutual_fund"`
+	InvestmentReturnBond        *scaled.Num4   `json:"investment_return_bond"`
+	InvestmentReturnGold        *scaled.Num4   `json:"investment_return_gold"`
+	InvestmentReturnTimeDeposit *scaled.Num4   `json:"investment_return_time_deposit"`
+	AssetValueChange            *scaled.Num4   `json:"asset_value_change"`
+	DerivedLivingExpenses       *scaled.Num4   `json:"derived_living_expenses"`
+	UserBreakdowns              dbjson.Text    `json:"user_breakdowns"`
+	StalePositions              dbjson.Text    `json:"stale_positions"`
+	FxRatesUsed                 dbjson.Text    `json:"fx_rates_used"`
+	MissingFx                   dbjson.Text    `json:"missing_fx"`
+	EarnedIncomeInterest        *scaled.Num4   `json:"earned_income_interest"`
+	EarnedIncomeTotalRoutine    *scaled.Num4   `json:"earned_income_total_routine"`
+	EarnedIncomeRentalRoutine   *scaled.Num4   `json:"earned_income_rental_routine"`
+	EarnedIncomePensionRoutine  *scaled.Num4   `json:"earned_income_pension_routine"`
+	EarnedIncomeInterestRoutine *scaled.Num4   `json:"earned_income_interest_routine"`
+	PassiveCouponCash           *scaled.Num4   `json:"passive_coupon_cash"`
+	EngineVersion               *int32         `json:"engine_version"`
+	InvestmentReturnLow         *scaled.Num4   `json:"investment_return_low"`
+	InvestmentReturnMedium      *scaled.Num4   `json:"investment_return_medium"`
+	InvestmentReturnHigh        *scaled.Num4   `json:"investment_return_high"`
+	InvestmentValueStock        *scaled.Num4   `json:"investment_value_stock"`
+	InvestmentValueMutualFund   *scaled.Num4   `json:"investment_value_mutual_fund"`
+	InvestmentValueBond         *scaled.Num4   `json:"investment_value_bond"`
+	InvestmentValueGold         *scaled.Num4   `json:"investment_value_gold"`
+	InvestmentValueTimeDeposit  *scaled.Num4   `json:"investment_value_time_deposit"`
+	InvestmentValueLow          *scaled.Num4   `json:"investment_value_low"`
+	InvestmentValueMedium       *scaled.Num4   `json:"investment_value_medium"`
+	InvestmentValueHigh         *scaled.Num4   `json:"investment_value_high"`
+	InvestmentPlacement         *scaled.Num4   `json:"investment_placement"`
+	WriteOffs                   *scaled.Num4   `json:"write_offs"`
+	WriteOffPositions           dbjson.Text    `json:"write_off_positions"`
+	UnsettledTerminations       dbjson.Text    `json:"unsettled_terminations"`
+	TrackingChanges             *scaled.Num4   `json:"tracking_changes"`
+	TrackingChangePositions     dbjson.Text    `json:"tracking_change_positions"`
+	NewID                       uuid.UUID      `json:"new_id"`
+	Now                         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpsertMonthlyReport(ctx context.Context, arg UpsertMonthlyReportParams) (MonthlyReport, error) {

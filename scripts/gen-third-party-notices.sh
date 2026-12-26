@@ -69,10 +69,39 @@ emit() {
 
   # CSV (module,url,license) for the license-type label; save tree for the
   # full text. Both walk the local module cache — no network once cached.
+  # EXTRA_LICENSED modules carry a license go-licenses cannot classify: its
+  # classifier fails the whole run on them ("cannot find a known open source
+  # license"), so they are ignored there and their LICENSE file is read from the
+  # module cache and added by hand, labelled with the license it is.
+  # modernc.org/mathutil (a modernc.org/sqlite dependency): BSD-3-Clause with the
+  # clause-3 names reworded, so the text does not match the stock one.
+  # The notices describe the shipped image, linux/amd64, wherever this runs:
+  # modernc's libc imports differ per OS (darwin pulls mattn/go-isatty and
+  # ncruces/go-strftime, linux does not), so a Mac and CI would disagree.
+  # go-licenses cannot cross-target (it loses the standard library), so it runs
+  # on the host graph with every host-only module ignored. A module only linux
+  # needs cannot be added from the host: refuse rather than write a short file.
+  mods() { ( cd "$ROOT/backend" && go list -deps -f '{{with .Module}}{{.Path}}{{end}}' ./cmd/balances ) | sort -u; }
+  host_mods="$(mods)"
+  linux_mods="$(GOOS=linux GOARCH=amd64 mods)"
+  linux_only="$(comm -13 <(echo "$host_mods") <(echo "$linux_mods"))"
+  if [ -n "$linux_only" ]; then
+    echo "✗ linux/amd64 needs modules this host's graph lacks; run make licenses on linux (CI):" >&2
+    echo "$linux_only" >&2
+    exit 1
+  fi
+  host_ignores=()
+  while IFS= read -r m; do
+    [ -n "$m" ] && host_ignores+=(--ignore "$m")
+  done < <(comm -23 <(echo "$host_mods") <(echo "$linux_mods"))
   ( cd "$ROOT/backend" && go run github.com/google/go-licenses@"$GO_LICENSES_VERSION" \
-      report ./cmd/balances --ignore "$SELF_MODULE" ) >"$tmp/go.csv" 2>/dev/null
+      report ./cmd/balances --ignore "$SELF_MODULE" --ignore modernc.org/mathutil ${host_ignores[@]+"${host_ignores[@]}"} ) >"$tmp/go.csv" 2>/dev/null
   ( cd "$ROOT/backend" && go run github.com/google/go-licenses@"$GO_LICENSES_VERSION" \
-      save ./cmd/balances --save_path="$tmp/golic" --ignore "$SELF_MODULE" --force ) 2>/dev/null
+      save ./cmd/balances --save_path="$tmp/golic" --ignore "$SELF_MODULE" --ignore modernc.org/mathutil ${host_ignores[@]+"${host_ignores[@]}"} --force ) 2>/dev/null
+  mathutil_dir="$(cd "$ROOT/backend" && go list -m -f '{{.Dir}}' modernc.org/mathutil)"
+  mkdir -p "$tmp/golic/modernc.org/mathutil"
+  cp "$mathutil_dir/LICENSE" "$tmp/golic/modernc.org/mathutil/LICENSE"
+  echo "modernc.org/mathutil,https://gitlab.com/cznic/mathutil/blob/$(basename "$mathutil_dir" | sed 's/.*@//')/LICENSE,BSD-3-Clause" >>"$tmp/go.csv"
 
   ( cd "$tmp/golic" && find . -type f | LC_ALL=C sort ) | while read -r rel; do
     rel="${rel#./}"

@@ -8,9 +8,8 @@ import (
 )
 
 // The two rules a Snapshot write must satisfy before it reaches the database are
-// checked here, in Go, on every engine (ADR-0060 R5). Postgres could tell which
-// constraint fired by its name; SQLite's errors carry none, and the repo never
-// matches a name or a message. The constraints stay in the schema as the
+// checked here, in Go, on every engine (ADR-0060 R5). SQLite's errors carry no
+// constraint name, and the repo never matches a name or a message. The constraints stay in the schema as the
 // backstop: a violation that gets past these checks is a bug or a race, and it
 // is a 500, never a guessed 409 or 400 (dberr classifies it, nothing maps it).
 
@@ -39,10 +38,9 @@ func checkAsOfInMonth(yearMonth time.Time, asOf *time.Time) error {
 // read returned, inside the same transaction as the insert that follows; a row
 // means the month is taken (ErrSnapshotMonthExists, 409), no row means it is
 // free. A soft-deleted Snapshot is not live, so it does not count, which is what
-// lets delete-then-recreate work. On Postgres a concurrent writer can still win
-// the race between this read and the insert; the index then raises, and that
-// is a 500. SQLite's BEGIN IMMEDIATE (the swap) serialises the writers and
-// closes the window.
+// lets delete-then-recreate work. Another writer cannot win the race
+// between this read and the insert: BEGIN IMMEDIATE serialises the writers, so
+// the constraint is only a backstop.
 func monthTaken(op string, err error) error {
 	switch {
 	case err == nil:

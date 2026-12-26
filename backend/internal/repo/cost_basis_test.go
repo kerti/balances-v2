@@ -8,6 +8,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Pure unit tests for the avg-cost ledger helpers shared by the list-screen
@@ -25,9 +27,9 @@ func txn(typ string, date time.Time, amount, quantity *decimal.Decimal) db.Inves
 	return db.InvestmentTransaction{
 		ID:              uuid.New(),
 		TransactionType: typ,
-		TransactionDate: date,
-		Amount:          amount,
-		Quantity:        quantity,
+		TransactionDate: dbtime.NewDate(date),
+		Amount:          scaled.N4Ptr(amount),
+		Quantity:        scaled.N8Ptr(quantity),
 	}
 }
 

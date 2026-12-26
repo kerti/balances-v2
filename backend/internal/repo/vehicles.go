@@ -10,7 +10,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 type Vehicle struct {
@@ -156,7 +158,7 @@ func (r *AssetRepo) UpdateVehicle(ctx context.Context, id uuid.UUID, p UpdateVeh
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -191,7 +193,7 @@ func (r *AssetRepo) UpdateVehicle(ctx context.Context, id uuid.UUID, p UpdateVeh
 		Model:                  p.Model,
 		Year:                   p.Year,
 		PlateNumber:            p.PlateNumber,
-		AnnualDepreciationRate: p.AnnualDepreciationRate,
+		AnnualDepreciationRate: scaled.N8Ptr(p.AnnualDepreciationRate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update vehicle_details: %w", err)
@@ -277,7 +279,7 @@ func (r *AssetRepo) CreateVehicleWithSnapshots(ctx context.Context, p CreateVehi
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -308,7 +310,7 @@ func (r *AssetRepo) CreateVehicleWithSnapshots(ctx context.Context, p CreateVehi
 		Model:                  p.Model,
 		Year:                   p.Year,
 		PlateNumber:            p.PlateNumber,
-		AnnualDepreciationRate: p.AnnualDepreciationRate,
+		AnnualDepreciationRate: scaled.N8Ptr(p.AnnualDepreciationRate),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create vehicle_details: %w", err)
@@ -324,10 +326,10 @@ func (r *AssetRepo) CreateVehicleWithSnapshots(ctx context.Context, p CreateVehi
 	for _, row := range snaps {
 		if _, err := qtx.UpsertAssetSnapshot(ctx, db.UpsertAssetSnapshotParams{
 			ID:          asset.ID,
-			YearMonth:   row.YearMonth,
-			Amount:      row.Amount,
+			YearMonth:   dbtime.NewDate(row.YearMonth),
+			Amount:      scaled.N4(row.Amount),
 			Currency:    row.Currency,
-			AsOfDate:    row.AsOfDate,
+			AsOfDate:    dbtime.DatePtr(row.AsOfDate),
 			Description: row.Description,
 			CreatedBy:   &user,
 			HouseholdID: hid,

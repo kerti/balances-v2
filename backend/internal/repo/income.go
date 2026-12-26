@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // IncomeRepo wraps the generated queries for the Income flow-event entity.
@@ -24,7 +26,7 @@ type IncomeRepo struct {
 }
 
 func NewIncomeRepo(pool *sql.DB, opts ...Option) *IncomeRepo {
-	return &IncomeRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &IncomeRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 type CreateIncomeParams struct {
@@ -56,8 +58,8 @@ func (r *IncomeRepo) CreateIncome(ctx context.Context, p CreateIncomeParams) (*d
 	}
 	row, err := r.q.CreateIncome(ctx, db.CreateIncomeParams{
 		HouseholdID:     hid,
-		Date:            p.Date,
-		Amount:          p.Amount,
+		Date:            dbtime.NewDate(p.Date),
+		Amount:          scaled.N4(p.Amount),
 		Currency:        p.Currency,
 		Category:        p.Category,
 		Description:     p.Description,
@@ -82,7 +84,7 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 	if err != nil {
 		return nil, err
 	}
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create income bulk: begin tx: %w", err)
 	}
@@ -92,8 +94,8 @@ func (r *IncomeRepo) CreateIncomeBulk(ctx context.Context, ps []CreateIncomePara
 	for _, p := range ps {
 		row, err := qtx.CreateIncome(ctx, db.CreateIncomeParams{
 			HouseholdID:     hid,
-			Date:            p.Date,
-			Amount:          p.Amount,
+			Date:            dbtime.NewDate(p.Date),
+			Amount:          scaled.N4(p.Amount),
 			Currency:        p.Currency,
 			Category:        p.Category,
 			Description:     p.Description,
@@ -153,8 +155,8 @@ func (r *IncomeRepo) UpdateIncome(ctx context.Context, id uuid.UUID, p UpdateInc
 	row, err := r.q.UpdateIncome(ctx, db.UpdateIncomeParams{
 		ID:              id,
 		HouseholdID:     hid,
-		Date:            p.Date,
-		Amount:          p.Amount,
+		Date:            dbtime.NewDate(p.Date),
+		Amount:          scaled.N4(p.Amount),
 		Currency:        p.Currency,
 		Category:        p.Category,
 		Description:     p.Description,

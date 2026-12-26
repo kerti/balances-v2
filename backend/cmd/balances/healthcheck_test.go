@@ -30,15 +30,14 @@ func healthzServer(t *testing.T, status int) string {
 }
 
 func TestHealthcheckHealthy(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
-	t.Setenv("PORT", healthzServer(t, http.StatusOK))
+	t.Setenv("BALANCES_PORT", healthzServer(t, http.StatusOK))
 	if err := healthcheckCmd(); err != nil {
 		t.Fatalf("want healthy, got %v", err)
 	}
 }
 
 func TestHealthcheckNonOK(t *testing.T) {
-	t.Setenv("PORT", healthzServer(t, http.StatusServiceUnavailable))
+	t.Setenv("BALANCES_PORT", healthzServer(t, http.StatusServiceUnavailable))
 	err := healthcheckCmd()
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("want a 503 failure, got %v", err)
@@ -60,7 +59,7 @@ func TestHealthcheckConnectionRefused(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	_ = l.Close()
-	t.Setenv("PORT", port)
+	t.Setenv("BALANCES_PORT", port)
 	if err := healthcheckCmd(); err == nil {
 		t.Fatal("want a failure on a closed port")
 	}
@@ -72,6 +71,6 @@ func TestHealthcheckDefaultPortMatchesConfig(t *testing.T) {
 		t.Fatal("config.Config has no Port field")
 	}
 	if got := f.Tag.Get("envDefault"); got != defaultPort {
-		t.Errorf("config's PORT default is %s, healthcheck's is %s", got, defaultPort)
+		t.Errorf("config's BALANCES_PORT default is %s, healthcheck's is %s", got, defaultPort)
 	}
 }

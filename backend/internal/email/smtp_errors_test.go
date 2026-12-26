@@ -96,7 +96,7 @@ func TestSMTPMailer_SendBadGreetingError(t *testing.T) {
 // A relay whose EHLO capabilities omit AUTH must fail loudly when the mailer
 // is configured with credentials — silently sending unauthenticated (or
 // hanging) would either get the message rejected downstream or mask a
-// misconfigured SMTP_USERNAME.
+// misconfigured BALANCES_SMTP_USERNAME.
 func TestSMTPMailer_SendErrorsWhenAuthUnsupported(t *testing.T) {
 	host, port := fakeSMTPServer(t, func(r *bufio.Reader, conn net.Conn) {
 		_, _ = fmt.Fprintf(conn, "220 fake.local ESMTP\r\n")

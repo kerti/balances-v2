@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -97,7 +98,7 @@ func TestCompactedBackupPreservesTerminationUndo(t *testing.T) {
 	}
 
 	live, err := q.GetAssetSnapshotAtMonth(context.Background(), db.GetAssetSnapshotAtMonthParams{
-		AssetID: assetID, YearMonth: feb, HouseholdID: alice.HouseholdID,
+		AssetID: assetID, YearMonth: dbtime.NewDate(feb), HouseholdID: alice.HouseholdID,
 	})
 	if err != nil {
 		t.Fatalf("read close snapshot: %v", err)
@@ -163,7 +164,7 @@ func TestCompactedBackupPreservesTerminationUndo(t *testing.T) {
 		}
 
 		got, err := q.GetAssetSnapshotAtMonth(context.Background(), db.GetAssetSnapshotAtMonthParams{
-			AssetID: assetID, YearMonth: feb, HouseholdID: alice.HouseholdID,
+			AssetID: assetID, YearMonth: dbtime.NewDate(feb), HouseholdID: alice.HouseholdID,
 		})
 		if err != nil {
 			t.Fatalf("read February after undo: %v", err)

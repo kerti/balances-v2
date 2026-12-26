@@ -7,19 +7,17 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
 )
 
 const assignAssetTag = `-- name: AssignAssetTag :execrows
 
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?4, updated_at = ?5
+WHERE id = ?2 AND household_id = ?3 AND deleted_at IS NULL
 `
 
 type AssignAssetTagParams struct {
@@ -51,30 +49,40 @@ func (q *Queries) AssignAssetTag(ctx context.Context, arg AssignAssetTagParams) 
 const assignAssetsTag = `-- name: AssignAssetsTag :execrows
 
 UPDATE assets
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?2, updated_at = ?3
+WHERE household_id = ?4 AND deleted_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
 type AssignAssetsTagParams struct {
 	TagID       *uuid.UUID     `json:"tag_id"`
-	Column2     []uuid.UUID    `json:"column_2"`
-	HouseholdID uuid.UUID      `json:"household_id"`
 	UpdatedBy   *uuid.UUID     `json:"updated_by"`
 	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Ids         []uuid.UUID    `json:"ids"`
 }
 
 // ----- batch assignment (Tags page, #853) ----------------------------------
 // Same guards as the single-item queries above, over a set of ids. The repo
 // runs all four in one transaction and compares each group's row count with
-// the ids it sent, so a foreign or deleted id rolls the whole batch back.
+// the ids it sent, so a foreign or deleted id rolls the whole batch back. The
+// scalars come before the slice: a sqlc.arg written after a sqlc.slice binds to
+// the wrong value with no error (TestQueries_NoArgAfterASlice).
 func (q *Queries) AssignAssetsTag(ctx context.Context, arg AssignAssetsTagParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, assignAssetsTag,
-		arg.TagID,
-		pq.Array(arg.Column2),
-		arg.HouseholdID,
-		arg.UpdatedBy,
-		arg.Now,
-	)
+	query := assignAssetsTag
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TagID)
+	queryParams = append(queryParams, arg.UpdatedBy)
+	queryParams = append(queryParams, arg.Now)
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}
@@ -83,8 +91,8 @@ func (q *Queries) AssignAssetsTag(ctx context.Context, arg AssignAssetsTagParams
 
 const assignInvestmentTag = `-- name: AssignInvestmentTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?4, updated_at = ?5
+WHERE id = ?2 AND household_id = ?3 AND deleted_at IS NULL
 `
 
 type AssignInvestmentTagParams struct {
@@ -111,26 +119,34 @@ func (q *Queries) AssignInvestmentTag(ctx context.Context, arg AssignInvestmentT
 
 const assignInvestmentsTag = `-- name: AssignInvestmentsTag :execrows
 UPDATE investments
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?2, updated_at = ?3
+WHERE household_id = ?4 AND deleted_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
 type AssignInvestmentsTagParams struct {
 	TagID       *uuid.UUID     `json:"tag_id"`
-	Column2     []uuid.UUID    `json:"column_2"`
-	HouseholdID uuid.UUID      `json:"household_id"`
 	UpdatedBy   *uuid.UUID     `json:"updated_by"`
 	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Ids         []uuid.UUID    `json:"ids"`
 }
 
 func (q *Queries) AssignInvestmentsTag(ctx context.Context, arg AssignInvestmentsTagParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, assignInvestmentsTag,
-		arg.TagID,
-		pq.Array(arg.Column2),
-		arg.HouseholdID,
-		arg.UpdatedBy,
-		arg.Now,
-	)
+	query := assignInvestmentsTag
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TagID)
+	queryParams = append(queryParams, arg.UpdatedBy)
+	queryParams = append(queryParams, arg.Now)
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}
@@ -139,26 +155,34 @@ func (q *Queries) AssignInvestmentsTag(ctx context.Context, arg AssignInvestment
 
 const assignLiabilitiesTag = `-- name: AssignLiabilitiesTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?2, updated_at = ?3
+WHERE household_id = ?4 AND deleted_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
 type AssignLiabilitiesTagParams struct {
 	TagID       *uuid.UUID     `json:"tag_id"`
-	Column2     []uuid.UUID    `json:"column_2"`
-	HouseholdID uuid.UUID      `json:"household_id"`
 	UpdatedBy   *uuid.UUID     `json:"updated_by"`
 	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Ids         []uuid.UUID    `json:"ids"`
 }
 
 func (q *Queries) AssignLiabilitiesTag(ctx context.Context, arg AssignLiabilitiesTagParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, assignLiabilitiesTag,
-		arg.TagID,
-		pq.Array(arg.Column2),
-		arg.HouseholdID,
-		arg.UpdatedBy,
-		arg.Now,
-	)
+	query := assignLiabilitiesTag
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TagID)
+	queryParams = append(queryParams, arg.UpdatedBy)
+	queryParams = append(queryParams, arg.Now)
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}
@@ -167,8 +191,8 @@ func (q *Queries) AssignLiabilitiesTag(ctx context.Context, arg AssignLiabilitie
 
 const assignLiabilityTag = `-- name: AssignLiabilityTag :execrows
 UPDATE liabilities
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?4, updated_at = ?5
+WHERE id = ?2 AND household_id = ?3 AND deleted_at IS NULL
 `
 
 type AssignLiabilityTagParams struct {
@@ -195,8 +219,8 @@ func (q *Queries) AssignLiabilityTag(ctx context.Context, arg AssignLiabilityTag
 
 const assignReceivableTag = `-- name: AssignReceivableTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = $2 AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?4, updated_at = ?5
+WHERE id = ?2 AND household_id = ?3 AND deleted_at IS NULL
 `
 
 type AssignReceivableTagParams struct {
@@ -223,26 +247,34 @@ func (q *Queries) AssignReceivableTag(ctx context.Context, arg AssignReceivableT
 
 const assignReceivablesTag = `-- name: AssignReceivablesTag :execrows
 UPDATE receivables
-SET tag_id = $1, updated_by = $4, updated_at = $5
-WHERE id = ANY($2::uuid[]) AND household_id = $3 AND deleted_at IS NULL
+SET tag_id = ?1, updated_by = ?2, updated_at = ?3
+WHERE household_id = ?4 AND deleted_at IS NULL AND id IN (/*SLICE:ids*/?)
 `
 
 type AssignReceivablesTagParams struct {
 	TagID       *uuid.UUID     `json:"tag_id"`
-	Column2     []uuid.UUID    `json:"column_2"`
-	HouseholdID uuid.UUID      `json:"household_id"`
 	UpdatedBy   *uuid.UUID     `json:"updated_by"`
 	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Ids         []uuid.UUID    `json:"ids"`
 }
 
 func (q *Queries) AssignReceivablesTag(ctx context.Context, arg AssignReceivablesTagParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, assignReceivablesTag,
-		arg.TagID,
-		pq.Array(arg.Column2),
-		arg.HouseholdID,
-		arg.UpdatedBy,
-		arg.Now,
-	)
+	query := assignReceivablesTag
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TagID)
+	queryParams = append(queryParams, arg.UpdatedBy)
+	queryParams = append(queryParams, arg.Now)
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}
@@ -251,7 +283,7 @@ func (q *Queries) AssignReceivablesTag(ctx context.Context, arg AssignReceivable
 
 const clearAssetTag = `-- name: ClearAssetTag :exec
 
-UPDATE assets SET tag_id = NULL WHERE tag_id = $1 AND household_id = $2
+UPDATE assets SET tag_id = NULL WHERE tag_id = ?1 AND household_id = ?2
 `
 
 type ClearAssetTagParams struct {
@@ -268,7 +300,7 @@ func (q *Queries) ClearAssetTag(ctx context.Context, arg ClearAssetTagParams) er
 }
 
 const clearInvestmentTag = `-- name: ClearInvestmentTag :exec
-UPDATE investments SET tag_id = NULL WHERE tag_id = $1 AND household_id = $2
+UPDATE investments SET tag_id = NULL WHERE tag_id = ?1 AND household_id = ?2
 `
 
 type ClearInvestmentTagParams struct {
@@ -282,7 +314,7 @@ func (q *Queries) ClearInvestmentTag(ctx context.Context, arg ClearInvestmentTag
 }
 
 const clearLiabilityTag = `-- name: ClearLiabilityTag :exec
-UPDATE liabilities SET tag_id = NULL WHERE tag_id = $1 AND household_id = $2
+UPDATE liabilities SET tag_id = NULL WHERE tag_id = ?1 AND household_id = ?2
 `
 
 type ClearLiabilityTagParams struct {
@@ -296,7 +328,7 @@ func (q *Queries) ClearLiabilityTag(ctx context.Context, arg ClearLiabilityTagPa
 }
 
 const clearReceivableTag = `-- name: ClearReceivableTag :exec
-UPDATE receivables SET tag_id = NULL WHERE tag_id = $1 AND household_id = $2
+UPDATE receivables SET tag_id = NULL WHERE tag_id = ?1 AND household_id = ?2
 `
 
 type ClearReceivableTagParams struct {
@@ -313,7 +345,7 @@ const createTag = `-- name: CreateTag :one
 INSERT INTO tags (
     id, household_id, name, color, created_by, updated_by, created_at, updated_at
 ) VALUES (
-    $5, $1, $2, $3, $4, $4, $6, $6
+    ?5, ?1, ?2, ?3, ?4, ?4, ?6, ?6
 )
 RETURNING id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 `
@@ -354,7 +386,7 @@ func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (Tag, erro
 const getTagByID = `-- name: GetTagByID :one
 SELECT id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 FROM tags
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type GetTagByIDParams struct {
@@ -382,102 +414,102 @@ func (q *Queries) GetTagByID(ctx context.Context, arg GetTagByIDParams) (Tag, er
 const listTaggableItemsByHousehold = `-- name: ListTaggableItemsByHousehold :many
 
 SELECT grp, id, subtype, display_name, tag_id, currency, amount, has_value, terminated_at FROM (
-    SELECT 'asset'::text AS grp, a.id AS id, a.subtype AS subtype, a.display_name AS display_name,
+    SELECT CAST('asset' AS TEXT) AS grp, a.id AS id, a.subtype AS subtype, a.display_name AS display_name,
            a.tag_id AS tag_id,
-           COALESCE((SELECT s.currency FROM asset_snapshots s
+           CAST(COALESCE((SELECT s.currency FROM asset_snapshots s
               WHERE s.asset_id = a.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), '')::text AS currency,
-           COALESCE((SELECT s.amount FROM asset_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), '') AS TEXT) AS currency,
+           CAST(COALESCE((SELECT s.amount FROM asset_snapshots s
               WHERE s.asset_id = a.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric AS amount,
-           EXISTS (SELECT 1 FROM asset_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), 0) AS INTEGER) AS amount,
+           CAST(EXISTS (SELECT 1 FROM asset_snapshots s
                   WHERE s.asset_id = a.id AND s.deleted_at IS NULL
-                    AND s.year_month <= $2::date)::boolean AS has_value,
+                    AND s.year_month <= ?2) AS BOOLEAN) AS has_value,
            a.terminated_at AS terminated_at
     FROM assets a
-    WHERE a.household_id = $1 AND a.deleted_at IS NULL
-      AND (a.terminated_at IS NULL OR a.terminated_at >= $2::date)
+    WHERE a.household_id = ?1 AND a.deleted_at IS NULL
+      AND (a.terminated_at IS NULL OR a.terminated_at >= ?2)
 
     UNION ALL
 
-    SELECT 'liability'::text, l.id, l.subtype, l.display_name,
+    SELECT 'liability', l.id, l.subtype, l.display_name,
            l.tag_id,
-           COALESCE((SELECT s.currency FROM liability_snapshots s
+           CAST(COALESCE((SELECT s.currency FROM liability_snapshots s
               WHERE s.liability_id = l.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), '')::text,
-           COALESCE((SELECT s.amount FROM liability_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), '') AS TEXT),
+           CAST(COALESCE((SELECT s.amount FROM liability_snapshots s
               WHERE s.liability_id = l.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
-           EXISTS (SELECT 1 FROM liability_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), 0) AS INTEGER),
+           CAST(EXISTS (SELECT 1 FROM liability_snapshots s
                   WHERE s.liability_id = l.id AND s.deleted_at IS NULL
-                    AND s.year_month <= $2::date)::boolean,
+                    AND s.year_month <= ?2) AS BOOLEAN),
            l.terminated_at
     FROM liabilities l
-    WHERE l.household_id = $1 AND l.deleted_at IS NULL
-      AND (l.terminated_at IS NULL OR l.terminated_at >= $2::date)
+    WHERE l.household_id = ?1 AND l.deleted_at IS NULL
+      AND (l.terminated_at IS NULL OR l.terminated_at >= ?2)
 
     UNION ALL
 
-    SELECT 'receivable'::text, r.id, 'receivable'::text, r.display_name,
+    SELECT 'receivable', r.id, 'receivable', r.display_name,
            r.tag_id,
-           COALESCE((SELECT s.currency FROM receivable_snapshots s
+           CAST(COALESCE((SELECT s.currency FROM receivable_snapshots s
               WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), '')::text,
-           COALESCE((SELECT s.amount FROM receivable_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), '') AS TEXT),
+           CAST(COALESCE((SELECT s.amount FROM receivable_snapshots s
               WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
-           EXISTS (SELECT 1 FROM receivable_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), 0) AS INTEGER),
+           CAST(EXISTS (SELECT 1 FROM receivable_snapshots s
                   WHERE s.receivable_id = r.id AND s.deleted_at IS NULL
-                    AND s.year_month <= $2::date)::boolean,
+                    AND s.year_month <= ?2) AS BOOLEAN),
            r.terminated_at
     FROM receivables r
-    WHERE r.household_id = $1 AND r.deleted_at IS NULL
-      AND (r.terminated_at IS NULL OR r.terminated_at >= $2::date)
+    WHERE r.household_id = ?1 AND r.deleted_at IS NULL
+      AND (r.terminated_at IS NULL OR r.terminated_at >= ?2)
 
     UNION ALL
 
-    SELECT 'investment'::text, i.id, i.subtype, i.display_name,
+    SELECT 'investment', i.id, i.subtype, i.display_name,
            i.tag_id,
-           COALESCE((SELECT s.currency FROM investment_snapshots s
+           CAST(COALESCE((SELECT s.currency FROM investment_snapshots s
               WHERE s.investment_id = i.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), '')::text,
-           COALESCE((SELECT s.amount FROM investment_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), '') AS TEXT),
+           CAST(COALESCE((SELECT s.amount FROM investment_snapshots s
               WHERE s.investment_id = i.id AND s.deleted_at IS NULL
-                AND s.year_month <= $2::date
-              ORDER BY s.year_month DESC LIMIT 1), 0)::numeric,
-           EXISTS (SELECT 1 FROM investment_snapshots s
+                AND s.year_month <= ?2
+              ORDER BY s.year_month DESC LIMIT 1), 0) AS INTEGER),
+           CAST(EXISTS (SELECT 1 FROM investment_snapshots s
                   WHERE s.investment_id = i.id AND s.deleted_at IS NULL
-                    AND s.year_month <= $2::date)::boolean,
+                    AND s.year_month <= ?2) AS BOOLEAN),
            i.terminated_at
     FROM investments i
-    WHERE i.household_id = $1 AND i.deleted_at IS NULL
-      AND (i.terminated_at IS NULL OR i.terminated_at >= $2::date)
+    WHERE i.household_id = ?1 AND i.deleted_at IS NULL
+      AND (i.terminated_at IS NULL OR i.terminated_at >= ?2)
 ) items
-ORDER BY lower(display_name) COLLATE "C", id
+ORDER BY display_name COLLATE NOCASE, id
 `
 
 type ListTaggableItemsByHouseholdParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	MonthStart  time.Time `json:"month_start"`
+	HouseholdID uuid.UUID   `json:"household_id"`
+	MonthStart  dbtime.Date `json:"month_start"`
 }
 
 type ListTaggableItemsByHouseholdRow struct {
-	Grp          string          `json:"grp"`
-	ID           uuid.UUID       `json:"id"`
-	Subtype      string          `json:"subtype"`
-	DisplayName  string          `json:"display_name"`
-	TagID        *uuid.UUID      `json:"tag_id"`
-	Currency     string          `json:"currency"`
-	Amount       decimal.Decimal `json:"amount"`
-	HasValue     bool            `json:"has_value"`
-	TerminatedAt *time.Time      `json:"terminated_at"`
+	Grp          string       `json:"grp"`
+	ID           uuid.UUID    `json:"id"`
+	Subtype      string       `json:"subtype"`
+	DisplayName  string       `json:"display_name"`
+	TagID        *uuid.UUID   `json:"tag_id"`
+	Currency     string       `json:"currency"`
+	Amount       int64        `json:"amount"`
+	HasValue     bool         `json:"has_value"`
+	TerminatedAt *dbtime.Date `json:"terminated_at"`
 }
 
 // ----- taggable items (Tags page expand + picker) ---------------------------
@@ -527,8 +559,8 @@ func (q *Queries) ListTaggableItemsByHousehold(ctx context.Context, arg ListTagg
 const listTagsByHousehold = `-- name: ListTagsByHousehold :many
 SELECT id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 FROM tags
-WHERE household_id = $1 AND deleted_at IS NULL
-ORDER BY lower(name) COLLATE "C", id
+WHERE household_id = ?1 AND deleted_at IS NULL
+ORDER BY name COLLATE NOCASE, id
 `
 
 func (q *Queries) ListTagsByHousehold(ctx context.Context, householdID uuid.UUID) ([]Tag, error) {
@@ -566,10 +598,10 @@ func (q *Queries) ListTagsByHousehold(ctx context.Context, householdID uuid.UUID
 
 const softDeleteTag = `-- name: SoftDeleteTag :execrows
 UPDATE tags
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 `
 
 type SoftDeleteTagParams struct {
@@ -594,11 +626,11 @@ func (q *Queries) SoftDeleteTag(ctx context.Context, arg SoftDeleteTagParams) (i
 
 const updateTag = `-- name: UpdateTag :one
 UPDATE tags
-SET name       = $3,
-    color      = $4,
-    updated_by = $5,
-    updated_at = $6
-WHERE id = $1 AND household_id = $2 AND deleted_at IS NULL
+SET name       = ?3,
+    color      = ?4,
+    updated_by = ?5,
+    updated_at = ?6
+WHERE id = ?1 AND household_id = ?2 AND deleted_at IS NULL
 RETURNING id, household_id, name, color, created_by, created_at, updated_by, updated_at, deleted_at
 `
 

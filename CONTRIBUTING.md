@@ -17,7 +17,7 @@ Prerequisites: Docker (OrbStack on macOS), Go 1.27.4+, Node 26+ (`.nvmrc` pins i
 
 ```sh
 make setup                 # first clone: git hooks + frontend deps + seed .env
-make up                    # Postgres + Mailpit
+make up                    # Mailpit (the database is a SQLite file)
 make backend-migrate-up
 make backend-run           # API :16711  (terminal 1)
 make frontend-dev          # open :16710 (terminal 2)

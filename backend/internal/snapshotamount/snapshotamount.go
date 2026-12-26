@@ -15,7 +15,7 @@ const scale = 4
 
 // QuantityPrice is quantity × price_per_unit, rounded half away from zero to 4
 // places once, here. The exact product has up to 12 places (8 + 4); rounding it
-// explicitly keeps Postgres from doing it silently on insert, and the frontend's
+// explicitly keeps the database from doing it silently on insert (a scaled integer would refuse the extra places), and the frontend's
 // lib/decimal multiply mirrors this so the dialog previews what is stored.
 func QuantityPrice(quantity, pricePerUnit decimal.Decimal) decimal.Decimal {
 	return quantity.Mul(pricePerUnit).Round(scale)

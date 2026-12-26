@@ -73,7 +73,7 @@ func TestIncomeRepo_TenancyIsolation(t *testing.T) {
 
 	t.Run("bob update returns ErrNotFound", func(t *testing.T) {
 		_, err := r.UpdateIncome(bobCtx, aliceIncome.ID, repo.UpdateIncomeParams{
-			Date:          aliceIncome.Date,
+			Date:          aliceIncome.Date.Time,
 			Amount:        decimal.NewFromInt(1),
 			Currency:      "IDR",
 			Category:      "gift",
@@ -114,7 +114,7 @@ func TestIncomeRepo_TenancyIsolation(t *testing.T) {
 
 	t.Run("alice update persists new amount, category, and regularity", func(t *testing.T) {
 		updated, err := r.UpdateIncome(aliceCtx, aliceIncome.ID, repo.UpdateIncomeParams{
-			Date:            aliceIncome.Date,
+			Date:            aliceIncome.Date.Time,
 			Amount:          decimal.NewFromInt(16_000_000),
 			Currency:        "IDR",
 			Category:        "business_income",

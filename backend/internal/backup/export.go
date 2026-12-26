@@ -14,6 +14,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 )
@@ -74,7 +75,7 @@ type RestoreNotifier interface {
 func New(pool *sql.DB, instanceURL string, sessions SessionIssuer, notifier RestoreNotifier, authLocalEnabled bool, demo DemoConfig) *Handlers {
 	return &Handlers{
 		pool:             pool,
-		q:                db.New(pool),
+		q:                dbtx.NewQueries(pool),
 		instance:         instanceURL,
 		sessions:         sessions,
 		notifier:         notifier,

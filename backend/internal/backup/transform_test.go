@@ -15,6 +15,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -30,7 +31,7 @@ import (
 // transform in `transforms` *and* a frozen golden vN fixture under
 // testdata/golden/. To mint a new golden, run:
 //
-//	MINT_GOLDEN=1 go test ./internal/backup/ -run TestMintGoldenFixture
+//	BALANCES_MINT_GOLDEN=1 go test ./internal/backup/ -run TestMintGoldenFixture
 //
 // then commit the written file. The minted file is frozen — never regenerate an
 // existing golden to "fix" a format change; that defeats the guard. Add a new
@@ -91,7 +92,7 @@ func TestSyntheticV1ToV2Transform(t *testing.T) {
 func TestGoldenFixturesStillParse(t *testing.T) {
 	files := goldenFiles(t)
 	if len(files) == 0 {
-		t.Fatalf("no golden fixtures in %s — mint one with MINT_GOLDEN=1 (see TestMintGoldenFixture)", goldenDir)
+		t.Fatalf("no golden fixtures in %s — mint one with BALANCES_MINT_GOLDEN=1 (see TestMintGoldenFixture)", goldenDir)
 	}
 	for _, f := range files {
 		t.Run(filepath.Base(f), func(t *testing.T) {
@@ -153,7 +154,7 @@ func TestV2ToV3BackfillsAssumedInflation(t *testing.T) {
 	}
 
 	set := &Envelope{Household: HouseholdData{
-		Household: db.Household{AssumedAnnualInflation: decimal.RequireFromString("2")},
+		Household: db.Household{AssumedAnnualInflation: scaled.N4(decimal.RequireFromString("2"))},
 	}}
 	if err := transforms[2](set); err != nil {
 		t.Fatalf("transforms[2]: %v", err)
@@ -257,7 +258,7 @@ func readAnyGolden(t *testing.T) []byte {
 	t.Helper()
 	files := goldenFiles(t)
 	if len(files) == 0 {
-		t.Skipf("no golden fixtures in %s — mint one with MINT_GOLDEN=1 (see TestMintGoldenFixture)", goldenDir)
+		t.Skipf("no golden fixtures in %s — mint one with BALANCES_MINT_GOLDEN=1 (see TestMintGoldenFixture)", goldenDir)
 	}
 	raw, err := os.ReadFile(files[0])
 	if err != nil {
@@ -267,13 +268,13 @@ func readAnyGolden(t *testing.T) []byte {
 }
 
 // TestMintGoldenFixture mints the frozen v1 golden from the live export encoder.
-// It is gated behind MINT_GOLDEN so it never runs (or needs a DB) in CI — it is
+// It is gated behind BALANCES_MINT_GOLDEN so it never runs (or needs a DB) in CI — it is
 // tooling, run by hand when intentionally adding a golden for a new format
 // version. It seeds a realistic household, exports it full-fidelity, and writes
 // the gzip artifact under testdata/golden/ for committing.
 func TestMintGoldenFixture(t *testing.T) {
-	if os.Getenv("MINT_GOLDEN") == "" {
-		t.Skip("set MINT_GOLDEN=1 to (re)mint a golden fixture")
+	if os.Getenv("BALANCES_MINT_GOLDEN") == "" {
+		t.Skip("set BALANCES_MINT_GOLDEN=1 to (re)mint a golden fixture")
 	}
 	tdb := testutil.NewTestDB(t)
 	q := db.New(tdb.Pool)
@@ -332,18 +333,18 @@ func TestV4ToV5LinksDisplacedSnapshots(t *testing.T) {
 		Household: HouseholdData{
 			AssetSnapshots: []db.AssetSnapshot{
 				// The pair: a 25 archived at the flip, and the 0 that replaced it.
-				{ID: displace, AssetID: asset, YearMonth: feb, Amount: decimal.RequireFromString("25"),
+				{ID: displace, AssetID: asset, YearMonth: dbtime.NewDate(feb), Amount: scaled.N4(decimal.RequireFromString("25")),
 					CreatedAt: ts("2026-02-01T00:00:00Z"), DeletedAt: ts(flip)},
-				{ID: closeRow, AssetID: asset, YearMonth: feb, Amount: decimal.Zero, CreatedAt: ts(flip)},
+				{ID: closeRow, AssetID: asset, YearMonth: dbtime.NewDate(feb), Amount: scaled.N4(decimal.Zero), CreatedAt: ts(flip)},
 				// A snapshot the user deleted by hand, months from any flip.
-				{ID: handGone, AssetID: asset, YearMonth: mar, Amount: decimal.RequireFromString("30"),
+				{ID: handGone, AssetID: asset, YearMonth: dbtime.NewDate(mar), Amount: scaled.N4(decimal.RequireFromString("30")),
 					CreatedAt: ts("2026-03-01T00:00:00Z"), DeletedAt: ts("2026-06-09T08:00:00Z")},
 				// A close row at that month whose created_at matches nothing.
-				{ID: marClose, AssetID: asset, YearMonth: mar, Amount: decimal.Zero,
+				{ID: marClose, AssetID: asset, YearMonth: dbtime.NewDate(mar), Amount: scaled.N4(decimal.Zero),
 					CreatedAt: ts("2026-07-01T00:00:00Z")},
 				// An earlier cycle's close row, archived at the same instant as
 				// marClose was written: a timestamp match, but a 0 to restore.
-				{ID: staleZero, AssetID: asset, YearMonth: mar, Amount: decimal.Zero,
+				{ID: staleZero, AssetID: asset, YearMonth: dbtime.NewDate(mar), Amount: scaled.N4(decimal.Zero),
 					CreatedAt: ts("2026-05-01T00:00:00Z"), DeletedAt: ts("2026-07-01T00:00:00Z")},
 			},
 		},

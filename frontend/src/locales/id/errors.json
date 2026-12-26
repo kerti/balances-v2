@@ -136,7 +136,7 @@
       "vehicle_type": "Jenis kendaraan",
       "year_month": "Bulan"
     },
-    "RESTORE_STRANDS_LOCAL_MEMBERS": "Cadangan ini memiliki anggota yang masuk dengan kata sandi, tetapi masuk dengan kata sandi dimatikan di sini. Aktifkan AUTH_LOCAL_ENABLED sebelum memulihkan, atau anggota tersebut tidak akan dapat masuk.",
+    "RESTORE_STRANDS_LOCAL_MEMBERS": "Cadangan ini memiliki anggota yang masuk dengan kata sandi, tetapi masuk dengan kata sandi dimatikan di sini. Aktifkan BALANCES_AUTH_LOCAL_ENABLED sebelum memulihkan, atau anggota tersebut tidak akan dapat masuk.",
     "VALIDATION": "{{field}} {{rule}}.",
     "VALIDATION_RULE": {
       "required": "wajib diisi",

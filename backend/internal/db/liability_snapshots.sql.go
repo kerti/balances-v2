@@ -7,25 +7,21 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const cascadeRestoreLiabilitySnapshots = `-- name: CascadeRestoreLiabilitySnapshots :execrows
-UPDATE liability_snapshots s
+UPDATE liability_snapshots
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-FROM liabilities p
-WHERE s.liability_id = $1
-  AND s.liability_id = p.id
-  AND p.household_id = $2
-  AND p.deleted_at IS NOT NULL
-  AND s.deleted_at = p.deleted_at
+    updated_by = ?3,
+    updated_at = ?4
+WHERE liability_snapshots.liability_id = ?1
+  AND EXISTS (SELECT 1 FROM liabilities p
+              WHERE p.id = liability_snapshots.liability_id AND p.household_id = ?2 AND p.deleted_at IS NOT NULL AND p.deleted_at = liability_snapshots.deleted_at)
 `
 
 type CascadeRestoreLiabilitySnapshotsParams struct {
@@ -55,16 +51,15 @@ func (q *Queries) CascadeRestoreLiabilitySnapshots(ctx context.Context, arg Casc
 }
 
 const cascadeSoftDeleteLiabilitySnapshots = `-- name: CascadeSoftDeleteLiabilitySnapshots :execrows
-UPDATE liability_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM liabilities l
-WHERE s.liability_id = $1
-  AND s.liability_id = l.id
-  AND l.household_id = $2
-  AND l.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE liability_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE liability_snapshots.liability_id = ?1
+  AND liability_snapshots.deleted_at IS NULL
+  AND liability_snapshots.liability_id IN (
+      SELECT l.id FROM liabilities l
+      WHERE l.household_id = ?2 AND l.deleted_at IS NULL)
 `
 
 type CascadeSoftDeleteLiabilitySnapshotsParams struct {
@@ -75,7 +70,7 @@ type CascadeSoftDeleteLiabilitySnapshotsParams struct {
 }
 
 // CascadeSoftDeleteLiabilitySnapshots tombstones every live snapshot of one
-// liability — see CascadeSoftDeleteAssetSnapshots for the ordering contract
+// liability - see CascadeSoftDeleteAssetSnapshots for the ordering contract
 // and why the already-deleted child is left alone (INV-SOFT-DELETE-05).
 func (q *Queries) CascadeSoftDeleteLiabilitySnapshots(ctx context.Context, arg CascadeSoftDeleteLiabilitySnapshotsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, cascadeSoftDeleteLiabilitySnapshots,
@@ -92,32 +87,31 @@ func (q *Queries) CascadeSoftDeleteLiabilitySnapshots(ctx context.Context, arg C
 
 const createLiabilitySnapshot = `-- name: CreateLiabilitySnapshot :one
 
-WITH owned_liability AS (
-    SELECT l.id AS lid
-    FROM liabilities l
-    WHERE l.id = $1 AND l.household_id = $11::uuid AND l.deleted_at IS NULL
-)
 INSERT INTO liability_snapshots (
     id, liability_id, year_month, amount, currency, as_of_date, description,
     created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT $8, owned_liability.lid, $2, $3, $4, $5, $6, $7, $7, $9, $10, $10
-FROM owned_liability
+SELECT ?8, owned_liability.lid, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?9, ?10, ?10
+FROM (
+    SELECT l.id AS lid
+    FROM liabilities l
+    WHERE l.id = ?1 AND l.household_id = ?11 AND l.deleted_at IS NULL
+) AS owned_liability
 RETURNING id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateLiabilitySnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
-	Now         dbtime.Instant  `json:"now"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID      `json:"id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Supersedes  *uuid.UUID     `json:"supersedes"`
+	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 // All snapshot queries verify the parent liability belongs to the requesting
@@ -160,7 +154,7 @@ func (q *Queries) CreateLiabilitySnapshot(ctx context.Context, arg CreateLiabili
 const getLiabilityForImport = `-- name: GetLiabilityForImport :one
 SELECT l.display_name, l.native_currency
 FROM liabilities l
-WHERE l.id = $1 AND l.household_id = $2 AND l.deleted_at IS NULL
+WHERE l.id = ?1 AND l.household_id = ?2 AND l.deleted_at IS NULL
 `
 
 type GetLiabilityForImportParams struct {
@@ -188,8 +182,8 @@ const getLiabilitySnapshotAnyState = `-- name: GetLiabilitySnapshotAnyState :one
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM liability_snapshots s
 JOIN liabilities p ON p.id = s.liability_id
-WHERE s.id = $1
-  AND p.household_id = $2
+WHERE s.id = ?1
+  AND p.household_id = ?2
 `
 
 type GetLiabilitySnapshotAnyStateParams struct {
@@ -226,20 +220,20 @@ const getLiabilitySnapshotAtMonth = `-- name: GetLiabilitySnapshotAtMonth :one
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE s.liability_id = $1
-  AND s.year_month = $2::date
-  AND l.household_id = $3::uuid
+WHERE s.liability_id = ?1
+  AND s.year_month = ?2
+  AND l.household_id = ?3
   AND l.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
 
 type GetLiabilitySnapshotAtMonthParams struct {
-	LiabilityID uuid.UUID `json:"liability_id"`
-	YearMonth   time.Time `json:"year_month"`
-	HouseholdID uuid.UUID `json:"household_id"`
+	LiabilityID uuid.UUID   `json:"liability_id"`
+	YearMonth   dbtime.Date `json:"year_month"`
+	HouseholdID uuid.UUID   `json:"household_id"`
 }
 
-// Close-snapshot displacement (ADR-0052 §2) — see asset_snapshots.sql for the
+// Close-snapshot displacement (ADR-0052 section 2) - see asset_snapshots.sql for the
 // mechanism and the reasoning behind each guard.
 func (q *Queries) GetLiabilitySnapshotAtMonth(ctx context.Context, arg GetLiabilitySnapshotAtMonthParams) (LiabilitySnapshot, error) {
 	row := q.db.QueryRowContext(ctx, getLiabilitySnapshotAtMonth, arg.LiabilityID, arg.YearMonth, arg.HouseholdID)
@@ -266,8 +260,8 @@ const getLiabilitySnapshotByID = `-- name: GetLiabilitySnapshotByID :one
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE s.id = $1
-  AND l.household_id = $2
+WHERE s.id = ?1
+  AND l.household_id = ?2
   AND l.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
@@ -301,15 +295,15 @@ func (q *Queries) GetLiabilitySnapshotByID(ctx context.Context, arg GetLiability
 const listEligibleLiabilitiesForMonth = `-- name: ListEligibleLiabilitiesForMonth :many
 SELECT id, display_name, native_currency, subtype, ownership_type, sole_owner_user_id
 FROM liabilities
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, lower(display_name) COLLATE "C", id
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
+ORDER BY subtype, display_name COLLATE NOCASE, id
 `
 
 type ListEligibleLiabilitiesForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 type ListEligibleLiabilitiesForMonthRow struct {
@@ -359,21 +353,21 @@ func (q *Queries) ListEligibleLiabilitiesForMonth(ctx context.Context, arg ListE
 const listEligibleLiabilityIDsForMonth = `-- name: ListEligibleLiabilityIDsForMonth :many
 SELECT id
 FROM liabilities
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
 `
 
 type ListEligibleLiabilityIDsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 // ListEligibleLiabilityIDsForMonth returns the ids of the household's
 // liabilities that may legitimately hold a snapshot for the given target month
 // (ADR-0046 month-aware eligibility): owned, not deleted, and either still
 // active or terminated in the target month or later. A liability terminated
-// *before* the target month never appears — its forward contribution is already
+// *before* the target month never appears - its forward contribution is already
 // frozen by the carry-forward rule. No created_at guard, for the same reason as
 // the Asset entry list: created_at is a record timestamp, not economic
 // existence, and gating on it would block legitimate backfill/onboarding.
@@ -406,8 +400,8 @@ FROM (
     SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM liability_snapshots s
     JOIN liabilities l ON l.id = s.liability_id
-    WHERE l.household_id = $1::uuid
-      AND s.liability_id = ANY($2::uuid[])
+    WHERE l.household_id = ?1
+      AND s.liability_id IN (/*SLICE:liability_ids*/?)
       AND s.deleted_at IS NULL
 ) ranked
 WHERE rn = 1
@@ -421,7 +415,18 @@ type ListLatestLiabilitySnapshotsByLiabilityIDsParams struct {
 
 // Batch fetch of the most-recent snapshot per liability, for list views.
 func (q *Queries) ListLatestLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLatestLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, pq.Array(arg.LiabilityIds))
+	query := listLatestLiabilitySnapshotsByLiabilityIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.LiabilityIds) > 0 {
+		for _, v := range arg.LiabilityIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", strings.Repeat(",?", len(arg.LiabilityIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -464,10 +469,10 @@ FROM (
            ROW_NUMBER() OVER (PARTITION BY s.liability_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM liability_snapshots s
     JOIN liabilities l ON l.id = s.liability_id
-    WHERE l.household_id = $1::uuid
+    WHERE l.household_id = ?1
       AND s.deleted_at IS NULL
-      AND s.year_month <= $2::date
-      AND s.liability_id = ANY($3::uuid[])
+      AND s.year_month <= ?2
+      AND s.liability_id IN (/*SLICE:liability_ids*/?)
 ) ranked
 WHERE rn = 1
 ORDER BY liability_id
@@ -475,22 +480,34 @@ ORDER BY liability_id
 
 type ListLatestSnapshotsByLiabilityIDsAsOfMonthParams struct {
 	HouseholdID  uuid.UUID   `json:"household_id"`
-	YearMonth    time.Time   `json:"year_month"`
+	YearMonth    dbtime.Date `json:"year_month"`
 	LiabilityIds []uuid.UUID `json:"liability_ids"`
 }
 
 type ListLatestSnapshotsByLiabilityIDsAsOfMonthRow struct {
-	LiabilityID uuid.UUID       `json:"liability_id"`
-	Amount      decimal.Decimal `json:"amount"`
-	YearMonth   time.Time       `json:"year_month"`
+	LiabilityID uuid.UUID   `json:"liability_id"`
+	Amount      scaled.Num4 `json:"amount"`
+	YearMonth   dbtime.Date `json:"year_month"`
 }
 
 // ListLatestSnapshotsByLiabilityIDsAsOfMonth returns, per liability, the
-// most-recent snapshot at or before the target month — the carry-forward
+// most-recent snapshot at or before the target month - the carry-forward
 // prefill for the entry list. Month-bounded so a value entered ahead of the
 // target does not leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByLiabilityIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByLiabilityIDsAsOfMonthParams) ([]ListLatestSnapshotsByLiabilityIDsAsOfMonthRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByLiabilityIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.LiabilityIds))
+	query := listLatestSnapshotsByLiabilityIDsAsOfMonth
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	queryParams = append(queryParams, arg.YearMonth)
+	if len(arg.LiabilityIds) > 0 {
+		for _, v := range arg.LiabilityIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", strings.Repeat(",?", len(arg.LiabilityIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -516,8 +533,8 @@ const listLiabilitySnapshotsByLiabilityIDs = `-- name: ListLiabilitySnapshotsByL
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE l.household_id = $1::uuid
-  AND s.liability_id = ANY($2::uuid[])
+WHERE l.household_id = ?1
+  AND s.liability_id IN (/*SLICE:liability_ids*/?)
   AND s.deleted_at IS NULL
 ORDER BY s.liability_id, s.year_month
 `
@@ -531,7 +548,18 @@ type ListLiabilitySnapshotsByLiabilityIDsParams struct {
 // graphs (epic #204). Ascending order is what LiabilityTimeSeries' carry-
 // forward sampling relies on; mirrors ListAssetSnapshotsByAssetIDs.
 func (q *Queries) ListLiabilitySnapshotsByLiabilityIDs(ctx context.Context, arg ListLiabilitySnapshotsByLiabilityIDsParams) ([]LiabilitySnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listLiabilitySnapshotsByLiabilityIDs, arg.HouseholdID, pq.Array(arg.LiabilityIds))
+	query := listLiabilitySnapshotsByLiabilityIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.LiabilityIds) > 0 {
+		for _, v := range arg.LiabilityIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", strings.Repeat(",?", len(arg.LiabilityIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:liability_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -571,8 +599,8 @@ const listLiabilitySnapshotsForLiability = `-- name: ListLiabilitySnapshotsForLi
 SELECT s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM liability_snapshots s
 JOIN liabilities l ON l.id = s.liability_id
-WHERE s.liability_id = $1
-  AND l.household_id = $2
+WHERE s.liability_id = ?1
+  AND l.household_id = ?2
   AND l.deleted_at IS NULL
   AND s.deleted_at IS NULL
 ORDER BY s.year_month DESC
@@ -621,16 +649,15 @@ func (q *Queries) ListLiabilitySnapshotsForLiability(ctx context.Context, arg Li
 }
 
 const restoreLiabilitySnapshot = `-- name: RestoreLiabilitySnapshot :execrows
-UPDATE liability_snapshots s
+UPDATE liability_snapshots
 SET deleted_at = NULL,
-    updated_by = $1,
-    updated_at = $2
-FROM liabilities l
-WHERE s.id = $3
-  AND s.liability_id = l.id
-  AND l.household_id = $4::uuid
-  AND l.deleted_at IS NULL
-  AND s.deleted_at IS NOT NULL
+    updated_by = ?1,
+    updated_at = ?2
+WHERE liability_snapshots.id = ?3
+  AND liability_snapshots.deleted_at IS NOT NULL
+  AND liability_snapshots.liability_id IN (
+      SELECT l.id FROM liabilities l
+      WHERE l.household_id = ?4 AND l.deleted_at IS NULL)
 `
 
 type RestoreLiabilitySnapshotParams struct {
@@ -654,16 +681,15 @@ func (q *Queries) RestoreLiabilitySnapshot(ctx context.Context, arg RestoreLiabi
 }
 
 const softDeleteLiabilitySnapshot = `-- name: SoftDeleteLiabilitySnapshot :execrows
-UPDATE liability_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM liabilities l
-WHERE s.id = $1
-  AND s.liability_id = l.id
-  AND l.household_id = $2
-  AND l.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE liability_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE liability_snapshots.id = ?1
+  AND liability_snapshots.deleted_at IS NULL
+  AND liability_snapshots.liability_id IN (
+      SELECT l.id FROM liabilities l
+      WHERE l.household_id = ?2 AND l.deleted_at IS NULL)
 `
 
 type SoftDeleteLiabilitySnapshotParams struct {
@@ -687,31 +713,30 @@ func (q *Queries) SoftDeleteLiabilitySnapshot(ctx context.Context, arg SoftDelet
 }
 
 const updateLiabilitySnapshot = `-- name: UpdateLiabilitySnapshot :one
-UPDATE liability_snapshots s
-SET amount      = $3,
-    currency    = $4,
-    as_of_date  = $5,
-    description = $6,
-    updated_by  = $7,
-    updated_at  = $8
-FROM liabilities l
-WHERE s.id = $1
-  AND s.liability_id = l.id
-  AND l.household_id = $2
-  AND l.deleted_at IS NULL
-  AND s.deleted_at IS NULL
-RETURNING s.id, s.liability_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+UPDATE liability_snapshots
+SET amount      = ?3,
+    currency    = ?4,
+    as_of_date  = ?5,
+    description = ?6,
+    updated_by  = ?7,
+    updated_at  = ?8
+WHERE liability_snapshots.id = ?1
+  AND liability_snapshots.deleted_at IS NULL
+  AND liability_snapshots.liability_id IN (
+      SELECT l.id FROM liabilities l
+      WHERE l.household_id = ?2 AND l.deleted_at IS NULL)
+RETURNING id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpdateLiabilitySnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	Now         dbtime.Instant  `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateLiabilitySnapshot(ctx context.Context, arg UpdateLiabilitySnapshotParams) (LiabilitySnapshot, error) {
@@ -745,17 +770,17 @@ func (q *Queries) UpdateLiabilitySnapshot(ctx context.Context, arg UpdateLiabili
 }
 
 const upsertLiabilitySnapshot = `-- name: UpsertLiabilitySnapshot :one
-WITH owned_liability AS (
-    SELECT l.id AS lid
-    FROM liabilities l
-    WHERE l.id = $1 AND l.household_id = $10::uuid AND l.deleted_at IS NULL
-)
 INSERT INTO liability_snapshots (
     id, liability_id, year_month, amount, currency, as_of_date, description,
     created_by, updated_by, created_at, updated_at
 )
-SELECT $8, owned_liability.lid, $2, $3, $4, $5, $6, $7, $7, $9, $9
-FROM owned_liability
+SELECT ?8, owned_liability.lid, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?9, ?9
+FROM (
+    SELECT l.id AS lid
+    FROM liabilities l
+    WHERE l.id = ?1 AND l.household_id = ?10 AND l.deleted_at IS NULL
+) AS owned_liability
+WHERE true
 ON CONFLICT (liability_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
     amount      = EXCLUDED.amount,
@@ -763,25 +788,25 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = $9
+    updated_at  = EXCLUDED.updated_at
 RETURNING id, liability_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertLiabilitySnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Now         dbtime.Instant  `json:"now"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID      `json:"id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 // UpsertLiabilitySnapshot inserts a snapshot or, when one already exists for
-// the (liability_id, year_month) pair, overwrites it (last-write-wins) — the
+// the (liability_id, year_month) pair, overwrites it (last-write-wins) - the
 // importer needs idempotent re-runs of a multi-year backfill. ON CONFLICT
 // targets the partial unique index, so its predicate (deleted_at IS NULL) is
 // repeated. created_by is only set on insert; updated_by always.

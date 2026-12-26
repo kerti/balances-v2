@@ -69,7 +69,7 @@ func TestV5BackupWithCarryoverDateModeStillRestores(t *testing.T) {
 
 	var n int
 	if err := tdb.Pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM users WHERE household_id = $1`, alice.HouseholdID).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM users WHERE household_id = ?1`, alice.HouseholdID).Scan(&n); err != nil {
 		t.Fatalf("count users: %v", err)
 	}
 	if n != len(users) {

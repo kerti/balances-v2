@@ -7,10 +7,11 @@ type Column struct {
 }
 
 // Columns is ADR-0060 R1's range table, encoded once: every decimal column the
-// schema holds (67), each with its scale and range. Today it guards the edge
-// (input validation, Restore, derived values) on Postgres; slice 6's range CHECKs
-// and its schema test read the same rows. Test: a column Postgres has that is
-// missing here, or a scale that disagrees, fails TestColumns_matchThePostgresSchema.
+// schema holds (67), each with its scale and range. It guards the edge (input
+// validation, Restore, derived values) and the schema's range CHECKs say the same
+// thing. Test: a column the schema has that is missing here, or a scale or range
+// that disagrees with its CHECK, fails TestColumns_matchTheSQLiteSchema and
+// TestColumns_schemaRangesAreTheTableRanges.
 var Columns = []Column{
 	{"asset_snapshots", "amount", Money},
 	{"bond_details", "coupon_rate", Dec8},

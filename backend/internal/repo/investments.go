@@ -11,7 +11,9 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/snapshotamount"
 )
 
@@ -28,7 +30,7 @@ type InvestmentRepo struct {
 }
 
 func NewInvestmentRepo(pool *sql.DB, opts ...Option) *InvestmentRepo {
-	return &InvestmentRepo{pool: pool, q: db.New(pool), clock: clockOf(opts)}
+	return &InvestmentRepo{pool: pool, q: dbtx.NewQueries(pool), clock: clockOf(opts)}
 }
 
 // ----- investment snapshots (shared across all subtypes) -----------------
@@ -62,7 +64,7 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("create investment snapshot: begin tx: %w", err)
 	}
@@ -103,7 +105,7 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 		return nil, err
 	}
 	_, err = qtx.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{
-		InvestmentID: p.InvestmentID, YearMonth: p.YearMonth, HouseholdID: hid,
+		InvestmentID: p.InvestmentID, YearMonth: dbtime.NewDate(p.YearMonth), HouseholdID: hid,
 	})
 	if err := monthTaken("create investment snapshot: read month", err); err != nil {
 		return nil, err
@@ -111,13 +113,13 @@ func (r *InvestmentRepo) CreateInvestmentSnapshot(ctx context.Context, p CreateI
 
 	snap, err := qtx.CreateInvestmentSnapshot(ctx, db.CreateInvestmentSnapshotParams{
 		ID:              p.InvestmentID,
-		YearMonth:       p.YearMonth,
-		Amount:          p.Amount,
+		YearMonth:       dbtime.NewDate(p.YearMonth),
+		Amount:          scaled.N4(p.Amount),
 		Currency:        p.Currency,
-		Quantity:        p.Quantity,
-		PricePerUnit:    p.PricePerUnit,
-		AccruedInterest: p.AccruedInterest,
-		AsOfDate:        p.AsOfDate,
+		Quantity:        scaled.N8Ptr(p.Quantity),
+		PricePerUnit:    scaled.N4Ptr(p.PricePerUnit),
+		AccruedInterest: scaled.N4Ptr(p.AccruedInterest),
+		AsOfDate:        dbtime.DatePtr(p.AsOfDate),
 		Description:     p.Description,
 		CreatedBy:       &user,
 		HouseholdID:     hid,
@@ -182,7 +184,7 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	if err != nil {
 		return nil, err
 	}
-	if err := bounds.checkSnapshotMonth(existing.YearMonth); err != nil {
+	if err := bounds.checkSnapshotMonth(existing.YearMonth.Time); err != nil {
 		return nil, err
 	}
 	if p.AccruedInterest, err = bounds.accruedForSnapshot(p.Amount, p.AccruedInterest); err != nil {
@@ -195,7 +197,7 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 		return nil, err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("update investment snapshot: begin tx: %w", err)
 	}
@@ -203,12 +205,12 @@ func (r *InvestmentRepo) UpdateInvestmentSnapshot(ctx context.Context, p UpdateI
 	snap, replacedID, _, err := replaceInvestmentSnapshot(ctx, r.q.WithTx(tx.Tx), user, db.CreateInvestmentSnapshotParams{
 		ID:              existing.InvestmentID,
 		YearMonth:       existing.YearMonth,
-		Amount:          p.Amount,
+		Amount:          scaled.N4(p.Amount),
 		Currency:        p.Currency,
-		Quantity:        p.Quantity,
-		PricePerUnit:    p.PricePerUnit,
-		AccruedInterest: p.AccruedInterest,
-		AsOfDate:        p.AsOfDate,
+		Quantity:        scaled.N8Ptr(p.Quantity),
+		PricePerUnit:    scaled.N4Ptr(p.PricePerUnit),
+		AccruedInterest: scaled.N4Ptr(p.AccruedInterest),
+		AsOfDate:        dbtime.DatePtr(p.AsOfDate),
 		Description:     p.Description,
 		CreatedBy:       &user,
 		HouseholdID:     hid,
@@ -258,7 +260,7 @@ func (r *InvestmentRepo) softDeleteInvestment(ctx context.Context, id uuid.UUID)
 		return err
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}

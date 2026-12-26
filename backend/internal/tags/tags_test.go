@@ -13,8 +13,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/tags"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
@@ -52,8 +54,8 @@ func TestTagsHandlers_Breakdown(t *testing.T) {
 			t.Fatalf("CreateAsset: %v", err)
 		}
 		if _, err := q.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
-			ID: a.ID, HouseholdID: u.HouseholdID, YearMonth: jan,
-			Amount: decimal.RequireFromString(amount), Currency: "IDR", CreatedBy: &u.ID,
+			ID: a.ID, HouseholdID: u.HouseholdID, YearMonth: dbtime.NewDate(jan),
+			Amount: scaled.N4(decimal.RequireFromString(amount)), Currency: "IDR", CreatedBy: &u.ID,
 			NewID: uuid.New(),
 			Now:   testutil.Now(),
 		}); err != nil {

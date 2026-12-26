@@ -117,7 +117,7 @@ type onboardingOptionsResponse struct {
 	DisplayName   string             `json:"display_name"`
 	SuggestedName string             `json:"suggested_household_name"`
 	Invitations   []onboardingInvite `json:"invitations"`
-	// FoundingDisabled mirrors the operator's FOUNDING_DISABLED flag (#302) so
+	// FoundingDisabled mirrors the operator's BALANCES_FOUNDING_DISABLED flag (#302) so
 	// the gate can hide/relabel the founder affordance before it's ever
 	// clicked, rather than letting a zero-invite stranger pick an option that
 	// then dead-ends on the commit. Invite-based joining is unaffected.
@@ -155,7 +155,7 @@ func (h *Handlers) handleOnboardingOptions(w http.ResponseWriter, r *http.Reques
 	invites := make([]onboardingInvite, 0, len(rows))
 	for _, row := range rows {
 		invites = append(invites, onboardingInvite{
-			InvitationID:  row.InvitationID,
+			InvitationID:  row.ID,
 			HouseholdID:   row.HouseholdID,
 			HouseholdName: row.HouseholdName,
 			InviterName:   row.InviterName,

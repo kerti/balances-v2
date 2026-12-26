@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
@@ -22,15 +23,15 @@ import (
 
 type rowStamp struct {
 	ID        uuid.UUID
-	UpdatedAt time.Time
+	UpdatedAt dbtime.Instant
 }
 
 // liveStamps returns the live row id + updated_at per month, straight from the table.
 func liveStamps(t *testing.T, tdb *testutil.TestDB, g replaceGroup, pos uuid.UUID) map[string]rowStamp {
 	t.Helper()
 	rows, err := tdb.Pool.QueryContext(context.Background(),
-		"SELECT to_char(year_month, 'YYYY-MM'), id, updated_at FROM "+g.table+
-			" WHERE "+g.fkCol+" = $1 AND deleted_at IS NULL", pos)
+		"SELECT substr(year_month, 1, 7), id, updated_at FROM "+g.table+
+			" WHERE "+g.fkCol+" = ?1 AND deleted_at IS NULL", pos)
 	if err != nil {
 		t.Fatalf("live stamps: %v", err)
 	}
@@ -151,7 +152,7 @@ func TestImportSnapshots_ArchivedMonthIsNew_AllGroups(t *testing.T) {
 			pos := g.newPosition(t, aliceCtx)
 			gone := g.create(t, aliceCtx, pos, replOct, rd("100"))
 			if _, err := tdb.Pool.ExecContext(context.Background(),
-				"UPDATE "+g.table+" SET deleted_at = now() WHERE id = $1", gone); err != nil {
+				"UPDATE "+g.table+" SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1", gone); err != nil {
 				t.Fatalf("archive: %v", err)
 			}
 
@@ -225,7 +226,7 @@ func TestImportSnapshots_UnchangedComparesEveryField_Flat(t *testing.T) {
 
 	// A bare month: no note, no statement date.
 	if _, err := tdb.Pool.ExecContext(context.Background(),
-		"DELETE FROM asset_snapshots WHERE asset_id = $1", pos); err != nil {
+		"DELETE FROM asset_snapshots WHERE asset_id = ?1", pos); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
 	seed(nil, nil)

@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/httperr"
 	"github.com/kerti/balances-v2/backend/internal/repo"
 	"github.com/kerti/balances-v2/backend/internal/snapshotimport"
@@ -65,11 +66,11 @@ func liabilityDetailFields(data *repo.LiabilityExport) []snapshotimport.DetailFi
 		{Key: "native_currency", Value: l.NativeCurrency, Note: "3-letter ISO code (e.g. IDR)"},
 		{Key: "tag", Value: data.TagName, Note: "tag name; blank when untagged"},
 		{Key: "counterparty_name", Value: l.CounterpartyName},
-		{Key: "principal", Value: decStr(l.Principal), Note: "digits only, no thousands separators"},
-		{Key: "interest_rate", Value: decStr(l.InterestRate), Note: "percent per year (e.g. 7.5)"},
+		{Key: "principal", Value: decStr(l.Principal.Dec()), Note: "digits only, no thousands separators"},
+		{Key: "interest_rate", Value: decStr(l.InterestRate.Dec()), Note: "percent per year (e.g. 7.5)"},
 		{Key: "term_months", Value: int32Str(l.TermMonths), Note: "loan term in months"},
-		{Key: "start_date", Value: dateStr(l.StartDate), Note: "YYYY-MM-DD"},
-		{Key: "maturity_date", Value: dateStr(l.MaturityDate), Note: "YYYY-MM-DD"},
+		{Key: "start_date", Value: dateStr(dbtime.TimePtr(l.StartDate)), Note: "YYYY-MM-DD"},
+		{Key: "maturity_date", Value: dateStr(dbtime.TimePtr(l.MaturityDate)), Note: "YYYY-MM-DD"},
 	}
 }
 
@@ -79,9 +80,9 @@ func liabilitySnapshotsToExport(snaps []db.LiabilitySnapshot) []snapshotimport.E
 	out := make([]snapshotimport.ExportSnapshot, len(snaps))
 	for i, s := range snaps {
 		out[i] = snapshotimport.ExportSnapshot{
-			YearMonth:   s.YearMonth,
-			AsOfDate:    s.AsOfDate,
-			Amount:      s.Amount,
+			YearMonth:   s.YearMonth.Time,
+			AsOfDate:    dbtime.TimePtr(s.AsOfDate),
+			Amount:      s.Amount.Decimal,
 			Currency:    s.Currency,
 			Description: s.Description,
 		}

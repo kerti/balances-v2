@@ -7,25 +7,21 @@ package db
 
 import (
 	"context"
-	"time"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
-	"github.com/lib/pq"
-	"github.com/shopspring/decimal"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 const cascadeRestoreAssetSnapshots = `-- name: CascadeRestoreAssetSnapshots :execrows
-UPDATE asset_snapshots s
+UPDATE asset_snapshots
 SET deleted_at = NULL,
-    updated_by = $3,
-    updated_at = $4
-FROM assets p
-WHERE s.asset_id = $1
-  AND s.asset_id = p.id
-  AND p.household_id = $2
-  AND p.deleted_at IS NOT NULL
-  AND s.deleted_at = p.deleted_at
+    updated_by = ?3,
+    updated_at = ?4
+WHERE asset_snapshots.asset_id = ?1
+  AND EXISTS (SELECT 1 FROM assets p
+              WHERE p.id = asset_snapshots.asset_id AND p.household_id = ?2 AND p.deleted_at IS NOT NULL AND p.deleted_at = asset_snapshots.deleted_at)
 `
 
 type CascadeRestoreAssetSnapshotsParams struct {
@@ -55,16 +51,15 @@ func (q *Queries) CascadeRestoreAssetSnapshots(ctx context.Context, arg CascadeR
 }
 
 const cascadeSoftDeleteAssetSnapshots = `-- name: CascadeSoftDeleteAssetSnapshots :execrows
-UPDATE asset_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM assets a
-WHERE s.asset_id = $1
-  AND s.asset_id = a.id
-  AND a.household_id = $2
-  AND a.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE asset_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE asset_snapshots.asset_id = ?1
+  AND asset_snapshots.deleted_at IS NULL
+  AND asset_snapshots.asset_id IN (
+      SELECT a.id FROM assets a
+      WHERE a.household_id = ?2 AND a.deleted_at IS NULL)
 `
 
 type CascadeSoftDeleteAssetSnapshotsParams struct {
@@ -99,39 +94,38 @@ func (q *Queries) CascadeSoftDeleteAssetSnapshots(ctx context.Context, arg Casca
 
 const createAssetSnapshot = `-- name: CreateAssetSnapshot :one
 
-WITH owned_asset AS (
-    SELECT a.id AS aid
-    FROM assets a
-    WHERE a.id = $1 AND a.household_id = $11::uuid AND a.deleted_at IS NULL
-)
 INSERT INTO asset_snapshots (
     id, asset_id, year_month, amount, currency, as_of_date, description,
     created_by, updated_by, supersedes, created_at, updated_at
 )
-SELECT $8, owned_asset.aid, $2, $3, $4, $5, $6, $7, $7, $9, $10, $10
-FROM owned_asset
+SELECT ?8, owned_asset.aid, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?9, ?10, ?10
+FROM (
+    SELECT a.id AS aid
+    FROM assets a
+    WHERE a.id = ?1 AND a.household_id = ?11 AND a.deleted_at IS NULL
+) AS owned_asset
 RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type CreateAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Supersedes  *uuid.UUID      `json:"supersedes"`
-	Now         dbtime.Instant  `json:"now"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID      `json:"id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Supersedes  *uuid.UUID     `json:"supersedes"`
+	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 // All snapshot queries verify the parent asset belongs to the requesting
 // Household. This is belt + suspenders on top of the application-layer
 // tenancy middleware: even if a handler forgets to filter, SQL will not
 // expose or mutate snapshots from another Household.
-// `supersedes` is written only by the close-snapshot machinery (ADR-0052 §2):
+// `supersedes` is written only by the close-snapshot machinery (ADR-0052 section 2):
 // on a 0-value close row it names the snapshot that row displaced. Every
 // user-facing create leaves it NULL.
 func (q *Queries) CreateAssetSnapshot(ctx context.Context, arg CreateAssetSnapshotParams) (AssetSnapshot, error) {
@@ -170,7 +164,7 @@ func (q *Queries) CreateAssetSnapshot(ctx context.Context, arg CreateAssetSnapsh
 const getAssetForImport = `-- name: GetAssetForImport :one
 SELECT a.display_name, a.native_currency
 FROM assets a
-WHERE a.id = $1 AND a.household_id = $2 AND a.deleted_at IS NULL
+WHERE a.id = ?1 AND a.household_id = ?2 AND a.deleted_at IS NULL
 `
 
 type GetAssetForImportParams struct {
@@ -198,8 +192,8 @@ const getAssetSnapshotAnyState = `-- name: GetAssetSnapshotAnyState :one
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM asset_snapshots s
 JOIN assets p ON p.id = s.asset_id
-WHERE s.id = $1
-  AND p.household_id = $2
+WHERE s.id = ?1
+  AND p.household_id = ?2
 `
 
 type GetAssetSnapshotAnyStateParams struct {
@@ -236,21 +230,21 @@ const getAssetSnapshotAtMonth = `-- name: GetAssetSnapshotAtMonth :one
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE s.asset_id = $1
-  AND s.year_month = $2::date
-  AND a.household_id = $3::uuid
+WHERE s.asset_id = ?1
+  AND s.year_month = ?2
+  AND a.household_id = ?3
   AND a.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
 
 type GetAssetSnapshotAtMonthParams struct {
-	AssetID     uuid.UUID `json:"asset_id"`
-	YearMonth   time.Time `json:"year_month"`
-	HouseholdID uuid.UUID `json:"household_id"`
+	AssetID     uuid.UUID   `json:"asset_id"`
+	YearMonth   dbtime.Date `json:"year_month"`
+	HouseholdID uuid.UUID   `json:"household_id"`
 }
 
 // ---------------------------------------------------------------------------
-// Close-snapshot displacement (ADR-0052 §2). Terminating a Position writes a
+// Close-snapshot displacement (ADR-0052 section 2). Terminating a Position writes a
 // truthful 0-value snapshot at the termination month, but the month may already
 // hold one the user recorded. Rather than overwrite it (the #25 mechanism, which
 // destroyed it unrecoverably), the live row is soft-deleted and the 0 row
@@ -260,15 +254,15 @@ type GetAssetSnapshotAtMonthParams struct {
 // the other three snapshot tables.
 //
 // The close row names what it displaced in its `supersedes` column (#602). That
-// link used to be inferred — the archive UPDATE and the close INSERT share one
+// link used to be inferred - the archive UPDATE and the close INSERT share one
 // transaction, so the archived row's deleted_at equalled the close row's
-// created_at — which meant nothing in the row itself distinguished a displaced
+// created_at - which meant nothing in the row itself distinguished a displaced
 // snapshot from one the user threw away, and a compacted backup dropped it. The
-// link runs close → displaced rather than the other way round because the
+// link runs close -> displaced rather than the other way round because the
 // unique index forces the archive to happen first, so only the second write can
 // carry the other's id.
 // GetAssetSnapshotAtMonth returns the single live snapshot at a month, if any.
-// Read before a terminal flip (to archive it) and before an un-terminate — where
+// Read before a terminal flip (to archive it) and before an un-terminate - where
 // it both tells our 0-value close row apart from a value the user re-recorded
 // while the Position was terminated, and yields, in `supersedes`, the row to put
 // back.
@@ -297,8 +291,8 @@ const getAssetSnapshotByID = `-- name: GetAssetSnapshotByID :one
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE s.id = $1
-  AND a.household_id = $2
+WHERE s.id = ?1
+  AND a.household_id = ?2
   AND a.deleted_at IS NULL
   AND s.deleted_at IS NULL
 `
@@ -333,8 +327,8 @@ const listAssetSnapshotsByAssetIDs = `-- name: ListAssetSnapshotsByAssetIDs :man
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE a.household_id = $1::uuid
-  AND s.asset_id = ANY($2::uuid[])
+WHERE a.household_id = ?1
+  AND s.asset_id IN (/*SLICE:asset_ids*/?)
   AND s.deleted_at IS NULL
 ORDER BY s.asset_id, s.year_month
 `
@@ -348,7 +342,18 @@ type ListAssetSnapshotsByAssetIDsParams struct {
 // (epic #204). Ascending order is what AssetTimeSeries' carry-forward sampling
 // relies on; mirrors ListInvestmentSnapshotsByInvestmentIDs.
 func (q *Queries) ListAssetSnapshotsByAssetIDs(ctx context.Context, arg ListAssetSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listAssetSnapshotsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
+	query := listAssetSnapshotsByAssetIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +393,8 @@ const listAssetSnapshotsForAsset = `-- name: ListAssetSnapshotsForAsset :many
 SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
 FROM asset_snapshots s
 JOIN assets a ON a.id = s.asset_id
-WHERE s.asset_id = $1
-  AND a.household_id = $2
+WHERE s.asset_id = ?1
+  AND a.household_id = ?2
   AND a.deleted_at IS NULL
   AND s.deleted_at IS NULL
 ORDER BY s.year_month DESC
@@ -440,25 +445,25 @@ func (q *Queries) ListAssetSnapshotsForAsset(ctx context.Context, arg ListAssetS
 const listEligibleAssetIDsForMonth = `-- name: ListEligibleAssetIDsForMonth :many
 SELECT id
 FROM assets
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
 `
 
 type ListEligibleAssetIDsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 // ListEligibleAssetIDsForMonth returns the ids of the household's assets that
 // may legitimately hold a snapshot for the given target month (ADR-0046
 // month-aware eligibility): owned, not deleted, and either still active or
 // terminated in the target month or later. An asset terminated *before* the
-// target month never appears — its forward contribution is already frozen by
+// target month never appears - its forward contribution is already frozen by
 // the carry-forward rule. There is deliberately no created_at guard: created_at
 // is a record timestamp, not economic existence, and gating on it would block
 // legitimate backfill of pre-creation months (the importer) and onboarding
-// (enter last month for an account added today) — the per-position dialog has
+// (enter last month for an account added today) - the per-position dialog has
 // no such guard either.
 func (q *Queries) ListEligibleAssetIDsForMonth(ctx context.Context, arg ListEligibleAssetIDsForMonthParams) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx, listEligibleAssetIDsForMonth, arg.HouseholdID, arg.YearMonth)
@@ -486,15 +491,15 @@ func (q *Queries) ListEligibleAssetIDsForMonth(ctx context.Context, arg ListElig
 const listEligibleAssetsForMonth = `-- name: ListEligibleAssetsForMonth :many
 SELECT id, display_name, native_currency, subtype, ownership_type, sole_owner_user_id
 FROM assets
-WHERE household_id = $1::uuid
+WHERE household_id = ?1
   AND deleted_at IS NULL
-  AND (terminated_at IS NULL OR terminated_at >= $2::date)
-ORDER BY subtype, lower(display_name) COLLATE "C", id
+  AND (terminated_at IS NULL OR terminated_at >= ?2)
+ORDER BY subtype, display_name COLLATE NOCASE, id
 `
 
 type ListEligibleAssetsForMonthParams struct {
-	HouseholdID uuid.UUID `json:"household_id"`
-	YearMonth   time.Time `json:"year_month"`
+	HouseholdID uuid.UUID    `json:"household_id"`
+	YearMonth   *dbtime.Date `json:"year_month"`
 }
 
 type ListEligibleAssetsForMonthRow struct {
@@ -509,7 +514,7 @@ type ListEligibleAssetsForMonthRow struct {
 // ListEligibleAssetsForMonth is ListEligibleAssetIDsForMonth plus the display
 // fields the bulk monthly-entry list needs (ADR-0046): name, native currency,
 // and subtype so the entry view can group by type (bank account / property /
-// vehicle). Ordered by subtype then display name so rows arrive pre-grouped —
+// vehicle). Ordered by subtype then display name so rows arrive pre-grouped  -
 // the subtype strings sort bank_account < property < vehicle, the order the
 // entry view presents.
 func (q *Queries) ListEligibleAssetsForMonth(ctx context.Context, arg ListEligibleAssetsForMonthParams) ([]ListEligibleAssetsForMonthRow, error) {
@@ -548,8 +553,8 @@ FROM (
     SELECT s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes, ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM asset_snapshots s
     JOIN assets a ON a.id = s.asset_id
-    WHERE a.household_id = $1::uuid
-      AND s.asset_id = ANY($2::uuid[])
+    WHERE a.household_id = ?1
+      AND s.asset_id IN (/*SLICE:asset_ids*/?)
       AND s.deleted_at IS NULL
 ) ranked
 WHERE rn = 1
@@ -566,7 +571,18 @@ type ListLatestSnapshotsByAssetIDsParams struct {
 // keeps rank 1; it is valid on both engines (ADR-0060 R5). The household filter
 // is in SQL even though callers pass ids from a household-scoped list.
 func (q *Queries) ListLatestSnapshotsByAssetIDs(ctx context.Context, arg ListLatestSnapshotsByAssetIDsParams) ([]AssetSnapshot, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByAssetIDs, arg.HouseholdID, pq.Array(arg.AssetIds))
+	query := listLatestSnapshotsByAssetIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -609,10 +625,10 @@ FROM (
            ROW_NUMBER() OVER (PARTITION BY s.asset_id ORDER BY s.year_month DESC, s.id) AS rn
     FROM asset_snapshots s
     JOIN assets a ON a.id = s.asset_id
-    WHERE a.household_id = $1::uuid
+    WHERE a.household_id = ?1
       AND s.deleted_at IS NULL
-      AND s.year_month <= $2::date
-      AND s.asset_id = ANY($3::uuid[])
+      AND s.year_month <= ?2
+      AND s.asset_id IN (/*SLICE:asset_ids*/?)
 ) ranked
 WHERE rn = 1
 ORDER BY asset_id
@@ -620,22 +636,34 @@ ORDER BY asset_id
 
 type ListLatestSnapshotsByAssetIDsAsOfMonthParams struct {
 	HouseholdID uuid.UUID   `json:"household_id"`
-	YearMonth   time.Time   `json:"year_month"`
+	YearMonth   dbtime.Date `json:"year_month"`
 	AssetIds    []uuid.UUID `json:"asset_ids"`
 }
 
 type ListLatestSnapshotsByAssetIDsAsOfMonthRow struct {
-	AssetID   uuid.UUID       `json:"asset_id"`
-	Amount    decimal.Decimal `json:"amount"`
-	YearMonth time.Time       `json:"year_month"`
+	AssetID   uuid.UUID   `json:"asset_id"`
+	Amount    scaled.Num4 `json:"amount"`
+	YearMonth dbtime.Date `json:"year_month"`
 }
 
 // ListLatestSnapshotsByAssetIDsAsOfMonth returns, per asset, the most-recent
-// snapshot at or before the target month — the carry-forward prefill for the
+// snapshot at or before the target month - the carry-forward prefill for the
 // entry list. Month-bounded so a value entered ahead of the target does not
 // leak backwards as the prefill.
 func (q *Queries) ListLatestSnapshotsByAssetIDsAsOfMonth(ctx context.Context, arg ListLatestSnapshotsByAssetIDsAsOfMonthParams) ([]ListLatestSnapshotsByAssetIDsAsOfMonthRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestSnapshotsByAssetIDsAsOfMonth, arg.HouseholdID, arg.YearMonth, pq.Array(arg.AssetIds))
+	query := listLatestSnapshotsByAssetIDsAsOfMonth
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	queryParams = append(queryParams, arg.YearMonth)
+	if len(arg.AssetIds) > 0 {
+		for _, v := range arg.AssetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", strings.Repeat(",?", len(arg.AssetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:asset_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -658,16 +686,15 @@ func (q *Queries) ListLatestSnapshotsByAssetIDsAsOfMonth(ctx context.Context, ar
 }
 
 const restoreAssetSnapshot = `-- name: RestoreAssetSnapshot :execrows
-UPDATE asset_snapshots s
+UPDATE asset_snapshots
 SET deleted_at = NULL,
-    updated_by = $1,
-    updated_at = $2
-FROM assets a
-WHERE s.id = $3
-  AND s.asset_id = a.id
-  AND a.household_id = $4::uuid
-  AND a.deleted_at IS NULL
-  AND s.deleted_at IS NOT NULL
+    updated_by = ?1,
+    updated_at = ?2
+WHERE asset_snapshots.id = ?3
+  AND asset_snapshots.deleted_at IS NOT NULL
+  AND asset_snapshots.asset_id IN (
+      SELECT a.id FROM assets a
+      WHERE a.household_id = ?4 AND a.deleted_at IS NULL)
 `
 
 type RestoreAssetSnapshotParams struct {
@@ -681,7 +708,7 @@ type RestoreAssetSnapshotParams struct {
 // share it, for all four groups (the other three have no comment, same query):
 // the close machinery restores the row a close row's `supersedes` names in the
 // transaction that soft-deleted that close row, so the partial unique index
-// cannot be violated there; the Undo endpoints (ADR-0058 §2) call it on a row
+// cannot be violated there; the Undo endpoints (ADR-0058 section 2) call it on a row
 // the user deleted or replaced, where a violation is the "slot was re-filled"
 // answer and the repo maps it to ErrUndoSlotTaken.
 func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnapshotParams) (int64, error) {
@@ -698,16 +725,15 @@ func (q *Queries) RestoreAssetSnapshot(ctx context.Context, arg RestoreAssetSnap
 }
 
 const softDeleteAssetSnapshot = `-- name: SoftDeleteAssetSnapshot :execrows
-UPDATE asset_snapshots s
-SET deleted_at = $4,
-    updated_by = $3,
-    updated_at = $4
-FROM assets a
-WHERE s.id = $1
-  AND s.asset_id = a.id
-  AND a.household_id = $2
-  AND a.deleted_at IS NULL
-  AND s.deleted_at IS NULL
+UPDATE asset_snapshots
+SET deleted_at = ?4,
+    updated_by = ?3,
+    updated_at = ?4
+WHERE asset_snapshots.id = ?1
+  AND asset_snapshots.deleted_at IS NULL
+  AND asset_snapshots.asset_id IN (
+      SELECT a.id FROM assets a
+      WHERE a.household_id = ?2 AND a.deleted_at IS NULL)
 `
 
 type SoftDeleteAssetSnapshotParams struct {
@@ -731,31 +757,30 @@ func (q *Queries) SoftDeleteAssetSnapshot(ctx context.Context, arg SoftDeleteAss
 }
 
 const updateAssetSnapshot = `-- name: UpdateAssetSnapshot :one
-UPDATE asset_snapshots s
-SET amount      = $3,
-    currency    = $4,
-    as_of_date  = $5,
-    description = $6,
-    updated_by  = $7,
-    updated_at  = $8
-FROM assets a
-WHERE s.id = $1
-  AND s.asset_id = a.id
-  AND a.household_id = $2
-  AND a.deleted_at IS NULL
-  AND s.deleted_at IS NULL
-RETURNING s.id, s.asset_id, s.year_month, s.amount, s.currency, s.as_of_date, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at, s.deleted_at, s.supersedes
+UPDATE asset_snapshots
+SET amount      = ?3,
+    currency    = ?4,
+    as_of_date  = ?5,
+    description = ?6,
+    updated_by  = ?7,
+    updated_at  = ?8
+WHERE asset_snapshots.id = ?1
+  AND asset_snapshots.deleted_at IS NULL
+  AND asset_snapshots.asset_id IN (
+      SELECT a.id FROM assets a
+      WHERE a.household_id = ?2 AND a.deleted_at IS NULL)
+RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpdateAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	HouseholdID uuid.UUID       `json:"household_id"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	UpdatedBy   *uuid.UUID      `json:"updated_by"`
-	Now         dbtime.Instant  `json:"now"`
+	ID          uuid.UUID      `json:"id"`
+	HouseholdID uuid.UUID      `json:"household_id"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	UpdatedBy   *uuid.UUID     `json:"updated_by"`
+	Now         dbtime.Instant `json:"now"`
 }
 
 func (q *Queries) UpdateAssetSnapshot(ctx context.Context, arg UpdateAssetSnapshotParams) (AssetSnapshot, error) {
@@ -789,17 +814,17 @@ func (q *Queries) UpdateAssetSnapshot(ctx context.Context, arg UpdateAssetSnapsh
 }
 
 const upsertAssetSnapshot = `-- name: UpsertAssetSnapshot :one
-WITH owned_asset AS (
-    SELECT a.id AS aid
-    FROM assets a
-    WHERE a.id = $1 AND a.household_id = $10::uuid AND a.deleted_at IS NULL
-)
 INSERT INTO asset_snapshots (
     id, asset_id, year_month, amount, currency, as_of_date, description,
     created_by, updated_by, created_at, updated_at
 )
-SELECT $8, owned_asset.aid, $2, $3, $4, $5, $6, $7, $7, $9, $9
-FROM owned_asset
+SELECT ?8, owned_asset.aid, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?9, ?9
+FROM (
+    SELECT a.id AS aid
+    FROM assets a
+    WHERE a.id = ?1 AND a.household_id = ?10 AND a.deleted_at IS NULL
+) AS owned_asset
+WHERE true
 ON CONFLICT (asset_id, year_month) WHERE deleted_at IS NULL
 DO UPDATE SET
     amount      = EXCLUDED.amount,
@@ -807,25 +832,25 @@ DO UPDATE SET
     as_of_date  = EXCLUDED.as_of_date,
     description = EXCLUDED.description,
     updated_by  = EXCLUDED.updated_by,
-    updated_at  = $9
+    updated_at  = EXCLUDED.updated_at
 RETURNING id, asset_id, year_month, amount, currency, as_of_date, description, created_by, created_at, updated_by, updated_at, deleted_at, supersedes
 `
 
 type UpsertAssetSnapshotParams struct {
-	ID          uuid.UUID       `json:"id"`
-	YearMonth   time.Time       `json:"year_month"`
-	Amount      decimal.Decimal `json:"amount"`
-	Currency    string          `json:"currency"`
-	AsOfDate    *time.Time      `json:"as_of_date"`
-	Description *string         `json:"description"`
-	CreatedBy   *uuid.UUID      `json:"created_by"`
-	NewID       uuid.UUID       `json:"new_id"`
-	Now         dbtime.Instant  `json:"now"`
-	HouseholdID uuid.UUID       `json:"household_id"`
+	ID          uuid.UUID      `json:"id"`
+	YearMonth   dbtime.Date    `json:"year_month"`
+	Amount      scaled.Num4    `json:"amount"`
+	Currency    string         `json:"currency"`
+	AsOfDate    *dbtime.Date   `json:"as_of_date"`
+	Description *string        `json:"description"`
+	CreatedBy   *uuid.UUID     `json:"created_by"`
+	NewID       uuid.UUID      `json:"new_id"`
+	Now         dbtime.Instant `json:"now"`
+	HouseholdID uuid.UUID      `json:"household_id"`
 }
 
 // UpsertAssetSnapshot inserts a snapshot or, when one already exists for the
-// (asset_id, year_month) pair, overwrites it (last-write-wins) — the importer
+// (asset_id, year_month) pair, overwrites it (last-write-wins) - the importer
 // needs idempotent re-runs of a multi-year backfill. ON CONFLICT targets the
 // partial unique index, so its predicate (deleted_at IS NULL) is repeated.
 // created_by is only set on insert; updated_by always.

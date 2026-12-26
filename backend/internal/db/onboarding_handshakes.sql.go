@@ -16,7 +16,7 @@ const createOnboardingHandshake = `-- name: CreateOnboardingHandshake :one
 INSERT INTO onboarding_handshakes (
     id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, password_hash, expires_at, created_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
 )
 RETURNING id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, created_at, expires_at, password_hash
 `
@@ -64,7 +64,7 @@ func (q *Queries) CreateOnboardingHandshake(ctx context.Context, arg CreateOnboa
 }
 
 const deleteExpiredOnboardingHandshakes = `-- name: DeleteExpiredOnboardingHandshakes :exec
-DELETE FROM onboarding_handshakes WHERE expires_at <= $1
+DELETE FROM onboarding_handshakes WHERE expires_at <= ?1
 `
 
 func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context, now dbtime.Instant) error {
@@ -73,7 +73,7 @@ func (q *Queries) DeleteExpiredOnboardingHandshakes(ctx context.Context, now dbt
 }
 
 const deleteOnboardingHandshake = `-- name: DeleteOnboardingHandshake :exec
-DELETE FROM onboarding_handshakes WHERE id = $1
+DELETE FROM onboarding_handshakes WHERE id = ?1
 `
 
 func (q *Queries) DeleteOnboardingHandshake(ctx context.Context, id string) error {
@@ -84,7 +84,7 @@ func (q *Queries) DeleteOnboardingHandshake(ctx context.Context, id string) erro
 const getOnboardingHandshake = `-- name: GetOnboardingHandshake :one
 SELECT id, google_sub, email, display_name, picture_url, seed_locale, hint_invitation_id, created_at, expires_at, password_hash
 FROM onboarding_handshakes
-WHERE id = $1 AND expires_at > $2
+WHERE id = ?1 AND expires_at > ?2
 `
 
 type GetOnboardingHandshakeParams struct {

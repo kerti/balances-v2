@@ -142,7 +142,7 @@ func TestParse(t *testing.T) {
 			continue
 		}
 		if !strings.Contains(err.Error(), tc.mention) || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
-			t.Errorf("Parse(%q) error %q should name TRUSTED_PROXIES and %q", tc.in, err, tc.mention)
+			t.Errorf("Parse(%q) error %q should name BALANCES_TRUSTED_PROXIES and %q", tc.in, err, tc.mention)
 		}
 	}
 }

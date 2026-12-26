@@ -37,12 +37,12 @@ func sessionTokenCmd(args []string) error {
 	}
 
 	ctx := context.Background()
-	pool, err := sql.Open("pgx", cfg.DatabaseURL)
+	pool, err := openExistingDatabase(cfg.DatabasePath)
 	if err != nil {
 		return fmt.Errorf("connect db: %w", err)
 	}
 	defer func() { _ = pool.Close() }()
-	q := db.New(pool)
+	q := dbtx.NewQueries(pool)
 
 	user, err := q.GetUserByEmail(ctx, email)
 	if err != nil {

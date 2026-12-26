@@ -14,6 +14,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Restore-side sentinel errors. The HTTP layer (a later increment) maps each to
@@ -39,7 +40,7 @@ var (
 	// google_sub) but this instance has local auth disabled, so restoring would
 	// leave them permanently unable to sign in (no Google, no way to set a
 	// password). Refuse rather than silently strand them; the operator is told to
-	// enable AUTH_LOCAL_ENABLED (ADR-0039).
+	// enable BALANCES_AUTH_LOCAL_ENABLED (ADR-0039).
 	ErrStrandsLocalMembers = errors.New("restore would strand local members")
 )
 
@@ -86,7 +87,7 @@ var transforms = map[int]transformFunc{
 	},
 	2: func(e *Envelope) error {
 		if e.Household.Household.AssumedAnnualInflation.IsZero() {
-			e.Household.Household.AssumedAnnualInflation = decimal.NewFromFloat(3.5)
+			e.Household.Household.AssumedAnnualInflation = scaled.N4(decimal.NewFromFloat(3.5))
 		}
 		return nil
 	},
@@ -108,22 +109,22 @@ var transforms = map[int]transformFunc{
 	4: func(e *Envelope) error {
 		linkDisplacedSnapshots(e.Household.AssetSnapshots,
 			func(s *db.AssetSnapshot) closeLinkView {
-				return closeLinkView{s.ID, s.AssetID, s.YearMonth, s.Amount, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
+				return closeLinkView{s.ID, s.AssetID, s.YearMonth.Time, s.Amount.Decimal, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
 			},
 			func(s *db.AssetSnapshot, id uuid.UUID) { s.Supersedes = &id })
 		linkDisplacedSnapshots(e.Household.LiabilitySnapshots,
 			func(s *db.LiabilitySnapshot) closeLinkView {
-				return closeLinkView{s.ID, s.LiabilityID, s.YearMonth, s.Amount, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
+				return closeLinkView{s.ID, s.LiabilityID, s.YearMonth.Time, s.Amount.Decimal, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
 			},
 			func(s *db.LiabilitySnapshot, id uuid.UUID) { s.Supersedes = &id })
 		linkDisplacedSnapshots(e.Household.ReceivableSnapshots,
 			func(s *db.ReceivableSnapshot) closeLinkView {
-				return closeLinkView{s.ID, s.ReceivableID, s.YearMonth, s.Amount, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
+				return closeLinkView{s.ID, s.ReceivableID, s.YearMonth.Time, s.Amount.Decimal, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
 			},
 			func(s *db.ReceivableSnapshot, id uuid.UUID) { s.Supersedes = &id })
 		linkDisplacedSnapshots(e.Household.InvestmentSnapshots,
 			func(s *db.InvestmentSnapshot) closeLinkView {
-				return closeLinkView{s.ID, s.InvestmentID, s.YearMonth, s.Amount, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
+				return closeLinkView{s.ID, s.InvestmentID, s.YearMonth.Time, s.Amount.Decimal, s.CreatedAt, s.DeletedAt, s.Supersedes != nil}
 			},
 			func(s *db.InvestmentSnapshot, id uuid.UUID) { s.Supersedes = &id })
 		return nil

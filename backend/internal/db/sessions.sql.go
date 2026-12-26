@@ -16,7 +16,7 @@ const createSession = `-- name: CreateSession :one
 INSERT INTO sessions (
     id, user_id, expires_at, user_agent, created_at, last_seen_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $5
+    ?1, ?2, ?3, ?4, ?5, ?5
 )
 RETURNING id, user_id, created_at, expires_at, last_seen_at, user_agent
 `
@@ -50,7 +50,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
-DELETE FROM sessions WHERE expires_at <= $1
+DELETE FROM sessions WHERE expires_at <= ?1
 `
 
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now dbtime.Instant) error {
@@ -59,7 +59,7 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, now dbtime.Instant)
 }
 
 const deleteSession = `-- name: DeleteSession :exec
-DELETE FROM sessions WHERE id = $1
+DELETE FROM sessions WHERE id = ?1
 `
 
 func (q *Queries) DeleteSession(ctx context.Context, id string) error {
@@ -68,12 +68,12 @@ func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 }
 
 const deleteSessionsForUser = `-- name: DeleteSessionsForUser :exec
-DELETE FROM sessions WHERE user_id = $1
+DELETE FROM sessions WHERE user_id = ?1
 `
 
 // Revoke every session a user holds. Called on a successful password reset so
 // the reset boots any other (possibly attacker) session before the fresh one is
-// minted — the "reset because compromised" guarantee (ADR-0039, #282).
+// minted - the "reset because compromised" guarantee (ADR-0039, #282).
 func (q *Queries) DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, deleteSessionsForUser, userID)
 	return err
@@ -83,7 +83,7 @@ const getSessionByID = `-- name: GetSessionByID :one
 
 SELECT id, user_id, created_at, expires_at, last_seen_at, user_agent
 FROM sessions
-WHERE id = $1 AND expires_at > $2
+WHERE id = ?1 AND expires_at > ?2
 `
 
 type GetSessionByIDParams struct {
@@ -111,8 +111,8 @@ func (q *Queries) GetSessionByID(ctx context.Context, arg GetSessionByIDParams) 
 
 const touchSession = `-- name: TouchSession :exec
 UPDATE sessions
-SET last_seen_at = $3, expires_at = $1
-WHERE id = $2
+SET last_seen_at = ?3, expires_at = ?1
+WHERE id = ?2
 `
 
 type TouchSessionParams struct {

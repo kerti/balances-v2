@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
 	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
@@ -157,7 +158,7 @@ func timeDepositBounds(ctx context.Context, q *db.Queries, inv db.Investment) (t
 	if err != nil {
 		return termBounds{}, fmt.Errorf("load time deposit bounds: %w", err)
 	}
-	return termBounds{placement: d.PlacementDate, maturity: d.MaturityDate, principal: d.Principal}, nil
+	return termBounds{placement: d.PlacementDate.Time, maturity: d.MaturityDate.Time, principal: d.Principal.Decimal}, nil
 }
 
 // accruedForSnapshot is the accrued_interest a snapshot of this investment is
@@ -248,7 +249,7 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 		return nil, ErrInvalidDepositTerm
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -291,11 +292,11 @@ func (r *InvestmentRepo) CreateTimeDeposit(ctx context.Context, p CreateTimeDepo
 	details, err := qtx.CreateTimeDepositDetails(ctx, db.CreateTimeDepositDetailsParams{
 		InvestmentID:   inv.ID,
 		BankName:       p.BankName,
-		Principal:      p.Principal,
-		InterestRate:   p.InterestRate,
+		Principal:      scaled.N4(p.Principal),
+		InterestRate:   scaled.N8(p.InterestRate),
 		TermMonths:     p.TermMonths,
-		PlacementDate:  p.PlacementDate,
-		MaturityDate:   p.MaturityDate,
+		PlacementDate:  dbtime.NewDate(p.PlacementDate),
+		MaturityDate:   dbtime.NewDate(p.MaturityDate),
 		RolloverPolicy: p.RolloverPolicy,
 	})
 	if err != nil {
@@ -428,7 +429,7 @@ func (r *InvestmentRepo) ListTimeDeposits(ctx context.Context) ([]TimeDepositLis
 		item := TimeDepositListItem{
 			Investment:          x,
 			Details:             detailByID[x.ID],
-			CostBasis:           detailByID[x.ID].Principal,
+			CostBasis:           detailByID[x.ID].Principal.Decimal,
 			TransactionCount:    count,
 			LastTransactionDate: lastDate,
 		}
@@ -450,7 +451,7 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 		return nil, ErrInvalidDepositTerm
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -492,11 +493,11 @@ func (r *InvestmentRepo) UpdateTimeDeposit(ctx context.Context, id uuid.UUID, p 
 	details, err := qtx.UpdateTimeDepositDetails(ctx, db.UpdateTimeDepositDetailsParams{
 		InvestmentID:   inv.ID,
 		BankName:       p.BankName,
-		Principal:      p.Principal,
-		InterestRate:   p.InterestRate,
+		Principal:      scaled.N4(p.Principal),
+		InterestRate:   scaled.N8(p.InterestRate),
 		TermMonths:     p.TermMonths,
-		PlacementDate:  p.PlacementDate,
-		MaturityDate:   p.MaturityDate,
+		PlacementDate:  dbtime.NewDate(p.PlacementDate),
+		MaturityDate:   dbtime.NewDate(p.MaturityDate),
 		RolloverPolicy: p.RolloverPolicy,
 	})
 	if err != nil {
@@ -530,7 +531,7 @@ func (r *InvestmentRepo) revalidateHistoryInTerm(ctx context.Context, qtx *db.Qu
 		return fmt.Errorf("list snapshots for term revalidation: %w", err)
 	}
 	for _, s := range snaps {
-		if err := bounds.checkSnapshotMonth(s.YearMonth); err != nil {
+		if err := bounds.checkSnapshotMonth(s.YearMonth.Time); err != nil {
 			return err
 		}
 	}
@@ -543,7 +544,7 @@ func (r *InvestmentRepo) revalidateHistoryInTerm(ctx context.Context, qtx *db.Qu
 		return fmt.Errorf("list transactions for term revalidation: %w", err)
 	}
 	for _, t := range txns {
-		if err := bounds.checkTransactionDate(t.TransactionDate); err != nil {
+		if err := bounds.checkTransactionDate(t.TransactionDate.Time); err != nil {
 			return err
 		}
 	}
@@ -570,7 +571,7 @@ func (r *InvestmentRepo) LinkRolloverSuccessor(ctx context.Context, sourceID, su
 		return nil, ErrInvalidRolloverLink
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}

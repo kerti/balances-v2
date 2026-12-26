@@ -81,7 +81,7 @@ func (r *InvestmentRepo) InvestmentTimeSeries(ctx context.Context) ([]Investment
 	}
 	principalByID := make(map[uuid.UUID]decimal.Decimal, len(tdDetails))
 	for _, d := range tdDetails {
-		principalByID[d.InvestmentID] = d.Principal
+		principalByID[d.InvestmentID] = d.Principal.Decimal
 	}
 
 	out := make([]InvestmentTimeSeries, 0, len(invs))
@@ -90,8 +90,8 @@ func (r *InvestmentRepo) InvestmentTimeSeries(ctx context.Context) ([]Investment
 		valueSeries := make([]ValuePoint, 0, len(positionSnaps))
 		months := make([]time.Time, 0, len(positionSnaps))
 		for _, s := range positionSnaps {
-			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth, Amount: s.Amount})
-			months = append(months, s.YearMonth)
+			valueSeries = append(valueSeries, ValuePoint{YearMonth: s.YearMonth.Time, Amount: s.Amount.Decimal})
+			months = append(months, s.YearMonth.Time)
 		}
 
 		var costSeries []CostPoint
@@ -127,7 +127,7 @@ func costSeriesAtMonths(months []time.Time, txns []db.InvestmentTransaction) []C
 	out := make([]CostPoint, 0, len(months))
 	for _, m := range months {
 		mk := monthKey(m)
-		for i < len(txns) && monthKey(txns[i].TransactionDate) <= mk {
+		for i < len(txns) && monthKey(txns[i].TransactionDate.Time) <= mk {
 			applyLedgerTxn(&cost, &qty, txns[i])
 			i++
 		}

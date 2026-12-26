@@ -4,7 +4,7 @@ import { openHistoryTab } from "./detailTabs";
 
 // Maturity-flips-status invariant (M4.6, ADR-0009): recording a Maturity
 // transaction on a TimeDeposit atomically flips the position to 'matured' on
-// the backend (insert + status-flip in one pgx tx). The detail page proves the
+// the backend (insert + status-flip in one transaction). The detail page proves the
 // two observable consequences: the StatusBadge flips Active → Matured, and the
 // "+ Maturity" create button is gated off afterward (no further transactions on
 // a non-active position — the backend would 409). Reached via the transactions

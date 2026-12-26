@@ -45,7 +45,7 @@ func countInvitations(t *testing.T, h *authHarness, id uuid.UUID) int {
 	t.Helper()
 	var n int
 	if err := h.pool.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM household_invitations WHERE id = $1`, id).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM household_invitations WHERE id = ?1`, id).Scan(&n); err != nil {
 		t.Fatalf("count invitations: %v", err)
 	}
 	return n
@@ -62,7 +62,7 @@ func TestMembership_ListsMembersAndPendingInvites(t *testing.T) {
 	dormant := h.seedDormantMember(t, "dormant@example.com")
 	gone := h.seedDormantMember(t, "gone@example.com")
 	if _, err := h.pool.ExecContext(context.Background(),
-		`UPDATE users SET deleted_at = now() WHERE id = $1`, gone.ID); err != nil {
+		`UPDATE users SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1`, gone.ID); err != nil {
 		t.Fatalf("soft-delete member: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func TestMembership_ListsMembersAndPendingInvites(t *testing.T) {
 	seedInvitationFor(t, h, h.user, "expired@example.com", time.Now().Add(-time.Minute))
 	_, usedToken := seedInvitationFor(t, h, h.user, "used@example.com", time.Now().Add(time.Hour))
 	if _, err := h.pool.ExecContext(context.Background(),
-		`UPDATE household_invitations SET used_at = now() WHERE token_hash = $1`, HashToken(usedToken)); err != nil {
+		`UPDATE household_invitations SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE token_hash = ?1`, HashToken(usedToken)); err != nil {
 		t.Fatalf("mark used: %v", err)
 	}
 

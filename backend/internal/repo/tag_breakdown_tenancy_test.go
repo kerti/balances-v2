@@ -9,8 +9,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/identity"
 	"github.com/kerti/balances-v2/backend/internal/repo"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 	"github.com/kerti/balances-v2/backend/internal/testutil"
 )
 
@@ -32,7 +34,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID: alice.HouseholdID, DisplayName: "Alice's Household", ReportingCurrency: "IDR",
-		MultiCurrencyEnabled: true, AssumedAnnualInflation: decimal.Zero, UpdatedBy: &alice.ID,
+		MultiCurrencyEnabled: true, AssumedAnnualInflation: scaled.N4(decimal.Zero), UpdatedBy: &alice.ID,
 		Now: testutil.Now(),
 	}); err != nil {
 		t.Fatalf("enable multi-currency: %v", err)
@@ -76,7 +78,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 		t.Fatalf("CreateLiability: %v", err)
 	}
 	if _, err := q.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
-		ID: debt.ID, HouseholdID: alice.HouseholdID, YearMonth: jan, Amount: decimal.NewFromInt(300), Currency: "IDR",
+		ID: debt.ID, HouseholdID: alice.HouseholdID, YearMonth: dbtime.NewDate(jan), Amount: scaled.N4(decimal.NewFromInt(300)), Currency: "IDR",
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -96,7 +98,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 	assign(carolCtx, repo.TagGroupAsset, carolAcct, carolTag.ID)
 
 	if _, err := q.CreateFxRate(ctx, db.CreateFxRateParams{
-		HouseholdID: alice.HouseholdID, YearMonth: jan, Currency: "USD", Rate: decimal.NewFromInt(15000),
+		HouseholdID: alice.HouseholdID, YearMonth: dbtime.NewDate(jan), Currency: "USD", Rate: scaled.N8(decimal.NewFromInt(15000)),
 		NewID: uuid.New(),
 		Now:   testutil.Now(),
 	}); err != nil {
@@ -137,7 +139,7 @@ func TestMonthlyReportRepo_TagBreakdown(t *testing.T) {
 	for _, e := range bd.Tags {
 		net = net.Add(e.Holdings).Sub(e.Liabilities)
 	}
-	if !net.Equal(last.NwTotal) || !net.Equal(decimal.NewFromInt(150700)) {
+	if !net.Equal(last.NwTotal.Decimal) || !net.Equal(decimal.NewFromInt(150700)) {
 		t.Errorf("tags net %s, stored nw_total %s, want both 150700", net, last.NwTotal)
 	}
 

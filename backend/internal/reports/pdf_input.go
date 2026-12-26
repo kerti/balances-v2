@@ -71,7 +71,7 @@ func buildPDFInput(row *db.MonthlyReport, positions []repo.PositionDetail, serie
 	}
 
 	return pdf.Input{
-		YearMonth:         row.YearMonth,
+		YearMonth:         row.YearMonth.Time,
 		Locale:            locale,
 		Version:           appVersion,
 		ReportingCurrency: currency,
@@ -84,7 +84,7 @@ func buildPDFInput(row *db.MonthlyReport, positions []repo.PositionDetail, serie
 		TrackingChanges:   buildTrackingChanges(row),
 		Unsettled:         buildUnsettled(row.UnsettledTerminations),
 		FxRates:           buildFxRates(row.FxRatesUsed),
-		Trend:             buildTrend(series, row.YearMonth),
+		Trend:             buildTrend(series, row.YearMonth.Time),
 		Stats:             buildStats(row, positions, series, inflation, assumedAnnualInflation),
 		InvestmentPerf:    buildInvestmentPerformance(row, series),
 	}
@@ -106,23 +106,23 @@ var (
 func bucketReturn(r *db.MonthlyReport, key string) *decimal.Decimal {
 	switch key {
 	case "total":
-		return r.InvestmentReturnTotal
+		return r.InvestmentReturnTotal.Dec()
 	case "low":
-		return r.InvestmentReturnLow
+		return r.InvestmentReturnLow.Dec()
 	case "medium":
-		return r.InvestmentReturnMedium
+		return r.InvestmentReturnMedium.Dec()
 	case "high":
-		return r.InvestmentReturnHigh
+		return r.InvestmentReturnHigh.Dec()
 	case "stock":
-		return r.InvestmentReturnStock
+		return r.InvestmentReturnStock.Dec()
 	case "mutual_fund":
-		return r.InvestmentReturnMutualFund
+		return r.InvestmentReturnMutualFund.Dec()
 	case "bond":
-		return r.InvestmentReturnBond
+		return r.InvestmentReturnBond.Dec()
 	case "gold":
-		return r.InvestmentReturnGold
+		return r.InvestmentReturnGold.Dec()
 	case "time_deposit":
-		return r.InvestmentReturnTimeDeposit
+		return r.InvestmentReturnTimeDeposit.Dec()
 	}
 	return nil
 }
@@ -130,23 +130,23 @@ func bucketReturn(r *db.MonthlyReport, key string) *decimal.Decimal {
 func bucketValue(r *db.MonthlyReport, key string) *decimal.Decimal {
 	switch key {
 	case "total":
-		return &r.NwInvestments
+		return &r.NwInvestments.Decimal
 	case "low":
-		return r.InvestmentValueLow
+		return r.InvestmentValueLow.Dec()
 	case "medium":
-		return r.InvestmentValueMedium
+		return r.InvestmentValueMedium.Dec()
 	case "high":
-		return r.InvestmentValueHigh
+		return r.InvestmentValueHigh.Dec()
 	case "stock":
-		return r.InvestmentValueStock
+		return r.InvestmentValueStock.Dec()
 	case "mutual_fund":
-		return r.InvestmentValueMutualFund
+		return r.InvestmentValueMutualFund.Dec()
 	case "bond":
-		return r.InvestmentValueBond
+		return r.InvestmentValueBond.Dec()
 	case "gold":
-		return r.InvestmentValueGold
+		return r.InvestmentValueGold.Dec()
 	case "time_deposit":
-		return r.InvestmentValueTimeDeposit
+		return r.InvestmentValueTimeDeposit.Dec()
 	}
 	return nil
 }
@@ -203,7 +203,7 @@ func buildInvestmentPerformance(row *db.MonthlyReport, series []db.MonthlyReport
 		n := 0
 		for i := range series {
 			s := &series[i]
-			if s.YearMonth.Before(lo) || s.YearMonth.After(upto) {
+			if s.YearMonth.Before(lo) || s.YearMonth.After(upto.Time) {
 				continue
 			}
 			if r, ok := monthRate(s, key); ok {
@@ -235,22 +235,22 @@ func buildInvestmentPerformance(row *db.MonthlyReport, series []db.MonthlyReport
 		pr := pdf.PerfRow{Key: "placement"}
 		pr.Month.Amount = row.InvestmentPlacement.String()
 		if prev := prevOf(row); prev != nil && prev.NwInvestments.IsPositive() {
-			f, _ := row.InvestmentPlacement.Div(prev.NwInvestments).Float64()
+			f, _ := row.InvestmentPlacement.Div(prev.NwInvestments.Decimal).Float64()
 			pr.Month.Defined = true
 			pr.Month.Percent = f * 100
 		}
 		sumPlace, sumPool, n := decimal.Zero, decimal.Zero, 0
 		for i := range series {
 			s := &series[i]
-			if s.YearMonth.Before(lo) || s.YearMonth.After(upto) || s.InvestmentPlacement == nil {
+			if s.YearMonth.Before(lo) || s.YearMonth.After(upto.Time) || s.InvestmentPlacement == nil {
 				continue
 			}
 			prev := prevOf(s)
 			if prev == nil || !prev.NwInvestments.IsPositive() {
 				continue
 			}
-			sumPlace = sumPlace.Add(*s.InvestmentPlacement)
-			sumPool = sumPool.Add(prev.NwInvestments)
+			sumPlace = sumPlace.Add(s.InvestmentPlacement.Decimal)
+			sumPool = sumPool.Add(prev.NwInvestments.Decimal)
 			n++
 		}
 		if n > 0 {
@@ -280,7 +280,7 @@ const resilienceHorizonMonths = 1200
 func buildStats(row *db.MonthlyReport, positions []repo.PositionDetail, series []db.MonthlyReport, inflation []db.InflationRate, assumedAnnualInflation decimal.Decimal) pdf.Stats {
 	upto := row.YearMonth
 	lo := upto.AddDate(0, -11, 0)
-	inWindow := func(t time.Time) bool { return !t.Before(lo) && !t.After(upto) }
+	inWindow := func(t time.Time) bool { return !t.Before(lo) && !t.After(upto.Time) }
 
 	// Trailing-12 flow sums over the months in the window that carry flow data
 	// (the baseline month has no derived expenses/income and is skipped).
@@ -289,7 +289,7 @@ func buildStats(row *db.MonthlyReport, positions []repo.PositionDetail, series [
 	var gN, flowN int
 	for i := range series {
 		s := &series[i]
-		if !inWindow(s.YearMonth) || s.DerivedLivingExpenses == nil {
+		if !inWindow(s.YearMonth.Time) || s.DerivedLivingExpenses == nil {
 			continue
 		}
 		flowN++
@@ -307,22 +307,22 @@ func buildStats(row *db.MonthlyReport, positions []repo.PositionDetail, series [
 		// term is the materialized routine subtotal, not the all-regularity total.
 		// A one-off (severance, THR, insurance payout) is excluded here while still
 		// counting toward net worth, the income statement, and living expenses.
-		couponCash := decOr(s.PassiveCouponCash)
-		passiveCash := decOr(s.EarnedIncomeRentalRoutine).
-			Add(decOr(s.EarnedIncomePensionRoutine)).
-			Add(decOr(s.EarnedIncomeInterestRoutine)).
+		couponCash := decOr(s.PassiveCouponCash.Dec())
+		passiveCash := decOr(s.EarnedIncomeRentalRoutine.Dec()).
+			Add(decOr(s.EarnedIncomePensionRoutine.Dec())).
+			Add(decOr(s.EarnedIncomeInterestRoutine.Dec())).
 			Add(couponCash)
 		// Own return excludes the paid-out coupon slice: it is passive cash, not
 		// pool growth. The Passive-Income numerator is unchanged by the split
 		// (passiveCash gains couponCash, ownReturn loses it), but the resilience
 		// draw-offset gains it and g no longer compounds it (INV-FINANCE-25).
-		ownReturn := decOr(s.InvestmentReturnTotal).Sub(couponCash)
-		incomeSum = incomeSum.Add(decOr(s.EarnedIncomeTotalRoutine))
-		expSum = expSum.Add(*s.DerivedLivingExpenses)
+		ownReturn := decOr(s.InvestmentReturnTotal.Dec()).Sub(couponCash)
+		incomeSum = incomeSum.Add(decOr(s.EarnedIncomeTotalRoutine.Dec()))
+		expSum = expSum.Add(s.DerivedLivingExpenses.Decimal)
 		passiveCashSum = passiveCashSum.Add(passiveCash)
 		totalPassiveSum = totalPassiveSum.Add(passiveCash.Add(ownReturn))
 		if s.NwInvestments.IsPositive() {
-			r, _ := ownReturn.Div(s.NwInvestments).Float64()
+			r, _ := ownReturn.Div(s.NwInvestments.Decimal).Float64()
 			gSum += r
 			gN++
 		}
@@ -352,7 +352,7 @@ func buildStats(row *db.MonthlyReport, positions []repo.PositionDetail, series [
 				bank = bank.Add(p.Amount)
 			}
 		}
-		pct, _ := bank.Div(row.NwInvestments).Mul(hundred).Float64()
+		pct, _ := bank.Div(row.NwInvestments.Decimal).Mul(hundred).Float64()
 		st.InstantLiquidity = pdf.Ratio{Defined: true, Percent: pct}
 	}
 	// Fund Resilience: depletion projection of the investment pool (needs
@@ -366,7 +366,7 @@ func buildStats(row *db.MonthlyReport, positions []repo.PositionDetail, series [
 		if gN > 0 {
 			g = gSum / float64(gN)
 		}
-		st.Resilience = simulateResilience(p0, e0, pi0, g, monthlyInflation(inflation, assumedAnnualInflation, lo, upto))
+		st.Resilience = simulateResilience(p0, e0, pi0, g, monthlyInflation(inflation, assumedAnnualInflation, lo, upto.Time))
 	}
 	// Reproducibility inputs: the trailing-12 operands behind the two flow ratios,
 	// as per-month averages (sum/n; ratio is sum/sum == avg/avg). Defined exactly
@@ -394,7 +394,7 @@ func monthlyInflation(rates []db.InflationRate, assumedAnnual decimal.Decimal, l
 	n := 0
 	for i := range rates {
 		if r := &rates[i]; !r.YearMonth.Before(lo) && !r.YearMonth.After(upto) {
-			sum = sum.Add(r.Rate)
+			sum = sum.Add(r.Rate.Decimal)
 			n++
 		}
 	}
@@ -437,7 +437,7 @@ func buildDelta(row *db.MonthlyReport, series []db.MonthlyReport) *pdf.Delta {
 	var prev *db.MonthlyReport
 	for i := range series {
 		r := &series[i]
-		if r.YearMonth.Before(row.YearMonth) && (prev == nil || r.YearMonth.After(prev.YearMonth)) {
+		if r.YearMonth.Before(row.YearMonth.Time) && (prev == nil || r.YearMonth.After(prev.YearMonth.Time)) {
 			prev = r
 		}
 	}
@@ -463,9 +463,9 @@ func deltaFrom(row, prev *db.MonthlyReport) *pdf.Delta {
 	if prev == nil || prev.NwTotal.IsZero() {
 		return nil
 	}
-	change := row.NwTotal.Sub(prev.NwTotal)
-	pct, _ := change.Div(prev.NwTotal).Mul(decimal.NewFromInt(100)).Float64()
-	return &pdf.Delta{Amount: change.String(), Percent: pct, Prev: prev.YearMonth}
+	change := row.NwTotal.Sub(prev.NwTotal.Decimal)
+	pct, _ := change.Div(prev.NwTotal.Decimal).Mul(decimal.NewFromInt(100)).Float64()
+	return &pdf.Delta{Amount: change.String(), Percent: pct, Prev: prev.YearMonth.Time}
 }
 
 // buildCashFlow reduces the income statement to cash terms (earned income by
@@ -506,28 +506,28 @@ func buildCashFlow(row *db.MonthlyReport, nameByID map[uuid.UUID]string, joint s
 
 	income := decimal.Zero
 	if row.EarnedIncomeTotal != nil {
-		income = *row.EarnedIncomeTotal
+		income = row.EarnedIncomeTotal.Decimal
 	}
 	expenses := *row.DerivedLivingExpenses
 
 	// By-source decomposition of this month's earned income (single-month total,
 	// incl. one-offs). Active + Passive == Income by construction (the engine's
 	// source columns sum to EarnedIncomeTotal). See ADR-0048 PR2 amendment.
-	active := decOr(row.EarnedIncomeSalary).
-		Add(decOr(row.EarnedIncomeBusiness)).
-		Add(decOr(row.EarnedIncomeGift)).
-		Add(decOr(row.EarnedIncomeTaxRefund)).
-		Add(decOr(row.EarnedIncomeInsurance)).
-		Add(decOr(row.EarnedIncomeOther))
-	passive := decOr(row.EarnedIncomeRental).
-		Add(decOr(row.EarnedIncomePension)).
-		Add(decOr(row.EarnedIncomeInterest))
+	active := decOr(row.EarnedIncomeSalary.Dec()).
+		Add(decOr(row.EarnedIncomeBusiness.Dec())).
+		Add(decOr(row.EarnedIncomeGift.Dec())).
+		Add(decOr(row.EarnedIncomeTaxRefund.Dec())).
+		Add(decOr(row.EarnedIncomeInsurance.Dec())).
+		Add(decOr(row.EarnedIncomeOther.Dec()))
+	passive := decOr(row.EarnedIncomeRental.Dec()).
+		Add(decOr(row.EarnedIncomePension.Dec())).
+		Add(decOr(row.EarnedIncomeInterest.Dec()))
 
 	// Paid-out bond-coupon cash is passive cash that lives inside investment
 	// return, not earned income (INV-FINANCE-25). Surface it as a separate
 	// additive line, never folded into Income/Net; blank when zero.
 	coupons := ""
-	if c := decOr(row.PassiveCouponCash); c.IsPositive() {
+	if c := decOr(row.PassiveCouponCash.Dec()); c.IsPositive() {
 		coupons = c.String()
 	}
 
@@ -538,7 +538,7 @@ func buildCashFlow(row *db.MonthlyReport, nameByID map[uuid.UUID]string, joint s
 		Passive:  passive.String(),
 		Coupons:  coupons,
 		Expenses: expenses.String(),
-		Net:      income.Sub(expenses).String(),
+		Net:      income.Sub(expenses.Decimal).String(),
 	}
 }
 
@@ -563,7 +563,7 @@ type unsettledTerminationJSON struct {
 // The total comes from the materialized column rather than re-summing the items,
 // so what prints is the figure the identity balanced against.
 func buildWriteOffs(row *db.MonthlyReport) *pdf.WriteOffs {
-	items, ok := constituents(row.WriteOffs, row.WriteOffPositions)
+	items, ok := constituents(row.WriteOffs.Dec(), row.WriteOffPositions)
 	if !ok {
 		return nil
 	}
@@ -579,7 +579,7 @@ func buildWriteOffs(row *db.MonthlyReport) *pdf.WriteOffs {
 // rule as write-offs, for the same reason: most months declare none, and a zero
 // line with nothing behind it is noise on a report a household reads monthly.
 func buildTrackingChanges(row *db.MonthlyReport) *pdf.TrackingChanges {
-	items, ok := constituents(row.TrackingChanges, row.TrackingChangePositions)
+	items, ok := constituents(row.TrackingChanges.Dec(), row.TrackingChangePositions)
 	if !ok {
 		return nil
 	}
@@ -645,7 +645,7 @@ func buildTrend(series []db.MonthlyReport, upto time.Time) []pdf.TrendPoint {
 			s = append(s, r)
 		}
 	}
-	sort.Slice(s, func(i, j int) bool { return s[i].YearMonth.Before(s[j].YearMonth) })
+	sort.Slice(s, func(i, j int) bool { return s[i].YearMonth.Before(s[j].YearMonth.Time) })
 	if len(s) > 12 {
 		s = s[len(s)-12:]
 	}

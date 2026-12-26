@@ -222,7 +222,7 @@ func TestInvestmentRepo_TenancyAndCRUD(t *testing.T) {
 			Issuer:          "Republik Indonesia",
 			CouponRate:      couponRate,
 			CouponFrequency: "monthly",
-			MaturityDate:    aliceBond.Details.MaturityDate,
+			MaturityDate:    aliceBond.Details.MaturityDate.Time,
 			RiskProfile:     "medium",
 		}); !errors.Is(err, repo.ErrNotFound) {
 			t.Errorf("UpdateBond: want ErrNotFound, got %v", err)
@@ -233,8 +233,8 @@ func TestInvestmentRepo_TenancyAndCRUD(t *testing.T) {
 			Principal:      decimal.NewFromInt(50_000_000),
 			InterestRate:   interestRate,
 			TermMonths:     12,
-			PlacementDate:  aliceTD.Details.PlacementDate,
-			MaturityDate:   aliceTD.Details.MaturityDate,
+			PlacementDate:  aliceTD.Details.PlacementDate.Time,
+			MaturityDate:   aliceTD.Details.MaturityDate.Time,
 			RolloverPolicy: "auto_renew_principal",
 			RiskProfile:    "medium",
 		}); !errors.Is(err, repo.ErrNotFound) {
@@ -450,7 +450,7 @@ func TestInvestmentRepo_TenancyAndCRUD(t *testing.T) {
 			Issuer:          "Republik Indonesia",
 			CouponRate:      couponRate,
 			CouponFrequency: "monthly",
-			MaturityDate:    aliceBond.Details.MaturityDate,
+			MaturityDate:    aliceBond.Details.MaturityDate.Time,
 			RiskProfile:     "medium",
 		})
 		if err != nil {
@@ -469,8 +469,8 @@ func TestInvestmentRepo_TenancyAndCRUD(t *testing.T) {
 			Principal:      decimal.NewFromInt(50_000_000),
 			InterestRate:   interestRate,
 			TermMonths:     12,
-			PlacementDate:  aliceTD.Details.PlacementDate,
-			MaturityDate:   aliceTD.Details.MaturityDate,
+			PlacementDate:  aliceTD.Details.PlacementDate.Time,
+			MaturityDate:   aliceTD.Details.MaturityDate.Time,
 			RolloverPolicy: "auto_renew_principal",
 			RiskProfile:    "medium",
 		})

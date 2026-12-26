@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/auth"
 	"github.com/kerti/balances-v2/backend/internal/backup"
 	"github.com/kerti/balances-v2/backend/internal/config"
+	"github.com/kerti/balances-v2/backend/internal/dbconn"
 	"github.com/kerti/balances-v2/backend/internal/fxrates"
 	"github.com/kerti/balances-v2/backend/internal/income"
 	"github.com/kerti/balances-v2/backend/internal/inflationrates"
@@ -39,7 +41,11 @@ type Server struct {
 	inflationRatesH *inflationrates.Handlers
 	tagsH           *tags.Handlers
 	backupH         *backup.Handlers
-	router          chi.Router
+	// dbFile is the database file this process opened, taken when the server is
+	// built (after the migrations ran, so the file exists). /healthz compares it
+	// with what cfg.DatabasePath names now.
+	dbFile *dbconn.FileIdentity
+	router chi.Router
 }
 
 // Handlers bundles the per-domain HTTP handler groups New wires into the
@@ -63,7 +69,14 @@ type Handlers struct {
 }
 
 func New(pool *sql.DB, cfg *config.Config, h Handlers) *Server {
+	dbFile, err := dbconn.Identify(cfg.DatabasePath)
+	if err != nil && cfg.DatabasePath != "" {
+		// Not fatal here: /healthz reports 503 for it, which is the honest answer.
+		// (An empty path is the route generator's, which serves nothing.)
+		slog.Error("identify database file", "err", err)
+	}
 	s := &Server{
+		dbFile:          dbFile,
 		pool:            pool,
 		cfg:             cfg,
 		authH:           h.Auth,
@@ -102,7 +115,7 @@ func (s *Server) buildRouter() chi.Router {
 	// which any client can spoof, and chi deprecated it for this reason
 	// (GHSA-3fxj-6jh8-hvhx). A bare self-host has no trusted source for those
 	// headers at all. Where a trusted proxy IS known to front every request (Fly,
-	// or an operator's own reverse proxy), the TRUSTED_PROXIES-gated extractor in
+	// or an operator's own reverse proxy), the BALANCES_TRUSTED_PROXIES-gated extractor in
 	// auth.Handlers.clientIP (#363, #755) is the narrow exception — it believes
 	// the headers only from a peer inside that list, and is scoped to the
 	// login/reset rate-limit key only, not a blanket RealIP swap here.
@@ -128,7 +141,7 @@ func (s *Server) buildRouter() chi.Router {
 		s.backupH.Mount(r)
 	})
 
-	// Single-origin production: serve the built SPA from WEB_DIR alongside /api
+	// Single-origin production: serve the built SPA from BALANCES_WEB_DIR alongside /api
 	// (ADR-0030). /api and /healthz are matched above, so this catch-all only sees
 	// frontend paths. Unset in dev (Vite serves the SPA and proxies /api here).
 	if s.cfg.WebDir != "" {

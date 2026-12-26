@@ -46,7 +46,7 @@ type SMTPMailer struct {
 	// not yield a usable RFC5321 reverse-path. Send returns it instead of
 	// shipping a bad envelope the relay silently 501s on (#195). Recorded here
 	// rather than returned from the constructor so a malformed
-	// EMAIL_FROM_ADDRESS can't crash boot — mail is best-effort.
+	// BALANCES_EMAIL_FROM_ADDRESS can't crash boot — mail is best-effort.
 	fromErr error
 }
 
@@ -70,11 +70,11 @@ func NewSMTPMailer(cfg SMTPConfig) (*SMTPMailer, error) {
 	m := &SMTPMailer{cfg: cfg}
 	addr, err := mail.ParseAddress(cfg.From)
 	if err != nil {
-		// Don't crash boot on a malformed EMAIL_FROM_ADDRESS — record the
+		// Don't crash boot on a malformed BALANCES_EMAIL_FROM_ADDRESS — record the
 		// failure so Send refuses (returns an error) rather than silently
 		// shipping a bad reverse-path and letting the relay 501 it (#195).
 		m.fromErr = fmt.Errorf("smtp: unusable from address %q: %w", cfg.From, err)
-		slog.Error("smtp mailer: unparseable EMAIL_FROM_ADDRESS; email sends will be refused until it is fixed",
+		slog.Error("smtp mailer: unparseable BALANCES_EMAIL_FROM_ADDRESS; email sends will be refused until it is fixed",
 			"from", cfg.From, "err", err)
 		return m, nil
 	}

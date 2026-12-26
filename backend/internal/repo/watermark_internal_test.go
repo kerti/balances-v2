@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/kerti/balances-v2/backend/internal/db"
+	"github.com/kerti/balances-v2/backend/internal/dbtime"
 )
 
 // TestReportInputWatermark_LargestIgnoringNulls: the staleness watermark is the
@@ -15,6 +16,8 @@ import (
 //
 // covers: INV-STALENESS-01
 func TestReportInputWatermark_LargestIgnoringNulls(t *testing.T) {
+	// The query hands each maximum back as the stored text; '' is no rows.
+	text := func(t time.Time) string { return dbtime.NewInstant(t).Truncated().Time.Format(dbtime.InstantLayout) }
 	at := func(day int) time.Time { return time.Date(2026, time.March, day, 9, 0, 0, 0, time.UTC) }
 
 	cases := []struct {
@@ -23,31 +26,34 @@ func TestReportInputWatermark_LargestIgnoringNulls(t *testing.T) {
 		want time.Time
 	}{
 		{"every input empty is the epoch", db.MaxReportInputUpdatedAtRow{}, time.Unix(0, 0).UTC()},
-		{"one input alone", db.MaxReportInputUpdatedAtRow{FxRatesAt: stamp(at(5))}, at(5)},
+		{"one input alone", db.MaxReportInputUpdatedAtRow{FxRatesAt: text(at(5))}, at(5)},
 		{"nulls on both sides of the largest are ignored", db.MaxReportInputUpdatedAtRow{
-			AssetSnapshotsAt: stamp(at(2)),
-			IncomeAt:         stamp(at(9)),
-			HouseholdsAt:     stamp(at(4)),
+			AssetSnapshotsAt: text(at(2)),
+			IncomeAt:         text(at(9)),
+			HouseholdsAt:     text(at(4)),
 		}, at(9)},
 		{"the first operand can be the largest", db.MaxReportInputUpdatedAtRow{
-			AssetSnapshotsAt: stamp(at(20)),
-			HouseholdsAt:     stamp(at(1)),
+			AssetSnapshotsAt: text(at(20)),
+			HouseholdsAt:     text(at(1)),
 		}, at(20)},
 		{"the last operand can be the largest", db.MaxReportInputUpdatedAtRow{
-			AssetSnapshotsAt: stamp(at(1)),
-			HouseholdsAt:     stamp(at(20)),
+			AssetSnapshotsAt: text(at(1)),
+			HouseholdsAt:     text(at(20)),
 		}, at(20)},
 		{"every operand is read", db.MaxReportInputUpdatedAtRow{
-			AssetSnapshotsAt: stamp(at(1)), LiabilitySnapshotsAt: stamp(at(2)), ReceivableSnapshotsAt: stamp(at(3)),
-			InvestmentSnapshotsAt: stamp(at(4)), IncomeAt: stamp(at(5)), InvestmentTransactionsAt: stamp(at(6)),
-			FxRatesAt: stamp(at(7)), AssetsAt: stamp(at(8)), LiabilitiesAt: stamp(at(9)),
-			ReceivablesAt: stamp(at(10)), InvestmentsAt: stamp(at(11)), HouseholdsAt: stamp(at(12)),
+			AssetSnapshotsAt: text(at(1)), LiabilitySnapshotsAt: text(at(2)), ReceivableSnapshotsAt: text(at(3)),
+			InvestmentSnapshotsAt: text(at(4)), IncomeAt: text(at(5)), InvestmentTransactionsAt: text(at(6)),
+			FxRatesAt: text(at(7)), AssetsAt: text(at(8)), LiabilitiesAt: text(at(9)),
+			ReceivablesAt: text(at(10)), InvestmentsAt: text(at(11)), HouseholdsAt: text(at(12)),
 		}, at(12)},
-		{"equal operands", db.MaxReportInputUpdatedAtRow{AssetsAt: stamp(at(3)), LiabilitiesAt: stamp(at(3))}, at(3)},
+		{"equal operands", db.MaxReportInputUpdatedAtRow{AssetsAt: text(at(3)), LiabilitiesAt: text(at(3))}, at(3)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := reportInputWatermark(c.row)
+			got, err := reportInputWatermark(c.row)
+			if err != nil {
+				t.Fatalf("reportInputWatermark: %v", err)
+			}
 			if !got.Valid || !got.Time.Equal(c.want) {
 				t.Errorf("reportInputWatermark = %v (valid %v), want %v", got.Time, got.Valid, c.want)
 			}

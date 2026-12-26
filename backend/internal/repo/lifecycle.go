@@ -13,6 +13,7 @@ import (
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbtime"
 	"github.com/kerti/balances-v2/backend/internal/dbtx"
+	"github.com/kerti/balances-v2/backend/internal/scaled"
 )
 
 // Position lifecycle (ADR-0009). Each group defines its own status enum; the
@@ -135,7 +136,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 	}
 	priorTerminatedAt := asset.TerminatedAt
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -146,7 +147,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 		ID:              id,
 		HouseholdID:     hid,
 		Status:          p.Status,
-		TerminatedAt:    p.TerminatedAt,
+		TerminatedAt:    dbtime.DatePtr(p.TerminatedAt),
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
 		Now:             tx.Now,
@@ -159,7 +160,7 @@ func (r *AssetRepo) UpdateAssetLifecycle(ctx context.Context, id uuid.UUID, p Li
 	}
 
 	ops := assetCloseSnapshotOps(qtx, id, asset.NativeCurrency, user, hid, tx.Now)
-	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
+	if err := applyCloseSnapshot(ctx, ops, p, dbtime.TimePtr(priorTerminatedAt)); err != nil {
 		return nil, err
 	}
 
@@ -187,7 +188,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 	}
 	priorTerminatedAt := liability.TerminatedAt
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -198,7 +199,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 		ID:              id,
 		HouseholdID:     hid,
 		Status:          p.Status,
-		TerminatedAt:    p.TerminatedAt,
+		TerminatedAt:    dbtime.DatePtr(p.TerminatedAt),
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
 		Now:             tx.Now,
@@ -211,7 +212,7 @@ func (r *LiabilityRepo) UpdateLiabilityLifecycle(ctx context.Context, id uuid.UU
 	}
 
 	ops := liabilityCloseSnapshotOps(qtx, id, liability.NativeCurrency, user, hid, tx.Now)
-	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
+	if err := applyCloseSnapshot(ctx, ops, p, dbtime.TimePtr(priorTerminatedAt)); err != nil {
 		return nil, err
 	}
 
@@ -239,7 +240,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 	}
 	priorTerminatedAt := receivable.TerminatedAt
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -250,7 +251,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 		ID:              id,
 		HouseholdID:     hid,
 		Status:          p.Status,
-		TerminatedAt:    p.TerminatedAt,
+		TerminatedAt:    dbtime.DatePtr(p.TerminatedAt),
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
 		Now:             tx.Now,
@@ -263,7 +264,7 @@ func (r *ReceivableRepo) UpdateReceivableLifecycle(ctx context.Context, id uuid.
 	}
 
 	ops := receivableCloseSnapshotOps(qtx, id, receivable.NativeCurrency, user, hid, tx.Now)
-	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
+	if err := applyCloseSnapshot(ctx, ops, p, dbtime.TimePtr(priorTerminatedAt)); err != nil {
 		return nil, err
 	}
 
@@ -328,7 +329,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		}
 	}
 
-	tx, err := dbtx.Begin(ctx, r.pool, r.clock)
+	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
 	}
@@ -363,7 +364,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 		ID:              id,
 		HouseholdID:     hid,
 		Status:          p.Status,
-		TerminatedAt:    p.TerminatedAt,
+		TerminatedAt:    dbtime.DatePtr(p.TerminatedAt),
 		TerminationNote: p.TerminationNote,
 		UpdatedBy:       &user,
 		Now:             tx.Now,
@@ -384,7 +385,7 @@ func (r *InvestmentRepo) UpdateInvestmentLifecycle(ctx context.Context, id uuid.
 	}
 
 	ops := investmentCloseSnapshotOps(qtx, id, inv.Subtype, inv.NativeCurrency, user, hid, tx.Now)
-	if err := applyCloseSnapshot(ctx, ops, p, priorTerminatedAt); err != nil {
+	if err := applyCloseSnapshot(ctx, ops, p, dbtime.TimePtr(priorTerminatedAt)); err != nil {
 		return nil, err
 	}
 
@@ -505,12 +506,12 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetAssetSnapshotAtMonth(ctx, db.GetAssetSnapshotAtMonthParams{
-				AssetID: id, YearMonth: month, HouseholdID: hid,
+				AssetID: id, YearMonth: dbtime.NewDate(month), HouseholdID: hid,
 			})
 			if err != nil {
 				return closeSnapshotRow{}, err
 			}
-			return closeSnapshotRow{id: s.ID, amount: s.Amount, supersedes: s.Supersedes}, nil
+			return closeSnapshotRow{id: s.ID, amount: s.Amount.Decimal, supersedes: s.Supersedes}, nil
 		},
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteAssetSnapshot(ctx, db.SoftDeleteAssetSnapshotParams{
@@ -529,10 +530,10 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 		insertZero: func(ctx context.Context, month time.Time, asOf time.Time, supersedes *uuid.UUID) error {
 			if _, err := qtx.CreateAssetSnapshot(ctx, db.CreateAssetSnapshotParams{
 				ID:          id,
-				YearMonth:   month,
-				Amount:      decimal.Zero,
+				YearMonth:   dbtime.NewDate(month),
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
@@ -547,9 +548,9 @@ func assetCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, user,
 			if _, err := qtx.UpdateAssetSnapshot(ctx, db.UpdateAssetSnapshotParams{
 				ID:          snapID,
 				HouseholdID: hid,
-				Amount:      decimal.Zero,
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				UpdatedBy:   &user,
 				Now:         now,
 			}); err != nil {
@@ -564,12 +565,12 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetLiabilitySnapshotAtMonth(ctx, db.GetLiabilitySnapshotAtMonthParams{
-				LiabilityID: id, YearMonth: month, HouseholdID: hid,
+				LiabilityID: id, YearMonth: dbtime.NewDate(month), HouseholdID: hid,
 			})
 			if err != nil {
 				return closeSnapshotRow{}, err
 			}
-			return closeSnapshotRow{id: s.ID, amount: s.Amount, supersedes: s.Supersedes}, nil
+			return closeSnapshotRow{id: s.ID, amount: s.Amount.Decimal, supersedes: s.Supersedes}, nil
 		},
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteLiabilitySnapshot(ctx, db.SoftDeleteLiabilitySnapshotParams{
@@ -588,10 +589,10 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 		insertZero: func(ctx context.Context, month time.Time, asOf time.Time, supersedes *uuid.UUID) error {
 			if _, err := qtx.CreateLiabilitySnapshot(ctx, db.CreateLiabilitySnapshotParams{
 				ID:          id,
-				YearMonth:   month,
-				Amount:      decimal.Zero,
+				YearMonth:   dbtime.NewDate(month),
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
@@ -606,9 +607,9 @@ func liabilityCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, u
 			if _, err := qtx.UpdateLiabilitySnapshot(ctx, db.UpdateLiabilitySnapshotParams{
 				ID:          snapID,
 				HouseholdID: hid,
-				Amount:      decimal.Zero,
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				UpdatedBy:   &user,
 				Now:         now,
 			}); err != nil {
@@ -623,12 +624,12 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetReceivableSnapshotAtMonth(ctx, db.GetReceivableSnapshotAtMonthParams{
-				ReceivableID: id, YearMonth: month, HouseholdID: hid,
+				ReceivableID: id, YearMonth: dbtime.NewDate(month), HouseholdID: hid,
 			})
 			if err != nil {
 				return closeSnapshotRow{}, err
 			}
-			return closeSnapshotRow{id: s.ID, amount: s.Amount, supersedes: s.Supersedes}, nil
+			return closeSnapshotRow{id: s.ID, amount: s.Amount.Decimal, supersedes: s.Supersedes}, nil
 		},
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteReceivableSnapshot(ctx, db.SoftDeleteReceivableSnapshotParams{
@@ -647,10 +648,10 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 		insertZero: func(ctx context.Context, month time.Time, asOf time.Time, supersedes *uuid.UUID) error {
 			if _, err := qtx.CreateReceivableSnapshot(ctx, db.CreateReceivableSnapshotParams{
 				ID:          id,
-				YearMonth:   month,
-				Amount:      decimal.Zero,
+				YearMonth:   dbtime.NewDate(month),
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
@@ -665,9 +666,9 @@ func receivableCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, currency string, 
 			if _, err := qtx.UpdateReceivableSnapshot(ctx, db.UpdateReceivableSnapshotParams{
 				ID:          snapID,
 				HouseholdID: hid,
-				Amount:      decimal.Zero,
+				Amount:      scaled.N4(decimal.Zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				UpdatedBy:   &user,
 				Now:         now,
 			}); err != nil {
@@ -685,12 +686,12 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 	return closeSnapshotOps{
 		liveAt: func(ctx context.Context, month time.Time) (closeSnapshotRow, error) {
 			s, err := qtx.GetInvestmentSnapshotAtMonth(ctx, db.GetInvestmentSnapshotAtMonthParams{
-				InvestmentID: id, YearMonth: month, HouseholdID: hid,
+				InvestmentID: id, YearMonth: dbtime.NewDate(month), HouseholdID: hid,
 			})
 			if err != nil {
 				return closeSnapshotRow{}, err
 			}
-			return closeSnapshotRow{id: s.ID, amount: s.Amount, supersedes: s.Supersedes}, nil
+			return closeSnapshotRow{id: s.ID, amount: s.Amount.Decimal, supersedes: s.Supersedes}, nil
 		},
 		archive: func(ctx context.Context, snapID uuid.UUID) error {
 			n, err := qtx.SoftDeleteInvestmentSnapshot(ctx, db.SoftDeleteInvestmentSnapshotParams{
@@ -710,10 +711,10 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 			zero := decimal.Zero
 			params := db.CreateInvestmentSnapshotParams{
 				ID:          id,
-				YearMonth:   month,
-				Amount:      zero,
+				YearMonth:   dbtime.NewDate(month),
+				Amount:      scaled.N4(zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				CreatedBy:   &user,
 				HouseholdID: hid,
 				Supersedes:  supersedes,
@@ -722,10 +723,10 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 			}
 			switch subtype {
 			case "bond", "time_deposit":
-				params.AccruedInterest = &zero
+				params.AccruedInterest = scaled.N4Ptr(&zero)
 			default: // stock, mutual_fund, gold
-				params.Quantity = &zero
-				params.PricePerUnit = &zero
+				params.Quantity = scaled.N8Ptr(&zero)
+				params.PricePerUnit = scaled.N4Ptr(&zero)
 			}
 			if _, err := qtx.CreateInvestmentSnapshot(ctx, params); err != nil {
 				return fmt.Errorf("close snapshot on termination: %w", err)
@@ -737,18 +738,18 @@ func investmentCloseSnapshotOps(qtx *db.Queries, id uuid.UUID, subtype, currency
 			params := db.UpdateInvestmentSnapshotParams{
 				ID:          snapID,
 				HouseholdID: hid,
-				Amount:      zero,
+				Amount:      scaled.N4(zero),
 				Currency:    currency,
-				AsOfDate:    &asOf,
+				AsOfDate:    dbtime.DatePtr(&asOf),
 				UpdatedBy:   &user,
 				Now:         now,
 			}
 			switch subtype {
 			case "bond", "time_deposit":
-				params.AccruedInterest = &zero
+				params.AccruedInterest = scaled.N4Ptr(&zero)
 			default: // stock, mutual_fund, gold
-				params.Quantity = &zero
-				params.PricePerUnit = &zero
+				params.Quantity = scaled.N8Ptr(&zero)
+				params.PricePerUnit = scaled.N4Ptr(&zero)
 			}
 			if _, err := qtx.UpdateInvestmentSnapshot(ctx, params); err != nil {
 				return fmt.Errorf("refresh close snapshot: %w", err)
