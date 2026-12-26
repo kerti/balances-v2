@@ -55,6 +55,7 @@ test(
     // The commit set the real session cookie; the app flips to the authed shell as
     // the brand-new founder (display name from the id_token, unique email).
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(page).toHaveURL("/");
     await expect(page.getByText("E2E Newcomer", { exact: true })).toBeVisible();
     await expect(page.getByText(email)).toBeVisible();
   },

@@ -35,6 +35,7 @@ test(
 
     // Authenticated app shell renders as the new founder.
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(page).toHaveURL("/");
     await expect(page.getByText(displayName, { exact: true })).toBeVisible();
 
     // Sign out, then sign back in via the local form (default tab is "Sign in").

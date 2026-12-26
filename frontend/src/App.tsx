@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   createBrowserRouter,
+  Navigate,
   RouterProvider,
   useNavigate,
   type NavigateFunction,
@@ -71,6 +72,23 @@ import { SettingsInflationRatesScreen } from "@/components/screens/SettingsInfla
 function ListRoute({ render }: { render: (nav: NavigateFunction) => ReactNode }) {
   return <>{render(useNavigate())}</>;
 }
+
+// The screens a visitor uses before they have a session, rendered by App outside
+// the router. Several sign the visitor in without changing the URL, so the router
+// below also claims these paths and sends a signed-in user to the dashboard.
+const PRE_SESSION_PATHS: string[] = [
+  routes.onboarding,
+  routes.accept,
+  routes.forgotPassword,
+  routes.resetPassword,
+  routes.erased,
+];
+
+// Every path an unauthenticated visitor is allowed to land on directly.
+// Anything else (e.g. a stray /settings from a stale bookmark or a logged-out
+// session) falls through to the sign-in screen — reset to dashboard so the
+// address bar matches what's rendered instead of parking on an authed-only path.
+const PRE_AUTH_PATHS: string[] = [routes.dashboard, ...PRE_SESSION_PATHS];
 
 const router = createBrowserRouter([
   {
@@ -374,24 +392,16 @@ const router = createBrowserRouter([
       { path: "settings/fx-rates", element: <SettingsFxRatesScreen /> },
       { path: "settings/inflation-rates", element: <SettingsInflationRatesScreen /> },
 
+      ...PRE_SESSION_PATHS.map((path) => ({
+        path,
+        element: <Navigate to={routes.dashboard} replace />,
+      })),
+
       // Unknown path → Not found screen, inside the shell.
       { path: "*", element: <NotFoundScreen /> },
     ],
   },
 ]);
-
-// Every path an unauthenticated visitor is allowed to land on directly, below.
-// Anything else (e.g. a stray /settings from a stale bookmark or a logged-out
-// session) falls through to the sign-in screen — reset to dashboard so the
-// address bar matches what's rendered instead of parking on an authed-only path.
-const PRE_AUTH_PATHS: string[] = [
-  routes.dashboard,
-  routes.onboarding,
-  routes.accept,
-  routes.forgotPassword,
-  routes.resetPassword,
-  routes.erased,
-];
 
 function App() {
   const { t } = useTranslation();
