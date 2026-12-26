@@ -557,3 +557,40 @@ func TestLoad_IgnoresAPlatformSetPort(t *testing.T) {
 		t.Errorf("Port = %d, want 4242 from BALANCES_PORT", cfg.Port)
 	}
 }
+
+// The refusal sends the operator to a section of SELF-HOSTING.md, so that section
+// has to exist and answer for every name the refusal can print.
+//
+// covers: INV-SERVING-09
+func TestRefusedNames_AreAllInTheUpgradeGuide(t *testing.T) {
+	raw, err := os.ReadFile("../../../SELF-HOSTING.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := string(raw)
+
+	const heading, anchor = "Upgrading from Postgres (v0.10 and earlier)", "#upgrading-from-postgres-v010-and-earlier"
+	refusal := config.RefuseOldNames([]string{"DATABASE_URL=x"}).Error()
+	if !strings.Contains(refusal, heading) || !strings.Contains(refusal, anchor) {
+		t.Errorf("the refusal %q does not name %q (%s)", refusal, heading, anchor)
+	}
+	if !strings.Contains(guide, "\n### "+heading+"\n") || !strings.Contains(guide, "("+anchor+")") {
+		t.Errorf("SELF-HOSTING.md has no %q section linked as %s", heading, anchor)
+	}
+
+	// The rows have to be in that section, not just anywhere in the guide.
+	_, section, _ := strings.Cut(guide, "\n### "+heading+"\n")
+	section, _, _ = strings.Cut(section, "\n### ")
+	for _, r := range config.RefusedNames() {
+		want := "`" + r.Old + "`"
+		if r.New != "" && r.Note == "" {
+			want = "| `" + r.Old + "` | `" + r.New + "` |"
+		}
+		if !strings.Contains(section, want) {
+			t.Errorf("SELF-HOSTING.md does not answer for %s: no %q", r.Old, want)
+		}
+	}
+	if !strings.Contains(section, "`POSTGRES_*`") {
+		t.Error("SELF-HOSTING.md does not answer for POSTGRES_*")
+	}
+}

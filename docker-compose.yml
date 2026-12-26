@@ -1,42 +1,23 @@
 # Operator-facing self-host stack (ADR-0037, #227). Pull-based: the app is the
 # published image (ghcr.io/kerti/balances:<tag>), never built here. A bare
-# `docker compose up` boots Postgres, runs migrations once, then starts the app
-# on http://localhost:${APP_PORT:-16710}. Copy .env.example to .env first.
+# `docker compose up` runs migrations once, then starts the app on
+# http://localhost:${APP_PORT:-16710}. Copy .env.example to .env first. The
+# database is one SQLite file in the balances_data volume (ADR-0060).
 #
-# Dev scaffolding (postgres + mailpit for a host-run backend) lives in
+# Dev scaffolding (mailpit for a host-run backend) lives in
 # docker-compose.dev.yml — `make up`.
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-balances}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-balances}
-      POSTGRES_DB: ${POSTGRES_DB:-balances}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-balances}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    # On a daemon restart (host reboot, Docker upgrade) depends_on is not
-    # re-evaluated; each container returns by its own policy alone (#961).
-    restart: unless-stopped
-
   # One-shot: apply pending migrations, then exit 0. The app waits on this
   # completing successfully, so a failed migration leaves a clearly-failed
-  # `migrate` container and the app never starts half-migrated (ADR-0037 — the
-  # compose equivalent of Fly's release_command). DATABASE_URL is injected here
-  # (host = the `postgres` service) so the operator never hand-writes it.
+  # `migrate` container and the app never starts half-migrated (ADR-0037).
   migrate:
     image: ghcr.io/kerti/balances:${BALANCES_TAG:?set BALANCES_TAG in .env to a released tag — no `latest` image is published, see https://github.com/kerti/balances-v2/releases}
     command: ["migrate", "up"]
     env_file: .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-balances}:${POSTGRES_PASSWORD:-balances}@postgres:5432/${POSTGRES_DB:-balances}?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
+      BALANCES_DATABASE_PATH: /data/balances.db
+    volumes:
+      - balances_data:/data
     restart: "no"
 
   app:
@@ -44,31 +25,33 @@ services:
     command: ["serve"]
     env_file: .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-balances}:${POSTGRES_PASSWORD:-balances}@postgres:5432/${POSTGRES_DB:-balances}?sslmode=disable
+      BALANCES_DATABASE_PATH: /data/balances.db
       # Serve the SPA bundle baked into the image alongside /api (single origin).
-      WEB_DIR: /app/web
+      BALANCES_WEB_DIR: /app/web
       # Read at runtime (#354), not baked into the image — the same published
       # image also runs unmodified on Fly, where this is set per environment.
-      DEPLOY_ENV: self-hosted
+      BALANCES_DEPLOY_ENV: self-hosted
       # Peers whose X-Forwarded-For the login/reset rate limiter believes (#755):
       # the Docker private ranges, so the bundled Caddy — and a proxy on this
       # host, which reaches the published port through the Docker gateway — just
       # work. Override in .env (it replaces this list, it does not add to it).
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
+      BALANCES_TRUSTED_PROXIES: ${BALANCES_TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
+    volumes:
+      # Keep this on a local disk: SQLite's WAL needs shared memory that a network
+      # filesystem (NFS, SMB) does not give.
+      - balances_data:/data
     ports:
       # Loopback only (#755): the app has no TLS and no auth in front of the
       # limiter, so it must not be reachable except through a proxy on this host
       # (the bundled Caddy reaches it over the compose network, not this port).
       - "127.0.0.1:${APP_PORT:-16710}:16710"
     depends_on:
-      postgres:
-        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
 
   # Optional local mail sink for trials. Off by default; bring it up with
-  # `docker compose --profile mail up` and set EMAIL_ENABLED=true + SMTP_HOST=mailpit.
+  # `docker compose --profile mail up` and set BALANCES_EMAIL_ENABLED=true + BALANCES_SMTP_HOST=mailpit.
   mailpit:
     image: axllent/mailpit:latest
     profiles: ["mail"]
@@ -79,7 +62,7 @@ services:
   # Optional bundled TLS (ADR-0037). Off by default; bring it up with
   # `docker compose --profile proxy up`. Caddy obtains a Let's Encrypt cert for
   # CADDY_DOMAIN and reverse-proxies to the app (which stays plain http). Set
-  # APP_URL=https://<domain> + COOKIE_SECURE=true alongside it. Ports 80+443 must
+  # BALANCES_APP_URL=https://<domain> + BALANCES_COOKIE_SECURE=true alongside it. Ports 80+443 must
   # be reachable from the internet for the ACME challenge. caddy_data persists
   # the issued certs across restarts (avoids Let's Encrypt rate limits).
   caddy:
@@ -101,6 +84,6 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  balances_data:
   caddy_data:
   caddy_config:

@@ -416,7 +416,7 @@ the Recycle Bin is a separate, unbuilt feature. _Avoid_: Import (reserved for th
 spreadsheet flow).
 
 **Database copy**: A copy of the **whole instance's** database — every Household in it — taken by the
-*operator* at the file or server level (for example `pg_dump`, or stopping the app and copying a
+*operator* at the file or server level (stopping the app and copying its
 SQLite file), not through the app. It restores only into the same kind of database at a compatible
 schema, only by the operator, and only as the whole instance: none of Restore's re-linking,
 dormant-member or confirmation rules apply to it, because it is not a Backup. _Avoid_: Backup (reserved

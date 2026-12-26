@@ -98,10 +98,12 @@ Run from a clean, up-to-date `main`.
    public `demo`, it costs another tag. `make preview-stop` when done.
 
 6. **Bump the self-host operator default tag — BEFORE the tag, not after.** If this cut is the new
-   recommended self-hostable version, point `BALANCES_TAG` at it in **four** places:
-   `.env.example`, and the three mirrors in `SELF-HOSTING.md` (image-tag example ~L55, quickstart
-   snippet ~L68, config-reference table ~L459). Leave the generic `v1.0.0`/`v1.1.0` illustrations in
-   the upgrade-contract section alone — they're examples, not the pinned default.
+   recommended self-hostable version, replace the previous default
+   everywhere `git grep -nF <previous default> .env.example SELF-HOSTING.md` finds it: `BALANCES_TAG`
+   in `.env.example`, and in `SELF-HOSTING.md` the two download snippets (`tag=`), the image-tag
+   example, the quickstart snippet and the config-reference table. Leave `v0.10.0` alone (it names the
+   last Postgres release on purpose), and the generic `v1.0.0`/`v1.1.0` illustrations in the
+   upgrade-contract section.
 
    **Why pre-tag:** the tag is a checkout an operator can land on, and `README.md` tells them to
    `cp .env.example .env`. Bumping after the tag guarantees the tagged tree recommends the *previous*
@@ -115,25 +117,6 @@ Run from a clean, up-to-date `main`.
    tag. Move the "Latest release" line to the new tag, and update "What's next" only if the active
    line actually changed. Fold it into the same commit as steps 6's bump — that commit is the one the
    tag points at.
-
-## Back up the database (migration-bearing cuts only)
-
-**Trigger:** step 4 found one or more `NNNNN_*.sql` in the batch, **or** the batch carries a
-schema/data change you couldn't reproduce by replaying migrations. A **no-migration cut** needs no
-snapshot. Skip this section.
-
-The only deployed database is `demo`'s, and it holds nothing worth keeping: it is a fresh
-sample household at every boot. So the snapshot is a convenience for a fast rollback, not a data-safety step.
-Before pushing the tag, branch the demo's Neon database as a named restore point (Neon console, or
-the CLI if it's set up):
-```sh
-neonctl branches create --name "demo-pre-<tag>" --parent <demo-branch>   # e.g. demo-pre-v0.10.0-alpha.1
-```
-If the migration goes wrong, reset the demo branch to it (Neon console → *Restore*). Without one, a
-broken demo is fixed forward, or by restarting its machine, which starts from a fresh database.
-
-This is not the in-app **household** backup (ADR-0036), and it says nothing about self-hosters, whose
-own pre-upgrade backup is in [SELF-HOSTING.md → The upgrade contract](../../SELF-HOSTING.md#the-upgrade-contract).
 
 ## Cut the release
 
@@ -239,8 +222,8 @@ public `demo` or a self-host instance broken for visitors.
 - **Never delete and re-create a tag.** That *does* fire `deploy.yml`, which rebuilds and overwrites
   `ghcr.io/kerti/balances:<tag>`, the image self-hosters have pinned. A published tag is immutable.
 - **Never `migrate down` a deployed database.** Down-migrations are never exercised against real data
-  and cannot restore what an up-migration dropped or rewrote. The way back is the pre-tag snapshot
-  (see [Back up the database](#back-up-the-database-migration-bearing-cuts-only)).
+  and cannot restore what an up-migration dropped or rewrote. The way back is a copy taken before the
+  upgrade: a self-hoster's [Database copy](../../SELF-HOSTING.md#database-copy). `demo` has nothing to restore.
 - **An older image runs happily on a newer schema, which is the danger.** An older image migrates
   at boot against a database that is already ahead; goose reports "no migrations to run", so it starts.
   The old code then runs against the new schema, which is fine for additive changes and broken for
@@ -261,9 +244,10 @@ Start by checking whether the bad release carried a migration (pre-flight step 4
    without a default, or a `CHECK` its inserts would violate. If it does, treat the migration as
    destructive.
 3. **Destructive or data-changing migration** (`migration:destructive`: drops, renames, type
-   narrowing, backfills). Restore the pre-tag database snapshot **and** redeploy the previous image,
-   together. Every write since the tag is lost; say so in the release notes. If no pre-tag snapshot
-   exists, don't roll back: fix forward.
+   narrowing, backfills). On `demo`, redeploy the previous image: it starts from an empty
+   database. A self-hoster puts back their pre-upgrade Database copy **and** the previous image,
+   together. Every write since the upgrade is lost; say so in the release notes. Without a copy,
+   don't roll back: fix forward.
 
 ### Redeploying the previous image
 
@@ -272,11 +256,7 @@ Each tag's image is already on GHCR, so no rebuild is needed.
 | Environment | How |
 |---|---|
 | `demo` | Actions → **deploy** → *Run workflow* with the previous tag. |
-| self-host | Set `BALANCES_TAG=<prev-tag>` in `.env`, then `docker compose pull && docker compose up -d`. For case 3, restore the operator's pre-upgrade backup first ([SELF-HOSTING.md → The upgrade contract](../../SELF-HOSTING.md#the-upgrade-contract)). |
-
-To restore the demo database in case 3, use Neon console → *Restore* on the demo branch from the
-`demo-pre-<tag>` snapshot branch ([Back up the database](#back-up-the-database-migration-bearing-cuts-only)).
-Restore **before** redeploying, so the old image never meets the new schema.
+| self-host | Set `BALANCES_TAG=<prev-tag>` in `.env`, then `docker compose pull && docker compose up -d`. For case 3, put the operator's pre-upgrade Database copy back first ([SELF-HOSTING.md → Database copy](../../SELF-HOSTING.md#database-copy)). |
 
 ### After a rollback
 

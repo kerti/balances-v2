@@ -62,23 +62,23 @@ one number that matters.
 
 - **Hosted demo** — [https://demo.balances.kerti.dev](https://demo.balances.kerti.dev). A shared instance that resets regularly;
   poke at it without signing up for anything.
-- **Self-host it** — one `docker-compose.yml`, a published image, Postgres, done. See
+- **Self-host it** — one `docker-compose.yml`, a published image, done. See
   [Self-hosting](#self-hosting) below.
 
 ## Self-hosting
 
 The repo-root `docker-compose.yml` is the operator stack ([ADR-0037](docs/adr/0037-self-hostable-docker-compose-stack.md)):
-it pulls the published image `ghcr.io/kerti/balances:<tag>`, runs Postgres, applies migrations once, and
+it pulls the published image `ghcr.io/kerti/balances:<tag>`, applies migrations once to its one SQLite file, and
 serves the app on a single origin — no build step.
 
 ```sh
-cp .env.example .env          # edit: pin BALANCES_TAG, set APP_URL + Google OAuth client
+cp .env.example .env          # edit: pin BALANCES_TAG, set BALANCES_APP_URL + Google OAuth client
 docker compose up             # migrations apply once, then login at http://localhost:16710
 ```
 
 Upgrade by bumping `BALANCES_TAG` and running `docker compose pull && docker compose up -d`. The full
-operator walkthrough — three TLS topologies, the Google OAuth client, the upgrade contract, and database
-backups — is in [`SELF-HOSTING.md`](SELF-HOSTING.md).
+operator walkthrough — three TLS topologies, the Google OAuth client, the upgrade contract, moving from the
+Postgres releases (v0.10 and earlier), and database copies — is in [`SELF-HOSTING.md`](SELF-HOSTING.md).
 
 Licensed under [AGPL-3.0](LICENSE) ([ADR-0042](docs/adr/0042-project-license-agpl-3-0.md)).
 

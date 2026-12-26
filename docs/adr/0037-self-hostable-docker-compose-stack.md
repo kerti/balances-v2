@@ -7,6 +7,15 @@ made the versioned surface — a stranger's `docker compose pull && up -d` — a
 single-origin shape [[adr-0030]] runs on Fly, repackaged for a machine we don't own. First shipped at
 **`v1.0.0`** (the self-host stack is a `1.0.0` blocker per [[adr-0033]]).
 
+## Amended (2026-12-26)
+
+[[adr-0060]] R6, R7, R9 and R10 supersede this ADR's `postgres` service, its volume and its variables. The
+stack is the app (plus the optional `mailpit` and `caddy` profiles) with one SQLite file in a
+`balances_data` volume at `/data`, which the image creates owned by the nonroot user. Settings take the
+`BALANCES_` prefix, and the `pg_dump`/`pg_restore` guidance is replaced by the *Database copy* recipe in
+`SELF-HOSTING.md`. **Stands:** the pull-based image, the one-shot `migrate` service, one app URL, the
+three topologies, optional mail.
+
 ## Why now
 
 [[adr-0033]] settled that the version string is the operator's upgrade contract *because* Balances is

@@ -475,7 +475,9 @@ this ADR retires (`DATABASE_URL`, `DB_MAX_CONNS`, `DB_STATEMENT_TIMEOUT`, `DEMO_
 renamed but go.
 
 - **What is not ours keeps its name:** variables a platform sets (`CI`, Vite's `DEV`) and `make`
-  variables that are never exported to a process (`E2E_ARGS`). Variables Vite exposes to the bundle
+  variables that are never exported to a process (`E2E_ARGS`). So do the names only Docker Compose
+  reads (`APP_PORT`, `CADDY_DOMAIN`, `MAILPIT_*_PORT`; slice 8): the app never sees them, so it could not
+  refuse the old name, and a rename would silently move an operator's port. Variables Vite exposes to the bundle
   become `BALANCES_VITE_*` with `envPrefix: 'BALANCES_VITE_'`, **never `envPrefix: 'BALANCES_'`**,
   which would put every server secret into the shipped JavaScript.
 
