@@ -13,6 +13,8 @@
 set -eu
 
 pf=".pii-patterns"
+# The denylist is gitignored, so a linked worktree has none: use the main checkout's.
+[ -f "$pf" ] || pf="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.pii-patterns"
 if [ ! -f "$pf" ]; then
   echo "pii-guard: no $pf — run 'make hooks-install' to enable; skipping." >&2
   exit 0
@@ -38,6 +40,11 @@ is_attribution() {
 bad=""
 for f in $(git diff --cached --name-only --diff-filter=ACM); do
   if is_attribution "$f"; then continue; fi
+  # A binary has no diff lines to scan (a compiled binary embeds build paths), so
+  # scan the whole staged blob.
+  case "$(git diff --cached --numstat -- "$f")" in
+    -*) if git show ":$f" | LC_ALL=C grep -aiqE "$regex"; then bad="$bad $f"; fi; continue ;;
+  esac
   if git diff --cached --no-color -U0 -- "$f" \
       | grep -E '^\+' | grep -vE '^\+\+\+' \
       | grep -iqE "$regex"; then
