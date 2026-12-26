@@ -30,3 +30,14 @@ ON CONFLICT (user_id) DO UPDATE
 SET password_hash = EXCLUDED.password_hash,
     updated_at    = EXCLUDED.updated_at
 RETURNING *;
+
+-- name: ListSignInAccountsAllHouseholds :many
+-- Instance-wide on purpose: the public demo's boot check (ADR-0060 R6) asks
+-- whether anyone but the demo can sign in to this file at all. It is never
+-- reachable from a request. A removed user cannot sign in, so is not listed.
+SELECT u.email,
+       CAST((lc.user_id IS NOT NULL) AS BOOLEAN) AS has_password
+FROM users u
+LEFT JOIN local_credentials lc ON lc.user_id = u.id
+WHERE u.deleted_at IS NULL
+  AND (u.google_sub IS NOT NULL OR lc.user_id IS NOT NULL);

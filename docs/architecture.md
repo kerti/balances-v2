@@ -46,7 +46,7 @@ recomputed per request.
 | `internal/assets/`, `liabilities/`, `receivables/`, `investments/`, `income/` | the domain groups (`CONTEXT.md`) — one HTTP handler package each |
 | `internal/reports/` | materialized monthly net-worth reports (ADR-0006) |
 | `internal/tags/`, `fxrates/` | user-defined position tags (ADR-0028); multi-currency FX rates (ADR-0002) |
-| `internal/backup/` | household export / restore / erasure (ADR-0036/0040); demo reset (ADR-0041) |
+| `internal/backup/` | household export / restore / erasure (ADR-0036/0040); demo boot seed (ADR-0041/0060) |
 | `internal/repo/` | the data-access layer — one repo per group, wrapping sqlc queries |
 | `internal/db/` | **generated** by sqlc (ADR-0018) — do not hand-edit |
 | `internal/migrations/` | goose SQL migrations, embedded via `//go:embed`; immutable once released (ADR-0033) |

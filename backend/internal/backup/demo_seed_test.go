@@ -64,7 +64,7 @@ func checkSeededDemoReconciles(t *testing.T, now time.Time) {
 	if err != nil {
 		t.Fatalf("create household: %v", err)
 	}
-	// Multi-currency on, matching resetDemoHousehold — the USD positions must
+	// Multi-currency on, matching seedDemoHousehold — the USD positions must
 	// convert into nw_total for the reconciliation to hold.
 	if _, err := q.UpdateHouseholdSettings(ctx, db.UpdateHouseholdSettingsParams{
 		ID:                     household.ID,
@@ -327,7 +327,7 @@ func demoStaleNames(distance int) []string {
 
 // covers: INV-BACKUP-15
 //
-// Seeding the real clock's window is what the nightly reset does; this pins that
+// Seeding the real clock's window is what the demo's boot does; this pins that
 // it succeeds at whatever month it runs and leaves the 72-month trail behind.
 func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
 	tdb := testutil.NewTestDB(t)

@@ -31,8 +31,8 @@ type Refused struct {
 
 // refusedNames is the one list of old names. Every name the app read before the
 // rename is here, and nowhere else; TestRefusedNames_* hold it against Config's
-// env tags. DEMO_RESET_TOKEN is not listed: it keeps its name until the slice
-// that removes it (#1079).
+// env tags. DEMO_RESET_TOKEN is not listed: it went with the demo's reset
+// endpoint and is ignored, so a demo that still has the secret set boots.
 //
 // PORT is not listed either: hosting platforms set it on their own, so refusing
 // it would stop Balances booting there. It is ignored; BALANCES_PORT is the name.

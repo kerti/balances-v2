@@ -1,7 +1,7 @@
 // Component test for the sign-in screen's public-demo notice (ADR-0041,
 // #346/CF-03). The demo is a shared, public, writable sandbox behind one login;
 // the notice is the documented acceptance of that posture (restore-commit stays
-// live on demo, so the defacement-until-nightly-reset window is disclosed, not
+// live on demo, so the defacement-until-reset window is disclosed, not
 // blocked). It renders only when the methods endpoint reports demo_mode — the
 // same gate the pre-fill hint (LocalAuthForm) rides on.
 import { describe, it, expect, afterEach } from "vitest";
@@ -65,6 +65,7 @@ describe("SignInScreen demo notice", () => {
     expect(notice).toHaveTextContent(noticeTitle);
     // Each disclosed term is present, not just the title.
     expect(notice).toHaveTextContent(i18n.t("common:signIn.demoNotice.wipe"));
+    expect(notice).toHaveTextContent(/longer than an hour/);
     expect(notice).toHaveTextContent(i18n.t("common:signIn.demoNotice.warranty"));
     expect(notice).toHaveTextContent(i18n.t("common:signIn.demoNotice.reset"));
   });

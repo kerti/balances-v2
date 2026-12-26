@@ -47,7 +47,7 @@ export function SignInScreen() {
 
   // Public-demo notice (ADR-0041, #346/CF-03): the demo is a shared, public,
   // writable sandbox behind one login, so state the terms up front — shared
-  // account, no real data, nightly wipe, no warranty, and the maintainer-run
+  // account, no real data, gone within the hour, no warranty, and the maintainer-run
   // out-of-cycle reset (requested via the project link in the footer).
   // `restore-commit` stays live on demo (accept + document, ADR-0041) — this
   // notice is the documented acceptance of the defacement-until-reset window.

@@ -1,47 +1,59 @@
 # Fly config for the backend API (ADR-0030). One deployed app, `balances-demo`
-# (ADR-0049 as amended 2026-12-23); the deploy workflow passes `--app` too. Secrets (DATABASE_URL, GOOGLE_*, RESEND/SMTP_*, etc.) are set
-# with `fly secrets set`, never committed here. Region sin = Singapore, closest
-# to the Indonesia audience.
+# (ADR-0049 as amended 2026-12-23); the deploy workflow passes `--app` too. It is the
+# public demo and nothing else: one machine, no volume, no secrets worth keeping
+# (ADR-0060 R6). It migrates and seeds a fresh database at every start and exits 0
+# after an hour; the next request starts a new one from the image. Leave
+# persist_rootfs at its default ("never"): that is what makes each start fresh.
+# BALANCES_APP_URL is set with `fly secrets set`, not here. A Fly secret wins over
+# [env], so nothing below may also be set as a secret. Region sin = Singapore,
+# closest to the Indonesia audience.
 app = "balances-demo"
 primary_region = "sin"
 
 [build]
   dockerfile = "Dockerfile"
 
-[deploy]
-  # Runs in a one-off VM with the app's secrets before the new version goes live;
-  # a failed migration blocks the rollout. The baseline migration is embedded in
-  # the binary (go:embed), so no files are needed at runtime. This is appended to
-  # the image ENTRYPOINT (/app/balances), so it's the args only — not the binary
-  # path, or it would run `/app/balances /app/balances migrate up`.
-  release_command = "migrate up"
-
 [env]
-  PORT = "16710"
-  LOG_FORMAT = "json"
+  BALANCES_PORT = "16710"
+  BALANCES_LOG_FORMAT = "json"
   # serve the SPA baked into the image (single-origin, ADR-0030)
-  WEB_DIR = "/app/web"
+  BALANCES_WEB_DIR = "/app/web"
+  # The demo posture (ADR-0041, ADR-0060 R6). No mail: the shared login's reset
+  # link and invitations to an address a visitor typed must go nowhere.
+  BALANCES_DEMO_MODE = "true"
+  BALANCES_FOUNDING_DISABLED = "true"
+  BALANCES_AUTH_LOCAL_ENABLED = "true"
+  BALANCES_AUTH_GOOGLE_ENABLED = "false"
+  BALANCES_EMAIL_ENABLED = "false"
+  BALANCES_COOKIE_SECURE = "true"
   # The login/reset rate limiter's real-client key (#363, #755). `fly` trusts
   # Fly's private range (172.16.0.0/12) as the peer and reads Fly-Client-IP only
   # from there — Fly's edge sets it itself. Fly-Client-IP is believed under no
   # other setting, and X-Forwarded-For is not consulted: Fly appends its own
   # ingress address after the visitor, so the rightmost hop is not the client.
-  TRUSTED_PROXIES = "fly"
+  BALANCES_TRUSTED_PROXIES = "fly"
 
 [http_service]
   internal_port = 16710
   force_https = true
-  # scale to zero when idle; cold-start on the next request
-  auto_stop_machines = "stop"
+  # Never stopped for being idle: every start is a fresh demo, so a visitor who
+  # paused to read would lose what they had entered. The app stops itself hourly,
+  # and auto_start brings up the next one.
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [[http_service.checks]]
     interval = "15s"
     timeout = "2s"
-    grace_period = "10s"
+    # the boot seed is about 2,000 small synced commits before the server listens
+    grace_period = "60s"
     method = "GET"
     path = "/healthz"
+
+# A crash restarts the machine; the hourly exit 0 leaves it stopped for auto_start.
+[[restart]]
+  policy = "on-failure"
 
 [[vm]]
   size = "shared-cpu-1x"

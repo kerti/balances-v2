@@ -14,7 +14,7 @@ import (
 
 // demoCurrency is the native/reporting currency of almost every seeded Position
 // and Income event — the "IDR" the demo Household is created with
-// (resetDemoHousehold). A few Positions are USD (multi-currency is switched on
+// (seedDemoHousehold). A few Positions are USD (multi-currency is switched on
 // there), converted through the USD rate table.
 const demoCurrency = "IDR"
 
@@ -25,15 +25,14 @@ const demoCurrency = "IDR"
 const demoMonthCount = 72
 
 // demoTimeZone is the demo users' time zone. The report engine buckets "now"
-// into the user's local month, and the 19:00 UTC reset cron is already the next
-// month here on every month end — so the seeder must bucket in the same zone,
+// into the user's local month, and a boot late on the last day of a month in UTC
+// is already the next month here — so the seeder must bucket in the same zone,
 // or the demo's current month comes out empty.
 const demoTimeZone = "Asia/Jakarta"
 
 // demoMonthsAt returns demoMonthCount consecutive calendar months ending at the
-// month containing now (in demoTimeZone), oldest first, so every reset lands
-// its snapshot trail in a fixed window relative to "now" regardless of when the
-// cron actually runs.
+// month containing now (in demoTimeZone), oldest first, so every boot lands
+// its snapshot trail in a fixed window relative to "now".
 func demoMonthsAt(now time.Time) []time.Time {
 	loc, err := time.LoadLocation(demoTimeZone)
 	if err != nil {
@@ -63,7 +62,7 @@ func dayIn(ym time.Time, day int) time.Time {
 // The window ends in the current month, so the current year is the year of its
 // last month and a month's row is how many years that is before it. This is the
 // whole trick that keeps seasonality on real calendar months while the window
-// rolls forward nightly: a table cell is addressed by "N years ago, in March",
+// rolls forward month by month: a table cell is addressed by "N years ago, in March",
 // never by "k months from the start".
 func demoSlot(months []time.Time, i int) (row, mon int) {
 	yearsBack := months[len(months)-1].Year() - months[i].Year()
@@ -213,7 +212,7 @@ func seedDemoInflation(ctx context.Context, pool *sql.DB, months []time.Time) er
 			YearMonth: ym,
 			Rate:      decimal.New(hundredths, -2),
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed inflation rate: %w", err)
+			return fmt.Errorf("demo seed: seed inflation rate: %w", err)
 		}
 	}
 	return nil
@@ -236,7 +235,7 @@ func seedDemoTags(ctx context.Context, pool *sql.DB) (map[string]uuid.UUID, erro
 	for _, d := range defs {
 		t, err := tagRepo.CreateTag(ctx, d.name, d.color)
 		if err != nil {
-			return nil, fmt.Errorf("demo reset: seed tag %q: %w", d.name, err)
+			return nil, fmt.Errorf("demo seed: seed tag %q: %w", d.name, err)
 		}
 		tags[d.name] = t.ID
 	}
@@ -244,7 +243,7 @@ func seedDemoTags(ctx context.Context, pool *sql.DB) (map[string]uuid.UUID, erro
 }
 
 // seedDemoFxRates seeds the USD rate the household's multi-currency toggle
-// (flipped on in resetDemoHousehold) needs to convert the few USD-denominated
+// (flipped on in seedDemoHousehold) needs to convert the few USD-denominated
 // Positions into the IDR-reporting nw_total — one entered rate per month, so the
 // Settings "Exchange rates" card has a real history to show.
 func seedDemoFxRates(ctx context.Context, pool *sql.DB, months []time.Time) error {
@@ -255,7 +254,7 @@ func seedDemoFxRates(ctx context.Context, pool *sql.DB, months []time.Time) erro
 			Currency:  "USD",
 			Rate:      demoUSDRate.money(months, i, demoCurrency),
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed USD fx rate: %w", err)
+			return fmt.Errorf("demo seed: seed USD fx rate: %w", err)
 		}
 	}
 	return nil
@@ -273,7 +272,7 @@ func seedAssetSnapshots(ctx context.Context, assets *repo.AssetRepo, assetID uui
 			Amount:    g.money(months, i, currency),
 			Currency:  currency,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed asset snapshot: %w", err)
+			return fmt.Errorf("demo seed: seed asset snapshot: %w", err)
 		}
 	}
 	return nil
@@ -303,7 +302,7 @@ func seedMarketPosition(ctx context.Context, investments *repo.InvestmentRepo, i
 			Quantity:     &q,
 			PricePerUnit: &price,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed market snapshot: %w", err)
+			return fmt.Errorf("demo seed: seed market snapshot: %w", err)
 		}
 	}
 	for _, d := range deals {
@@ -322,7 +321,7 @@ func seedMarketPosition(ctx context.Context, investments *repo.InvestmentRepo, i
 			Quantity:        &qty,
 			PricePerUnit:    &price,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed %s trade: %w", txnType, err)
+			return fmt.Errorf("demo seed: seed %s trade: %w", txnType, err)
 		}
 	}
 	for _, ev := range p.cash {
@@ -345,7 +344,7 @@ func seedMarketPosition(ctx context.Context, investments *repo.InvestmentRepo, i
 func seedClosedMarketPosition(ctx context.Context, investments *repo.InvestmentRepo, investmentID uuid.UUID, months []time.Time, p *demoMarket) error {
 	closeIdx, place := p.closing.when.locate(months)
 	if place != demoInWindow {
-		return fmt.Errorf("demo reset: a closing is outside the history window")
+		return fmt.Errorf("demo seed: a closing is outside the history window")
 	}
 	if err := seedMarketPosition(ctx, investments, investmentID, months, p, closeIdx); err != nil {
 		return err
@@ -359,7 +358,7 @@ func seedClosedMarketPosition(ctx context.Context, investments *repo.InvestmentR
 		TerminatedAt:    &soldAt,
 		TerminationNote: &p.closing.note,
 	}, &repo.InvestmentSettlement{Quantity: &qty, PricePerUnit: &price}); err != nil {
-		return fmt.Errorf("demo reset: sell the closed position: %w", err)
+		return fmt.Errorf("demo seed: sell the closed position: %w", err)
 	}
 	return nil
 }
@@ -377,7 +376,7 @@ func seedMaturedDeposit(ctx context.Context, investments *repo.InvestmentRepo, m
 	params.MaturityDate = maturity
 	td, err := investments.CreateTimeDeposit(ctx, params)
 	if err != nil {
-		return nil, time.Time{}, fmt.Errorf("demo reset: seed time deposit (%s): %w", params.DisplayName, err)
+		return nil, time.Time{}, fmt.Errorf("demo seed: seed time deposit (%s): %w", params.DisplayName, err)
 	}
 	if err := seedInterestBearingSnapshots(ctx, investments, td.Investment.ID, months, &d.value, nil, params.Principal, demoCurrency); err != nil {
 		return nil, time.Time{}, err
@@ -397,7 +396,7 @@ func seedInvestmentCashEvent(ctx context.Context, investments *repo.InvestmentRe
 		Currency:        demoCurrency,
 		Amount:          &amt,
 	}); err != nil {
-		return fmt.Errorf("demo reset: seed %s: %w", txnType, err)
+		return fmt.Errorf("demo seed: seed %s: %w", txnType, err)
 	}
 	return nil
 }
@@ -437,7 +436,7 @@ func seedInterestBearingSnapshots(ctx context.Context, investments *repo.Investm
 			Currency:        currency,
 			AccruedInterest: &accrued,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed interest-bearing snapshot: %w", err)
+			return fmt.Errorf("demo seed: seed interest-bearing snapshot: %w", err)
 		}
 	}
 	return nil
@@ -454,7 +453,7 @@ func seedLiabilitySnapshots(ctx context.Context, liabilities *repo.LiabilityRepo
 			Amount:      g.money(months, i, currency),
 			Currency:    currency,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed liability snapshot: %w", err)
+			return fmt.Errorf("demo seed: seed liability snapshot: %w", err)
 		}
 	}
 	return nil
@@ -468,7 +467,7 @@ func seedReceivableSnapshots(ctx context.Context, receivables *repo.ReceivableRe
 			Amount:       g.money(months, i, currency),
 			Currency:     currency,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed receivable snapshot: %w", err)
+			return fmt.Errorf("demo seed: seed receivable snapshot: %w", err)
 		}
 	}
 	return nil
@@ -497,7 +496,7 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AccountType:     "savings",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed bank account (checking): %w", err)
+		return fmt.Errorf("demo seed: seed bank account (checking): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, checking.Asset.ID, months, &demoChecking, demoCurrency, len(months)); err != nil {
 		return err
@@ -512,13 +511,13 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AccountType:    "savings",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed bank account (savings): %w", err)
+		return fmt.Errorf("demo seed: seed bank account (savings): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, savings.Asset.ID, months, &demoJointSavings, demoCurrency, len(months)); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupAsset, savings.Asset.ID, tagPtr(tags, "Emergency Fund")); err != nil {
-		return fmt.Errorf("demo reset: tag joint savings: %w", err)
+		return fmt.Errorf("demo seed: tag joint savings: %w", err)
 	}
 
 	familyHome, err := assets.CreateProperty(ctx, repo.CreatePropertyParams{
@@ -532,13 +531,13 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AnnualAppreciationRate: decimalPtr("4"), // 4%/yr, matching the appraisals' long-run drift
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed property (family home): %w", err)
+		return fmt.Errorf("demo seed: seed property (family home): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, familyHome.Asset.ID, months, &demoFamilyHome, demoCurrency, len(months)); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupAsset, familyHome.Asset.ID, tagPtr(tags, "Big Ticket")); err != nil {
-		return fmt.Errorf("demo reset: tag family home: %w", err)
+		return fmt.Errorf("demo seed: tag family home: %w", err)
 	}
 
 	rental, err := assets.CreateProperty(ctx, repo.CreatePropertyParams{
@@ -553,7 +552,7 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AnnualAppreciationRate: decimalPtr("3.5"),
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed property (rental): %w", err)
+		return fmt.Errorf("demo seed: seed property (rental): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, rental.Asset.ID, months, &demoRentalApartment, demoCurrency, len(months)); err != nil {
 		return err
@@ -571,13 +570,13 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AnnualDepreciationRate: decimalPtr("8"), // 8%/yr — stored unsigned; the trail declines
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed vehicle (car): %w", err)
+		return fmt.Errorf("demo seed: seed vehicle (car): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, car.Asset.ID, months, &demoFamilyCar, demoCurrency, demoRecorded(months, "Family Car")); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupAsset, car.Asset.ID, tagPtr(tags, "Big Ticket")); err != nil {
-		return fmt.Errorf("demo reset: tag family car: %w", err)
+		return fmt.Errorf("demo seed: tag family car: %w", err)
 	}
 
 	bike, err := assets.CreateVehicle(ctx, repo.CreateVehicleParams{
@@ -593,7 +592,7 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AnnualDepreciationRate: decimalPtr("10"), // 10%/yr — bikes shed value faster than cars
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed vehicle (bike): %w", err)
+		return fmt.Errorf("demo seed: seed vehicle (bike): %w", err)
 	}
 	if err := seedAssetSnapshots(ctx, assets, bike.Asset.ID, months, &demoMotorbike, demoCurrency, demoRecorded(months, "Motorbike")); err != nil {
 		return err
@@ -616,11 +615,11 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AnnualDepreciationRate: decimalPtr("9"),
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed vehicle (old hatchback): %w", err)
+		return fmt.Errorf("demo seed: seed vehicle (old hatchback): %w", err)
 	}
 	soldIdx, place := demoOldHatchback.closing.when.locate(months)
 	if place != demoInWindow {
-		return fmt.Errorf("demo reset: the Old Hatchback sale is outside the history window")
+		return fmt.Errorf("demo seed: the Old Hatchback sale is outside the history window")
 	}
 	if err := seedAssetSnapshots(ctx, assets, hatch.Asset.ID, months, &demoOldHatchback.value, demoCurrency, soldIdx); err != nil {
 		return err
@@ -631,7 +630,7 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		TerminatedAt:    &soldAt,
 		TerminationNote: &demoOldHatchback.closing.note,
 	}); err != nil {
-		return fmt.Errorf("demo reset: sell the old hatchback: %w", err)
+		return fmt.Errorf("demo seed: sell the old hatchback: %w", err)
 	}
 
 	// USD Savings — a foreign-currency account (common in Indonesia for
@@ -648,7 +647,7 @@ func seedDemoAssets(ctx context.Context, pool *sql.DB, months []time.Time, owner
 		AccountType:     "savings",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed bank account (USD savings): %w", err)
+		return fmt.Errorf("demo seed: seed bank account (USD savings): %w", err)
 	}
 	return seedAssetSnapshots(ctx, assets, usdSavings.Asset.ID, months, &demoUSDSavings, "USD", len(months))
 }
@@ -675,7 +674,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Exchange:        "IDX",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed stock (BBCA): %w", err)
+		return fmt.Errorf("demo seed: seed stock (BBCA): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, stock1.Investment.ID, months, &demoBBCA, len(months)); err != nil {
 		return err
@@ -690,13 +689,13 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Exchange:       "IDX",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed stock (ASII): %w", err)
+		return fmt.Errorf("demo seed: seed stock (ASII): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, stock2.Investment.ID, months, &demoASII, len(months)); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupInvestment, stock2.Investment.ID, tagPtr(tags, "Short-term Goals")); err != nil {
-		return fmt.Errorf("demo reset: tag ASII: %w", err)
+		return fmt.Errorf("demo seed: tag ASII: %w", err)
 	}
 
 	mf1, err := investments.CreateMutualFund(ctx, repo.CreateMutualFundParams{
@@ -710,13 +709,13 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		FundType:        "equity",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed mutual fund (equity growth): %w", err)
+		return fmt.Errorf("demo seed: seed mutual fund (equity growth): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, mf1.Investment.ID, months, &demoEquityGrowthFund, len(months)); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupInvestment, mf1.Investment.ID, tagPtr(tags, "Retirement")); err != nil {
-		return fmt.Errorf("demo reset: tag equity growth fund: %w", err)
+		return fmt.Errorf("demo seed: tag equity growth fund: %w", err)
 	}
 
 	mf2, err := investments.CreateMutualFund(ctx, repo.CreateMutualFundParams{
@@ -729,7 +728,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		FundType:       "money_market",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed mutual fund (money market): %w", err)
+		return fmt.Errorf("demo seed: seed mutual fund (money market): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, mf2.Investment.ID, months, &demoMoneyMarketFund, len(months)); err != nil {
 		return err
@@ -756,11 +755,11 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		PlacementDate:     &oriPlacement,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed bond (ORI024): %w", err)
+		return fmt.Errorf("demo seed: seed bond (ORI024): %w", err)
 	}
 	oriIdx, place := demoORI.placed.locate(months)
 	if place != demoInWindow {
-		return fmt.Errorf("demo reset: ORI024 placement is outside the history window")
+		return fmt.Errorf("demo seed: ORI024 placement is outside the history window")
 	}
 	var oriValue, noAccrued demoGrid // par, no accrued — from the placement month on
 	for i := oriIdx; i < len(months); i++ {
@@ -790,7 +789,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		MaturityDate:      at(-2, time.June).date(months, 1),
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed bond (Astra Sedaya): %w", err)
+		return fmt.Errorf("demo seed: seed bond (Astra Sedaya): %w", err)
 	}
 	if err := seedInterestBearingSnapshots(ctx, investments, bond2.Investment.ID, months, &demoAstraBond.value, &demoAstraBond.accrued, decimal.Zero, demoCurrency); err != nil {
 		return err
@@ -807,7 +806,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Quantity:        &bond2Qty,
 		PricePerUnit:    &bond2Price,
 	}); err != nil {
-		return fmt.Errorf("demo reset: seed bond (Astra Sedaya) placement buy: %w", err)
+		return fmt.Errorf("demo seed: seed bond (Astra Sedaya) placement buy: %w", err)
 	}
 	if err := seedInvestmentCashEvent(ctx, investments, bond2.Investment.ID, repo.TxnTypeFee, demoAstraBond.placed.date(months, 9), 30_000); err != nil {
 		return err
@@ -816,7 +815,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupInvestment, bond2.Investment.ID, tagPtr(tags, "Short-term Goals")); err != nil {
-		return fmt.Errorf("demo reset: tag Astra Sedaya bond: %w", err)
+		return fmt.Errorf("demo seed: tag Astra Sedaya bond: %w", err)
 	}
 
 	gold1, err := investments.CreateGold(ctx, repo.CreateGoldParams{
@@ -829,13 +828,13 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Purity:          decimal.RequireFromString("0.999"),
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed gold (bar): %w", err)
+		return fmt.Errorf("demo seed: seed gold (bar): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, gold1.Investment.ID, months, &demoGoldBar, len(months)); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupInvestment, gold1.Investment.ID, tagPtr(tags, "Retirement")); err != nil {
-		return fmt.Errorf("demo reset: tag gold bar: %w", err)
+		return fmt.Errorf("demo seed: tag gold bar: %w", err)
 	}
 
 	gold2, err := investments.CreateGold(ctx, repo.CreateGoldParams{
@@ -847,7 +846,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Purity:         decimal.RequireFromString("0.999"),
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed gold (digital): %w", err)
+		return fmt.Errorf("demo seed: seed gold (digital): %w", err)
 	}
 	if err := seedMarketPosition(ctx, investments, gold2.Investment.ID, months, &demoDigitalGold, demoRecorded(months, "Digital Gold Savings")); err != nil {
 		return err
@@ -867,7 +866,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		Exchange:        "IDX",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed stock (TLKM): %w", err)
+		return fmt.Errorf("demo seed: seed stock (TLKM): %w", err)
 	}
 	if err := seedClosedMarketPosition(ctx, investments, stock3.Investment.ID, months, &demoTLKM); err != nil {
 		return err
@@ -902,7 +901,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		PrincipalDisposition: &rolled,
 		InterestDisposition:  &rolled,
 	}); err != nil {
-		return fmt.Errorf("demo reset: record BNI maturity: %w", err)
+		return fmt.Errorf("demo seed: record BNI maturity: %w", err)
 	}
 	renewedPrincipal := rolledPrincipal.Add(rolledInterest)
 	renewed, err := investments.CreateTimeDeposit(ctx, repo.CreateTimeDepositParams{
@@ -920,7 +919,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		RolledFromInvestmentID: &bni.Investment.ID,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed BNI renewal: %w", err)
+		return fmt.Errorf("demo seed: seed BNI renewal: %w", err)
 	}
 	if err := seedInterestBearingSnapshots(ctx, investments, renewed.Investment.ID, months, &demoBNIRenewal.value, nil, renewedPrincipal, demoCurrency); err != nil {
 		return err
@@ -951,7 +950,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		TerminatedAt:    &danamonMaturity,
 		TerminationNote: &paidNote,
 	}, &repo.InvestmentSettlement{PrincipalAmount: &paidPrincipal, InterestAmount: &paidInterest}); err != nil {
-		return fmt.Errorf("demo reset: settle Danamon maturity: %w", err)
+		return fmt.Errorf("demo seed: settle Danamon maturity: %w", err)
 	}
 
 	// Mandiri: placed mid-history for a 36-month term that is still running,
@@ -973,13 +972,13 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		RolloverPolicy:  "auto_renew_with_interest",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed time deposit (Mandiri): %w", err)
+		return fmt.Errorf("demo seed: seed time deposit (Mandiri): %w", err)
 	}
 	if err := seedInterestBearingSnapshots(ctx, investments, td1.Investment.ID, months, &demoMandiriTD.value, nil, td1Principal, demoCurrency); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupInvestment, td1.Investment.ID, tagPtr(tags, "Education")); err != nil {
-		return fmt.Errorf("demo reset: tag Mandiri time deposit: %w", err)
+		return fmt.Errorf("demo seed: tag Mandiri time deposit: %w", err)
 	}
 
 	// USD-denominated — Indonesian banks commonly offer USD time deposits at a
@@ -1002,7 +1001,7 @@ func seedDemoInvestments(ctx context.Context, pool *sql.DB, months []time.Time, 
 		RolloverPolicy: "no_rollover",
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed time deposit (BCA): %w", err)
+		return fmt.Errorf("demo seed: seed time deposit (BCA): %w", err)
 	}
 	return seedInterestBearingSnapshots(ctx, investments, td2.Investment.ID, months, &demoBCATD.value, nil, td2Principal, "USD")
 }
@@ -1028,7 +1027,7 @@ func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *sql.DB, months
 		StartDate:        &familyLoanStart,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed liability (family loan): %w", err)
+		return fmt.Errorf("demo seed: seed liability (family loan): %w", err)
 	}
 	if err := seedLiabilitySnapshots(ctx, liabilities, familyLoan.ID, months, &demoParentsLoan, demoCurrency); err != nil {
 		return err
@@ -1049,13 +1048,13 @@ func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *sql.DB, months
 		MaturityDate:     &mortgageMaturity,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed liability (mortgage): %w", err)
+		return fmt.Errorf("demo seed: seed liability (mortgage): %w", err)
 	}
 	if err := seedLiabilitySnapshots(ctx, liabilities, mortgage.ID, months, &demoMortgage, demoCurrency); err != nil {
 		return err
 	}
 	if err := tagRepo.AssignTag(ctx, repo.TagGroupLiability, mortgage.ID, tagPtr(tags, "Big Ticket")); err != nil {
-		return fmt.Errorf("demo reset: tag mortgage: %w", err)
+		return fmt.Errorf("demo seed: tag mortgage: %w", err)
 	}
 
 	friendDue := dayIn(months[len(months)-1], 20).AddDate(0, 3, 0)
@@ -1068,7 +1067,7 @@ func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *sql.DB, months
 		DueDate:          &friendDue,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed receivable (friend): %w", err)
+		return fmt.Errorf("demo seed: seed receivable (friend): %w", err)
 	}
 	if err := seedReceivableSnapshots(ctx, receivables, friendLoan.ID, months, &demoFriendLoan, demoCurrency, demoRecorded(months, "Money Lent to a Friend")); err != nil {
 		return err
@@ -1087,7 +1086,7 @@ func seedDemoLiabilitiesAndReceivables(ctx context.Context, pool *sql.DB, months
 		DueDate:          &invoiceDue,
 	})
 	if err != nil {
-		return fmt.Errorf("demo reset: seed receivable (invoice): %w", err)
+		return fmt.Errorf("demo seed: seed receivable (invoice): %w", err)
 	}
 	return seedReceivableSnapshots(ctx, receivables, invoice.ID, months, &demoFreelanceInvoice, "USD", len(months))
 }
@@ -1145,7 +1144,7 @@ func seedDemoIncome(ctx context.Context, pool *sql.DB, months []time.Time, owner
 				SoleOwnerUserID: sole,
 				Regularity:      m.regularity,
 			}); err != nil {
-				return fmt.Errorf("demo reset: seed %s income: %w", m.category, err)
+				return fmt.Errorf("demo seed: seed %s income: %w", m.category, err)
 			}
 		}
 	}
@@ -1167,7 +1166,7 @@ func seedDemoIncome(ctx context.Context, pool *sql.DB, months []time.Time, owner
 			SoleOwnerUserID: sole,
 			Regularity:      ev.regularity,
 		}); err != nil {
-			return fmt.Errorf("demo reset: seed income event (%s): %w", ev.category, err)
+			return fmt.Errorf("demo seed: seed income event (%s): %w", ev.category, err)
 		}
 	}
 	return nil

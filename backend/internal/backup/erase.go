@@ -61,8 +61,8 @@ func (h *Handlers) handleEraseHousehold(w http.ResponseWriter, r *http.Request) 
 	}
 	if h.demoMode {
 		// Every demo visitor shares one identity (ADR-0041, #217) — a single click
-		// here would lock out every subsequent visitor until the next nightly
-		// reset, so Erasure is blocked outright while every other mutation stays
+		// here would lock out every subsequent visitor until the demo's next
+		// restart, so Erasure is blocked outright while every other mutation stays
 		// live.
 		httperr.Write(w, http.StatusForbidden, httperr.CodeErasureDisabledDemo, nil)
 		return

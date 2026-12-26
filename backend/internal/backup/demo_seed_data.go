@@ -11,7 +11,7 @@ import (
 //
 // The tables are indexed by calendar month and keyed by years back from the
 // current year, so seasonality stays on real calendar months even though the
-// 72-month window rolls forward every night (see demoSlot). A row reads
+// 72-month window rolls forward at every boot (see demoSlot). A row reads
 // January..December of one year; the oldest row is partly unused (the window
 // starts mid-year) and the newest only up to the current month, but every cell
 // is filled in so any month can become "now" without a gap.

@@ -7,6 +7,18 @@ PostgreSQL on **Neon**, and mail on **Resend** (already chosen in [[adr-0020]]).
 start — `preview`**; the developer's own machine serves as `dev` via a Cloudflare Tunnel, and
 `demo`/`production` are provisioned only when a real RC / production ship exists.
 
+## Amended (2026-12-26)
+
+[[adr-0060]] R6 supersedes two parts of this ADR for the deployed `demo`:
+
+- **PostgreSQL on Neon.** The demo's database is a SQLite file on the machine's own disk, seeded at
+  every boot, with no volume.
+- **`release_command`, Fly's deciding reason below, and scale-to-zero.** The app migrates its fresh
+  database at boot, and a failed migration fails the health check. One machine stays running and exits
+  0 hourly.
+
+Fly itself, the single-origin image and the tag-driven deploy stand.
+
 ## Amended (2026-12-23)
 
 `preview` is retired and `demo` is the only deployed environment. Every release tag deploys there

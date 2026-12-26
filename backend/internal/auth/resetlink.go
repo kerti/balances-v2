@@ -49,7 +49,7 @@ var (
 // the caller. Following the link consumes the token via the reset set-password
 // path, replacing the credential and signing the member in.
 func MintResetPasswordLink(ctx context.Context, q *db.Queries, frontendURL, rawEmail string) (link string, expiresAt time.Time, err error) {
-	email, ok := normalizeEmail(rawEmail)
+	email, ok := NormalizeEmail(rawEmail)
 	if !ok {
 		return "", time.Time{}, ErrInvalidEmail
 	}

@@ -153,24 +153,11 @@ func TestLoad_FailsFastWhenNoProviderEnabled(t *testing.T) {
 	}
 }
 
-// TestLoad_DemoModeRequiresResetToken guards the boot check: DEMO_MODE with no
-// DEMO_RESET_TOKEN would mount an open reset endpoint, so Load refuses to boot
-// rather than exposing it unauthenticated (ADR-0041).
-func TestLoad_DemoModeRequiresResetToken(t *testing.T) {
-	clearConfigEnv(t)
-	t.Setenv("BALANCES_DEMO_MODE", "true")
-
-	if _, err := config.Load(); err == nil {
-		t.Fatal("Load: expected an error when DEMO_MODE is set with no DEMO_RESET_TOKEN")
-	}
-}
-
-// TestLoad_DemoMode: the operator-set posture for the public demo (#217,
-// ADR-0041) — DEMO_MODE plus its token boots cleanly.
+// TestLoad_DemoMode: the public demo (ADR-0041, ADR-0060 R6) needs no token of
+// its own now the reset endpoint is gone.
 func TestLoad_DemoMode(t *testing.T) {
 	clearConfigEnv(t)
 	t.Setenv("BALANCES_DEMO_MODE", "true")
-	t.Setenv("DEMO_RESET_TOKEN", "test-token")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -179,8 +166,21 @@ func TestLoad_DemoMode(t *testing.T) {
 	if !cfg.DemoMode {
 		t.Error("DemoMode = false, want true")
 	}
-	if cfg.DemoResetToken != "test-token" {
-		t.Errorf("DemoResetToken = %q, want %q", cfg.DemoResetToken, "test-token")
+}
+
+// TestLoad_IgnoresTheRetiredResetToken: a demo deployment may still have the
+// secret set, and refusing to boot over it would take the demo down.
+//
+// covers: INV-BACKUP-15
+func TestLoad_IgnoresTheRetiredResetToken(t *testing.T) {
+	for _, demo := range []string{"true", "false"} {
+		clearConfigEnv(t)
+		t.Setenv("BALANCES_DEMO_MODE", demo)
+		t.Setenv("DEMO_RESET_TOKEN", "left-over")
+
+		if _, err := config.Load(); err != nil {
+			t.Errorf("BALANCES_DEMO_MODE=%s with a left-over DEMO_RESET_TOKEN: Load: %v", demo, err)
+		}
 	}
 }
 
@@ -467,15 +467,13 @@ func TestLoad_AcceptsTheRenamedNames(t *testing.T) {
 	}
 }
 
-// Every env tag on Config starts with BALANCES_, except the names listed for
-// removal in a later slice of ADR-0060 (DEMO_RESET_TOKEN, until #1079). A new
-// setting that forgets the prefix is the mixed .env the rule exists to stop.
+// Every env tag on Config starts with BALANCES_. A new setting that forgets the
+// prefix is the mixed .env the rule exists to stop.
 //
 // covers: INV-SERVING-10
 func TestConfig_EveryEnvTagIsPrefixed(t *testing.T) {
-	pendingRemoval := map[string]bool{"DEMO_RESET_TOKEN": true}
 	for _, k := range configEnvKeys() {
-		if !strings.HasPrefix(k, "BALANCES_") && !pendingRemoval[k] {
+		if !strings.HasPrefix(k, "BALANCES_") {
 			t.Errorf("env tag %q lacks the BALANCES_ prefix", k)
 		}
 	}

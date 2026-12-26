@@ -53,7 +53,7 @@ func (h *Handlers) handleLocalResetRequest(w http.ResponseWriter, r *http.Reques
 		httperr.Write(w, http.StatusBadRequest, httperr.CodeInvalidJSONBody, nil)
 		return
 	}
-	email, _ := normalizeEmail(req.Email)
+	email, _ := NormalizeEmail(req.Email)
 
 	// Soft per-IP + per-email backoff to blunt reset-email flooding of a victim's
 	// inbox and any timing-amplification probing. Keyed under a `reset` namespace

@@ -97,7 +97,6 @@ Not ADRs because they're tactical, but load-bearing:
   `Config`). What Vite may copy into the bundle takes `BALANCES_VITE_` and `envPrefix` is exactly
   `'BALANCES_VITE_'`, **never `'BALANCES_'`** (it would publish every server secret; pinned by
   `viteEnvPrefix.test.ts`). Platform variables (`CI`) and `make`-only ones (`E2E_ARGS`) keep their names.
-  `DEMO_RESET_TOKEN` keeps its name until the demo's reset endpoint goes (#1079).
 - **A test database is a file** (ADR-0021 amendment). `testutil.NewTestDB(t)` copies a once-migrated template
   into `t.TempDir()` and opens it through `dbconn.Open`, the constructor `serve` uses, so the pragmas, the one
   connection and the pool guard are live in every test. Raw SQL in a test is SQLite's: `?N` parameters, no
@@ -263,7 +262,7 @@ Not ADRs because they're tactical, but load-bearing:
   `h.repo.Method`.
 - **The demo household's history is hand-written, not generated** (`backend/internal/backup/demo_seed_data.go`,
   ADR-0041). Every series is a literal table of year rows (oldest first, "6 years ago" … "this year")
-  by calendar month, read through `demoSlot`, so the 72-month window rolls forward nightly while THR stays
+  by calendar month, read through `demoSlot`, so the 72-month window rolls forward at every boot while THR stays
   in April and school fees in July; events are keyed `at(yearsBack, month)`. Money is whole IDR (USD tables
   in cents, inflation in hundredths of a percent) — no formulas. The Everyday Checking row is written to
   reconcile with every other table (INV-FINANCE-28): change income, a trade, a debt or savings balance and

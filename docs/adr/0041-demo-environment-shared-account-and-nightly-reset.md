@@ -1,6 +1,21 @@
 # Demo environment: shared account, gated nightly reset, and `DEMO_MODE`
 
-**Status:** accepted
+**Status:** accepted, amended by [[adr-0060]]
+
+## Amended (2026-12-26): the demo restarts hourly instead of resetting nightly
+
+[[adr-0060]] R6 supersedes the nightly reset. The demo has no volume: `serve` under `BALANCES_DEMO_MODE`
+founds and seeds the demo Household into an empty database at boot, refuses to boot on a database
+that is not the demo's, sends `X-Robots-Tag: noindex, nofollow`, and exits 0 after an hour, and the
+next request starts a fresh machine. Gone: the `demo-reset` workflow (once the first SQLite tag is
+live on `demo`), `POST /api/admin/demo-reset`,
+`DEMO_RESET_TOKEN`, the one-time manual founding, and the rejection below of an in-process reset
+(tying the reset to process uptime is now the point).
+
+**Stands:** one shared Household, the seed's shape, `DEMO_MODE` as the umbrella setting, founding
+disabled, Erasure blocked, the pre-filled credentials and sign-in notice, `restore/commit` live. Where
+the text below says "nightly reset", read "hourly restart"; an out-of-cycle reset is a machine
+restart. Setting names below take the `BALANCES_` prefix.
 
 ## Context
 

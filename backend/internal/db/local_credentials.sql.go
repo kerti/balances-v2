@@ -87,6 +87,46 @@ func (q *Queries) ListDormantMembersByHousehold(ctx context.Context, householdID
 	return items, nil
 }
 
+const listSignInAccountsAllHouseholds = `-- name: ListSignInAccountsAllHouseholds :many
+SELECT u.email,
+       CAST((lc.user_id IS NOT NULL) AS BOOLEAN) AS has_password
+FROM users u
+LEFT JOIN local_credentials lc ON lc.user_id = u.id
+WHERE u.deleted_at IS NULL
+  AND (u.google_sub IS NOT NULL OR lc.user_id IS NOT NULL)
+`
+
+type ListSignInAccountsAllHouseholdsRow struct {
+	Email       string `json:"email"`
+	HasPassword bool   `json:"has_password"`
+}
+
+// Instance-wide on purpose: the public demo's boot check (ADR-0060 R6) asks
+// whether anyone but the demo can sign in to this file at all. It is never
+// reachable from a request. A removed user cannot sign in, so is not listed.
+func (q *Queries) ListSignInAccountsAllHouseholds(ctx context.Context) ([]ListSignInAccountsAllHouseholdsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSignInAccountsAllHouseholds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSignInAccountsAllHouseholdsRow
+	for rows.Next() {
+		var i ListSignInAccountsAllHouseholdsRow
+		if err := rows.Scan(&i.Email, &i.HasPassword); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertLocalCredential = `-- name: UpsertLocalCredential :one
 INSERT INTO local_credentials (user_id, password_hash, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?3)
