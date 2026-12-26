@@ -141,6 +141,11 @@ func TestServer_Healthz_503WhenThePathIsNotTheOpenedFile(t *testing.T) {
 	for name, breakIt := range cases {
 		t.Run(name, func(t *testing.T) {
 			tdb := testutil.NewTestDB(t)
+			// The pool opens lazily. serve has the file open by now (it migrates
+			// first), and only an open file stops Linux reusing its inode.
+			if err := tdb.Pool.PingContext(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			s := httpserver.New(tdb.Pool, &config.Config{DatabasePath: tdb.Path}, httpserver.Handlers{Auth: localOnlyAuth(t, tdb.Pool)})
 
 			breakIt(t, tdb.Path)
