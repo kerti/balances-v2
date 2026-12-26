@@ -27,6 +27,9 @@
 # .claude/skills/ and are committed normally
 .claude/settings.local.json
 
+# `go build ./cmd/balances` run in backend/ leaves its binary here.
+/backend/balances
+
 # SQLite database files (ADR-0060): the dev database at the repo root, and the
 # e2e / preview / upgrade-contract ones under their own dot-directories
 /balances.db*
