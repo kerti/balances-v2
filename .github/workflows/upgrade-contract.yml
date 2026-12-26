@@ -32,11 +32,6 @@ jobs:
   upgrade-contract:
     name: migrate prev-release → HEAD + boot
     runs-on: ubuntu-latest
-    env:
-      # A throwaway SQLite file in the runner's temp dir; the script migrates the
-      # previous release's schema into it and then HEAD's on top.
-      BALANCES_DATABASE_PATH: ${{ runner.temp }}/balances_upgrade.db
-      PREV_REF: ${{ github.event.inputs.prev_ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,4 +42,11 @@ jobs:
         with:
           flavour: e2e
       - name: Run upgrade contract
+        # On the step, not the job: `runner` does not exist in a job-level env, and
+        # GitHub rejects the whole file.
+        env:
+          # A throwaway SQLite file in the runner's temp dir; the script migrates the
+          # previous release's schema into it and then HEAD's on top.
+          BALANCES_DATABASE_PATH: ${{ runner.temp }}/balances_upgrade.db
+          PREV_REF: ${{ github.event.inputs.prev_ref }}
         run: bash scripts/upgrade-contract.sh
