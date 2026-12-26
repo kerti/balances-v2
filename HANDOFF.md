@@ -46,9 +46,8 @@ Per-milestone history — what each tag contained — is in the GitHub Releases,
 ## What's next
 
 **Next: the SQLite swap (M11, epic #1069, ADR-0060).** The Postgres groundwork (slices 0–5) shipped in
-`v0.10.0`; the swap, its dev loop/CI and the self-seeding demo (slices 6, 7, 9) are
-merged. Left: self-host (slice 8, #1078), then the cutover tag (slice 10, #1080). **No tag before slice 8
-lands.** Once that tag is live on `demo`, delete `.github/workflows/demo-reset.yml`. Ask the user before starting each.
+`v0.10.0`; the swap, its dev loop/CI, self-host and the self-seeding demo (slices 6 to 9)
+are merged. Left: the cutover tag (slice 10, #1080). Once that tag is live on `demo`, delete `.github/workflows/demo-reset.yml`. Ask the user before starting each.
 
 **Both demo UI/UX audits are built.** The 2026-11-04 audit (#779–#853) shipped through alpha.10; the
 2026-11-16 audit shipped in alpha.12 (through #994). Still open: #936 (one monthly check-in flow;

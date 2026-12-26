@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Single-origin image (ADR-0030): one app serves the built SPA + the /api
 # backend. Three stages — build the SPA, build the Go binary, assemble a
-# distroless runtime with both. pgx + excelize are pure Go, so CGO is off and
+# distroless runtime with both. The SQLite driver and excelize are pure Go, so CGO is off and
 # the binary runs on a scratch-class base.
 
 # ---- web (SPA) ----
@@ -10,12 +10,12 @@
 FROM --platform=$BUILDPLATFORM node:26@sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac AS web
 WORKDIR /web
 # Release tag baked into the bundle (issue #75). The deploy workflow passes it
-# as a build arg; Vite picks up VITE_*-prefixed vars from the environment at
+# as a build arg; Vite picks up BALANCES_VITE_*-prefixed vars from the environment at
 # `npm run build`. Local builds use the default. The deploy target (BALANCES_DEPLOY_ENV)
 # is NOT baked in here — it's read at runtime (#354), since the same built
 # image is deployed to every environment.
 ARG APP_VERSION=dev
-ENV VITE_APP_VERSION=$APP_VERSION
+ENV BALANCES_VITE_APP_VERSION=$APP_VERSION
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
@@ -29,7 +29,7 @@ RUN npm run build   # -> /web/dist
 FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETOS
 ARG TARGETARCH
-# Same release tag as the SPA's VITE_APP_VERSION (issue #75), baked into the Go
+# Same release tag as the SPA's BALANCES_VITE_APP_VERSION (issue #75), baked into the Go
 # binary so /healthz can report exactly what rolled out (#355) and the PDF
 # report footer carries the deployed version (#414).
 ARG APP_VERSION=dev

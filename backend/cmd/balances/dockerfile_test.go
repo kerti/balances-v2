@@ -30,3 +30,15 @@ func TestDockerfileGoMatchesToolchain(t *testing.T) {
 		t.Errorf("Dockerfile builds with golang:%s, go.mod's toolchain is go%s", image[1], toolchain[1])
 	}
 }
+
+// appInfo.ts reads BALANCES_VITE_APP_VERSION; under any other name the release's
+// footer silently shows no version.
+func TestDockerfile_PassesTheVersionTheBundleReads(t *testing.T) {
+	dockerfile, err := os.ReadFile("../../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^ENV BALANCES_VITE_APP_VERSION=\$APP_VERSION$`).Match(dockerfile) {
+		t.Error("the web stage does not set BALANCES_VITE_APP_VERSION from APP_VERSION")
+	}
+}
