@@ -49,8 +49,8 @@ Per-milestone history — what each tag contained — is in the GitHub Releases,
 **Next: the SQLite swap (M11, epic #1069, ADR-0060).** The Postgres groundwork (slices 0–5) shipped in
 `v0.10.0`; the swap, its dev loop/CI, self-host and the self-seeding demo (slices 6 to 9)
 shipped in `v0.11.0-alpha.1`. Left in the cutover (slice 10, #1080): move the maintainer's instance,
-delete `.github/workflows/demo-reset.yml`, check the upgrade-contract job now runs, retire Neon about a
-week after the tag. Ask the user before starting each.
+check the upgrade-contract job now runs, retire Neon about a week after the tag. Ask the user before
+starting each.
 
 **Both demo UI/UX audits are built.** The 2026-11-04 audit (#779–#853) shipped through alpha.10; the
 2026-11-16 audit shipped in alpha.12 (through #994). Still open: #936 (one monthly check-in flow;
