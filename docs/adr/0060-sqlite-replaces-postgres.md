@@ -489,12 +489,12 @@ renamed but go.
   there fails the run loudly, and nobody's data is behind it.
   **Except `PORT` (ruled 2026-12-26):** it is ignored, not refused, because hosting platforms set
   `PORT` for every process and refusing it would stop Balances booting there. `BALANCES_PORT` is the
-  name Balances reads.
+  name Balances reads. **`DEMO_RESET_TOKEN` is ignored too** (slice 9): nothing reads it and nothing
+  replaces it, so a demo that still has the secret set boots.
 - **Where the names live** changes with them: `.env.example`, `docker-compose.yml`,
   `docker-compose.dev.yml`, the `Makefile`, `ci.yml` and the end-to-end setup, the Vite and Playwright
   configs, `fly.toml` and the demo's Fly secrets, `SELF-HOSTING.md`, `dev.md` and `release.md`. A test
-  asserts that every `env:` tag in `config.go` starts with `BALANCES_`, except the names listed for
-  removal in a later slice of this ADR (`DEMO_RESET_TOKEN` until slice 9), and that every refused
+  asserts that every `env:` tag in `config.go` starts with `BALANCES_`, and that every refused
   name maps to a current one or is marked retired.
 
 ## What it supersedes

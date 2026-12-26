@@ -78,7 +78,7 @@ func (h *Handlers) handleLocalRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email, ok := normalizeEmail(req.Email)
+	email, ok := NormalizeEmail(req.Email)
 	if !ok {
 		httperr.Write(w, http.StatusBadRequest, httperr.CodeValidation, map[string]any{
 			"field": "email", "rule": "email",
@@ -149,7 +149,7 @@ func (h *Handlers) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 		httperr.Write(w, http.StatusBadRequest, httperr.CodeInvalidJSONBody, nil)
 		return
 	}
-	email, _ := normalizeEmail(req.Email)
+	email, _ := NormalizeEmail(req.Email)
 	ipKey := "ip:" + h.clientIP(r)
 	emailKey := "email:" + email
 
@@ -205,10 +205,10 @@ func (h *Handlers) verifyLocalLogin(ctx context.Context, email, password string)
 	return ok
 }
 
-// normalizeEmail lower-cases and trims an email and reports whether it parses as
+// NormalizeEmail lower-cases and trims an email and reports whether it parses as
 // a single valid address. Mirrors the invitation flow's handling so a local
 // account and an invitation key the same way.
-func normalizeEmail(raw string) (string, bool) {
+func NormalizeEmail(raw string) (string, bool) {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
 	if trimmed == "" {
 		return "", false

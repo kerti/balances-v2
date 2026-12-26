@@ -2,8 +2,8 @@
 
 Releases are **tag-driven SemVer** (ADR-0029): pre-releases within a milestone, a bare tag to close
 one. Several merged PRs accumulate on `main`, then one tag cuts a release: pushing the tag triggers
-`deploy.yml`, which builds the single-origin image, runs `goose up` inside Fly, and rolls out to
-`demo` (ADR-0030).
+`deploy.yml`, which builds the single-origin image and rolls it out to `demo` (ADR-0030), where the
+app migrates and seeds its own fresh database at boot (ADR-0060 R6).
 The first alpha (`v0.6.0-alpha.1`) was hand-written; every cut **from `v0.6.0-alpha.2` onward** follows
 this runbook and auto-generates notes from merged PRs.
 
@@ -15,7 +15,8 @@ environment, `demo`**, the same as Uruni and Afloat. `preview` is retired.
 | push any release tag (`vX.Y.Z`, `*-alpha.N`, `*-beta.N`, `*-rc.N`) | `demo`, automatically |
 | `workflow_dispatch` with an existing tag | `demo` (redeploy / roll back, reuses the tag's GHCR image, no rebuild) |
 
-`demo` is public and disposable: it resets to the sample household every night (`demo-reset.yml`).
+`demo` is public and disposable: it has no volume, seeds the sample household at
+every boot and restarts itself hourly (ADR-0060 R6), so nothing entered there lasts longer than an hour.
 Maturity (`alpha`/`rc`/`beta`/bare) shapes only the **release notes**. An `rc` means only
 "feature-frozen candidate". Cut one when that's true. `make preview` is unrelated: it is the
 release build run locally (see step 5).
@@ -74,9 +75,10 @@ Run from a clean, up-to-date `main`.
    ```sh
    git diff --stat "$PREV"..main -- backend/internal/migrations/
    ```
-   - New `NNNNN_*.sql` files run via `release_command = "migrate up"` on deploy (goose, inside Fly).
+   - New `NNNNN_*.sql` files are applied at boot, on `demo` to an empty database, so the
+     deploy never exercises an upgrade of existing data (`scripts/upgrade-contract.sh` does).
    - **Breaking?** Flag any column drop/rename, `NOT NULL` on existing tables, type narrowing, or
-     destructive backfill. Demo's data is disposable (reset nightly), but a breaking migration
+     destructive backfill. Demo's data is disposable (gone within the hour), but a breaking migration
      still needs a deliberate call before tagging: it is irreversible for every self-hoster who
      upgrades. Confirm forward + `migrate down` both apply
      cleanly against a scratch DB before tagging.
@@ -120,15 +122,15 @@ Run from a clean, up-to-date `main`.
 schema/data change you couldn't reproduce by replaying migrations. A **no-migration cut** needs no
 snapshot. Skip this section.
 
-The only deployed database is `demo`'s, and it holds nothing worth keeping: it resets to the sample
-household every night. So the snapshot is a convenience for a fast rollback, not a data-safety step.
+The only deployed database is `demo`'s, and it holds nothing worth keeping: it is a fresh
+sample household at every boot. So the snapshot is a convenience for a fast rollback, not a data-safety step.
 Before pushing the tag, branch the demo's Neon database as a named restore point (Neon console, or
 the CLI if it's set up):
 ```sh
 neonctl branches create --name "demo-pre-<tag>" --parent <demo-branch>   # e.g. demo-pre-v0.10.0-alpha.1
 ```
 If the migration goes wrong, reset the demo branch to it (Neon console → *Restore*). Without one, a
-broken demo is fixed forward, or by running `demo-reset` after a redeploy.
+broken demo is fixed forward, or by restarting its machine, which starts from a fresh database.
 
 This is not the in-app **household** backup (ADR-0036), and it says nothing about self-hosters, whose
 own pre-upgrade backup is in [SELF-HOSTING.md → The upgrade contract](../../SELF-HOSTING.md#the-upgrade-contract).
@@ -217,10 +219,11 @@ own pre-upgrade backup is in [SELF-HOSTING.md → The upgrade contract](../../SE
 ## Verify the deploy
 
 1. **Watch the pipeline:** `gh run watch` / `gh run list --workflow deploy.yml`. The `route` job
-   validates the tag; `deploy` runs `flyctl deploy` (build → `goose up` release_command → rollout)
+   validates the tag; `deploy` runs `flyctl deploy` (the tag's image, then the rollout; a failed migration
+   or seed fails the boot and so the health check)
    and polls `https://balances-demo.fly.dev/healthz` until it reports the tag.
 2. **Confirm the footer** on the demo shows the new tag + `Demo`. `APP_VERSION` is baked into the
-   image; `DEPLOY_ENV` is read at runtime from `/healthz` (#354, `appInfo.ts`).
+   image; `BALANCES_DEPLOY_ENV` is read at runtime from `/healthz` (#354, `appInfo.ts`).
 3. **Smoke-test** the headline flows for anything in the batch.
 
 ## Rolling back
@@ -238,10 +241,13 @@ public `demo` or a self-host instance broken for visitors.
 - **Never `migrate down` a deployed database.** Down-migrations are never exercised against real data
   and cannot restore what an up-migration dropped or rewrote. The way back is the pre-tag snapshot
   (see [Back up the database](#back-up-the-database-migration-bearing-cuts-only)).
-- **An older image runs happily on a newer schema, which is the danger.** Redeploying an older image
-  runs its `migrate up` release command against a database that is already ahead; goose reports "no
-  migrations to run" and exits 0, so the deploy succeeds. The old code then runs against the new
-  schema, which is fine for additive changes and broken for anything else.
+- **An older image runs happily on a newer schema, which is the danger.** An older image migrates
+  at boot against a database that is already ahead; goose reports "no migrations to run", so it starts.
+  The old code then runs against the new schema, which is fine for additive changes and broken for
+  anything else. This is a self-host danger: `demo` starts from an empty database every time.
+- **`demo` cannot be rolled back across the SQLite cutover from Actions.** An image up to `v0.10.x` reads
+  neither the `BALANCES_` settings in `fly.toml` nor a database of its own: it needs that tag's `fly.toml`
+  and its Fly secrets (`DATABASE_URL` and the old names) back. Fix forward instead.
 
 ### Decision tree
 

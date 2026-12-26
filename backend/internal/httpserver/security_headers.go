@@ -40,3 +40,12 @@ func securityHeaders(cookieSecure bool) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// noIndex keeps the public demo out of search engines (ADR-0060 R6). It is set
+// here rather than in fly.toml so a Go test holds it.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		next.ServeHTTP(w, r)
+	})
+}

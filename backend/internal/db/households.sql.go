@@ -75,6 +75,19 @@ func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams
 	return i, err
 }
 
+const databaseHoldsHouseholdData = `-- name: DatabaseHoldsHouseholdData :one
+SELECT CAST((EXISTS (SELECT 1 FROM households) OR EXISTS (SELECT 1 FROM users)) AS BOOLEAN) AS holds_data
+`
+
+// Instance-wide on purpose: the public demo seeds only an empty file (ADR-0060
+// R6). Removed rows count, since they are still data.
+func (q *Queries) DatabaseHoldsHouseholdData(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, databaseHoldsHouseholdData)
+	var holds_data bool
+	err := row.Scan(&holds_data)
+	return holds_data, err
+}
+
 const getHouseholdByID = `-- name: GetHouseholdByID :one
 SELECT id, display_name, reporting_currency, created_by, created_at, updated_by, updated_at, deleted_at, multi_currency_enabled, assumed_annual_inflation
 FROM households

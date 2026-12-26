@@ -60,7 +60,7 @@ one number that matters.
 
 ## Try it
 
-- **Hosted demo** — [https://demo.balances.kerti.dev](https://demo.balances.kerti.dev). A shared, resets-nightly instance;
+- **Hosted demo** — [https://demo.balances.kerti.dev](https://demo.balances.kerti.dev). A shared instance that resets regularly;
   poke at it without signing up for anything.
 - **Self-host it** — one `docker-compose.yml`, a published image, Postgres, done. See
   [Self-hosting](#self-hosting) below.

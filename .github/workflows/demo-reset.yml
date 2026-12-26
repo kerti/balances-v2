@@ -1,3 +1,7 @@
+# DELETE once the first SQLite tag (v0.11.0-alpha.1, #1080) is live on demo: that
+# build seeds itself at boot and has no reset endpoint (ADR-0060 R6). Until then
+# the deployed v0.10.0 still depends on this.
+#
 # Nightly demo reset (ADR-0041, #217): wipes and reseeds the shared demo
 # Household so every day starts from the same clean toy dataset. Targets the
 # app's default balances-demo.fly.dev hostname (stable regardless of custom

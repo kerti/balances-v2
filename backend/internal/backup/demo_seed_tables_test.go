@@ -13,7 +13,7 @@ import (
 // the hand-written tables (demo_seed_data.go). The integration test
 // (TestSeedDemoData_Reconciles) proves a seeded household reconciles through the
 // real report engine; these pin what it cannot see — every table is the right
-// shape, a malformed row fails here rather than in the nightly reset, and each
+// shape, a malformed row fails here rather than at the demo's boot, and each
 // seasonal event lands on its calendar month for every "now" the window can take.
 
 // nowIn returns a mid-month instant in the given Jakarta-local month, so tests
@@ -65,9 +65,9 @@ func TestDemoMonthsAt_WindowShape(t *testing.T) {
 
 // covers: INV-FINANCE-28
 //
-// The report engine buckets "now" into the demo users' local month, and the
-// demo-reset cron fires at 19:00 UTC — already the next month in Asia/Jakarta on
-// every month end. The seeder's window must end on that same local month, or
+// The report engine buckets "now" into the demo users' local month, and a demo
+// boot after 17:00 UTC on a month end is already the next month in
+// Asia/Jakarta. The seeder's window must end on that same local month, or
 // the demo shows an empty current month with zero living expenses.
 func TestDemoMonthsAt_EndsOnLocalMonth(t *testing.T) {
 	cases := []struct {
@@ -339,8 +339,8 @@ func firstNonZero(g *demoGrid) (int, int, bool) {
 //
 // Every table that has a value in every month has one in every cell. The row
 // width is the array type, so a row with too many entries does not compile and a
-// row with too few leaves zeros behind — which this catches, here rather than in
-// the nightly reset.
+// row with too few leaves zeros behind — which this catches, here rather than at
+// the demo's boot.
 func TestDemoTables_DenseGridsAreComplete(t *testing.T) {
 	dense := map[string]*demoGrid{
 		"demoSalary":           &demoSalary,

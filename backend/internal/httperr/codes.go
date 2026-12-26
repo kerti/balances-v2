@@ -287,7 +287,7 @@ const (
 	// CodeErasureDisabledDemo is a 403 for household erasure when the operator has
 	// set BALANCES_DEMO_MODE (ADR-0041, #217): every visitor to the demo shares one
 	// identity, so a single click would lock out every subsequent visitor until
-	// the next nightly reset. Every other mutation stays live; only this
+	// the demo's next restart. Every other mutation stays live; only this
 	// irreversible one is blocked.
 	CodeErasureDisabledDemo Code = "ERASURE_DISABLED_DEMO"
 

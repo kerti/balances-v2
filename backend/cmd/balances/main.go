@@ -18,6 +18,7 @@ import (
 
 	"github.com/kerti/balances-v2/backend/internal/assets"
 	"github.com/kerti/balances-v2/backend/internal/auth"
+	"github.com/kerti/balances-v2/backend/internal/backup"
 	"github.com/kerti/balances-v2/backend/internal/config"
 	"github.com/kerti/balances-v2/backend/internal/db"
 	"github.com/kerti/balances-v2/backend/internal/dbconn"
@@ -113,11 +114,33 @@ func serveCmd() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	return serve(ctx, cfg, demoUptime)
+}
+
+// demoUptime is how long a demo serves before it exits 0 (ADR-0060 R6): Fly
+// leaves such a machine stopped and the next request starts a fresh one, so no
+// demo state outlives it.
+const demoUptime = time.Hour
+
+// serve runs the HTTP server until ctx ends (a signal) or, on the demo, until
+// uptime has passed since it started listening.
+func serve(ctx context.Context, cfg *config.Config, uptime time.Duration) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	pool, err := openDatabase(ctx, cfg.DatabasePath)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = pool.Close() }()
+
+	// Before anything serves or writes: the demo seeds its empty database, and
+	// refuses one that is not its own.
+	if cfg.DemoMode {
+		if err := backup.PrepareDemo(ctx, pool, cfg.DemoEmail, cfg.DemoPassword); err != nil {
+			return err
+		}
+	}
 
 	queries := dbtx.NewQueries(pool)
 
@@ -236,12 +259,29 @@ func serveCmd() error {
 		close(errCh)
 	}()
 
+	// A nil channel never fires: only the demo has a lifetime.
+	var expired <-chan time.Time
+	if cfg.DemoMode {
+		expired = time.After(uptime)
+	}
+
 	select {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		return httpSrv.Shutdown(shutdownCtx)
+	case <-expired:
+		slog.Info("demo uptime reached: shutting down, the next start is a fresh demo", "uptime", uptime)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer cancel()
+		// Always nil: a non-zero exit would have Fly restart the machine instead
+		// of leaving it stopped.
+		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+			slog.Warn("demo restart: closing requests still running", "err", err)
+			_ = httpSrv.Close()
+		}
+		return nil
 	case err := <-errCh:
 		return err
 	}

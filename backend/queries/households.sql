@@ -31,3 +31,8 @@ SELECT
   + (SELECT COUNT(*) FROM receivables rc WHERE rc.household_id = ?1 AND rc.deleted_at IS NULL AND rc.native_currency <> ?2)
   + (SELECT COUNT(*) FROM investments i  WHERE i.household_id = ?1  AND i.deleted_at IS NULL  AND i.native_currency <> ?2)
   AS foreign_count;
+
+-- name: DatabaseHoldsHouseholdData :one
+-- Instance-wide on purpose: the public demo seeds only an empty file (ADR-0060
+-- R6). Removed rows count, since they are still data.
+SELECT CAST((EXISTS (SELECT 1 FROM households) OR EXISTS (SELECT 1 FROM users)) AS BOOLEAN) AS holds_data;

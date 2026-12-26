@@ -93,12 +93,7 @@ func New(pool *sql.DB, cfg *config.Config, h Handlers) *Server {
 		// the instance URL (stamped into the envelope), and the auth handler to
 		// re-issue the caller's session after a restore wipes it and to send the
 		// best-effort post-restore notifications (#176).
-		backupH: backup.New(pool, cfg.BackendURL, h.Auth, h.Auth, cfg.AuthLocalEnabled, backup.DemoConfig{
-			Enabled:    cfg.DemoMode,
-			ResetToken: cfg.DemoResetToken,
-			Email:      cfg.DemoEmail,
-			Password:   cfg.DemoPassword,
-		}),
+		backupH: backup.New(pool, cfg.BackendURL, h.Auth, h.Auth, cfg.AuthLocalEnabled, backup.DemoConfig{Enabled: cfg.DemoMode}),
 	}
 	s.router = s.buildRouter()
 	return s
@@ -110,6 +105,10 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) buildRouter() chi.Router {
 	r := chi.NewRouter()
+	// First, so nothing further in can answer without it.
+	if s.cfg.DemoMode {
+		r.Use(noIndex)
+	}
 	r.Use(middleware.RequestID)
 	// No middleware.RealIP: it trusts X-Forwarded-For / X-Real-IP unconditionally,
 	// which any client can spoof, and chi deprecated it for this reason
