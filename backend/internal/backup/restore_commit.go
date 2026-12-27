@@ -16,9 +16,10 @@ import (
 // transaction it wipes the caller's current Household entirely, then loads the
 // validated backup verbatim — adopting the backup's Household UUID. Any failure
 // rolls the whole thing back, leaving the caller's data exactly as it was
-// ("nothing was changed"). The wipe includes the caller's sessions, so a
-// successful restore forces re-login; the returned restored UUID is the caller's
-// original id in the backup, which the handler re-issues a session against.
+// ("nothing was changed"). The wipe ends every session of the Household, the
+// caller's included; the returned restored UUID is the caller's original id in
+// the backup, which the handler issues a new session against, so the caller
+// stays signed in and everyone else has to sign in again.
 //
 // For a local (password) caller the credential is carried across the wipe inside
 // this transaction (ADR-0039): the bootstrap row's password hash is stashed

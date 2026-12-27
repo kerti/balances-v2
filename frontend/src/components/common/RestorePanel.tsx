@@ -18,8 +18,9 @@ import {
 // is a two-step, deliberately heavy flow: pick a backup → preview the stakes
 // (what loads, what gets erased) → confirm at a ceremony scaled to those stakes
 // (a checkbox when the current household is empty, type-to-erase when it holds
-// data) → commit. The commit wipes the caller's session, so on success the app
-// reloads into the sign-in screen; the next Google login re-links by google_sub.
+// data) → commit. The commit ends every session of the household and the server
+// issues the caller a new one, so on success the app reloads into the dashboard,
+// still signed in.
 export function RestorePanel() {
   const { t } = useTranslation("settings");
   const fileRef = useRef<HTMLInputElement>(null);
