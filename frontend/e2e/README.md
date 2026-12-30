@@ -5,6 +5,12 @@ Playwright suite that drives the running stack end-to-end. Orchestrated by
 against `balances_e2e`, runs `cmd/balances seed-e2e` to reset that DB to a
 known fixture, then launches Playwright. See ADR-0024 for the architecture.
 
+## Every spec file stands alone (#709)
+
+CI splits the suite by file into shards, each on its own freshly seeded database. A spec
+file must pass on that seed alone, so never rely on what another file created, and leave
+nothing behind that could break one that runs later.
+
 ## Locale is pinned to en-GB (issue #12)
 
 Every spec runs against the **English UI**. Two layers enforce this so neither
