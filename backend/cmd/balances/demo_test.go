@@ -92,7 +92,9 @@ func startServe(t *testing.T, cfg *config.Config, uptime time.Duration) *running
 		}
 	})
 
-	deadline := time.Now().Add(30 * time.Second)
+	// The demo boot migrates and seeds first, which -race on a slow CI runner
+	// stretches from seconds to about 30.
+	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-r.done:
