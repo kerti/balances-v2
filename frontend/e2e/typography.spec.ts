@@ -28,7 +28,8 @@ test(
   "the app renders in the bundled Geist, not the platform system font",
   { tag: "@smoke" },
   async ({ page }) => {
-    await page.goto("/");
+    // Settings, not the dashboard: with no reports yet the dashboard has no h1.
+    await page.goto("/settings");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     // The first family on `body` is the bundled face. Asserted on `body` rather

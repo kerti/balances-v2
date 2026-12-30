@@ -1,5 +1,12 @@
 # E2E parallelism: per-worker Household isolation, triggered by suite growth
 
+> **Amended 2026-12-30 (#709): CI is sharded across runners first.** Both tiers run as two
+> `--shard=i/2` jobs, each with its own runner, database, backend and Vite. That reverses the order
+> set under "Alternatives considered", which put sharding after per-worker isolation: it needed no
+> seed, session or rate-limiter work, only specs that don't depend on each other. `workers` stays
+> `1` inside a shard, for the reason below, and per-worker Households stay the lever for the local
+> loop.
+
 The Playwright suite ([[adr-0024]]) runs **fully serial** — `fullyParallel: false`, `workers: 1`.
 This ADR records *why* it is serial today, the concrete **trigger** for making it parallel, and the
 **chosen lever** when that trigger fires — so the decision is made now, while it's cheap to reason

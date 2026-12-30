@@ -6,6 +6,10 @@
 # under the checkout (ADR-0060), and `cmd/balances mock-oidc` replaces Google OAuth
 # (ADR-0024), so nothing here contacts a database server, Resend, or
 # accounts.google.com.
+#
+# Sharded across jobs (#709): each shard is its own runner with its own seeded
+# database, backend and Vite, so ADR-0047's one-worker-per-database rule holds.
+# Playwright splits by file, so a spec must never rely on what another left behind.
 name: E2E run
 
 on:
@@ -26,8 +30,13 @@ permissions:
 
 jobs:
   e2e:
-    name: ${{ inputs.tier }}
+    name: ${{ inputs.tier }} ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      # One shard's failure must not hide the other's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go-cached
@@ -54,11 +63,12 @@ jobs:
         # launches mock-oidc, and lets Playwright boot the backend + vite.
         env:
           CI: 'true'
-        run: make e2e-ci E2E_ARGS="${{ inputs.grep }}"
+        run: make e2e-ci E2E_ARGS="${{ inputs.grep }} --shard=${{ matrix.shard }}/${{ strategy.job-total }}"
       # Only main refreshes the cache, and only when the Go sources changed (the
-      # key hashes them) — see .github/actions/setup-go-cached.
+      # key hashes them) — see .github/actions/setup-go-cached. One shard saves: the
+      # build is the same in all of them.
       - name: Save Go cache
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.go.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.go.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -69,6 +79,21 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces-${{ inputs.tier }}
+          name: playwright-traces-${{ inputs.tier }}-${{ matrix.shard }}
           path: frontend/test-results/
           retention-days: 7
+
+  # Branch protection requires `E2E / smoke`, so this job keeps that name whatever
+  # the shard count. always(): a skipped required check would count as passed.
+  result:
+    name: ${{ inputs.tier }}
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to pass
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "shards: $RESULT"
+          [ "$RESULT" = success ]
