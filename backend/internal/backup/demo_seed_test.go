@@ -36,6 +36,7 @@ import (
 // state and leave the active totals, and a matured time deposit's rollover chain
 // links and reconciles.
 func TestSeedDemoData_Reconciles(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		now  time.Time
@@ -45,6 +46,7 @@ func TestSeedDemoData_Reconciles(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			checkSeededDemoReconciles(t, tc.now)
 		})
 	}
@@ -330,6 +332,7 @@ func demoStaleNames(distance int) []string {
 // Seeding the real clock's window is what the demo's boot does; this pins that
 // it succeeds at whatever month it runs and leaves the 72-month trail behind.
 func TestSeedDemoData_SeedsTheFullWindow(t *testing.T) {
+	t.Parallel()
 	tdb := testutil.NewTestDB(t)
 	q := db.New(tdb.Pool)
 	ctx := context.Background()

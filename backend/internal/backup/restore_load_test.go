@@ -675,6 +675,22 @@ func seedRichHousehold(t *testing.T, tdb *testutil.TestDB, name string) richHous
 	}
 }
 
+var (
+	aliceTemplate testutil.Template
+	aliceSeeded   richHousehold // set by aliceTemplate's fill
+)
+
+// richAlice is a database of the test's own holding seedRichHousehold's "Alice".
+// The seed runs once for the package: every test that needs her starts from a copy.
+func richAlice(t *testing.T) (*testutil.TestDB, richHousehold) {
+	t.Helper()
+	tdb := aliceTemplate.Copy(t, func(tdb *testutil.TestDB) { aliceSeeded = seedRichHousehold(t, tdb, "Alice") })
+	alice := aliceSeeded
+	alice.pool = tdb.Pool
+	alice.h = New(tdb.Pool, "http://test.local", &stubIssuer{}, &stubNotifier{}, false, DemoConfig{})
+	return tdb, alice
+}
+
 func (r richHousehold) export(t *testing.T) *Envelope {
 	t.Helper()
 	env, err := r.h.buildEnvelope(context.Background(), r.caller.HouseholdID, FidelityFull)
@@ -732,8 +748,8 @@ func rawCount(t *testing.T, pool *sql.DB, query string, args ...any) int {
 
 // covers: INV-BACKUP-10, INV-BACKUP-11
 func TestRestore_RoundTripIsExact(t *testing.T) {
-	tdb := testutil.NewTestDB(t)
-	alice := seedRichHousehold(t, tdb, "Alice")
+	t.Parallel()
+	tdb, alice := richAlice(t)
 	bob := seedRichHousehold(t, tdb, "Bob") // cross-tenant noise: must survive untouched
 
 	before := alice.export(t)
@@ -867,8 +883,8 @@ func TestRestore_GoldenFixturesLoadAndRoundTrip(t *testing.T) {
 
 // covers: INV-BACKUP-10, INV-BACKUP-03
 func TestRestore_KeepsBoundaryValuesExact(t *testing.T) {
-	tdb := testutil.NewTestDB(t)
-	alice := seedRichHousehold(t, tdb, "Alice")
+	t.Parallel()
+	_, alice := richAlice(t)
 	env := alice.export(t)
 	d := &env.Household
 
@@ -921,8 +937,8 @@ func TestRestore_KeepsBoundaryValuesExact(t *testing.T) {
 
 // covers: INV-BACKUP-19
 func TestRestore_PassTwoLeavesUpdatedAtAlone(t *testing.T) {
-	tdb := testutil.NewTestDB(t)
-	alice := seedRichHousehold(t, tdb, "Alice")
+	t.Parallel()
+	_, alice := richAlice(t)
 	env := alice.export(t)
 
 	// Give every row that holds a two-pass value an updated_at that no clock
@@ -969,6 +985,7 @@ func TestRestore_PassTwoLeavesUpdatedAtAlone(t *testing.T) {
 
 // covers: INV-BACKUP-09
 func TestRestore_APassTwoFailureRollsEverythingBack(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		poison func(d *HouseholdData, nowhere uuid.UUID)
@@ -996,8 +1013,8 @@ func TestRestore_APassTwoFailureRollsEverythingBack(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tdb := testutil.NewTestDB(t)
-			alice := seedRichHousehold(t, tdb, "Alice")
+			t.Parallel()
+			tdb, alice := richAlice(t)
 			env := alice.export(t)
 			hid := alice.caller.HouseholdID
 
