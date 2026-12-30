@@ -49,6 +49,19 @@ func assertUnchanged(t *testing.T, before, after map[string]int) {
 	}
 }
 
+var bootedDemo testutil.Template
+
+// demoDatabase is a database of the test's own that the demo has already booted on.
+// The seed runs once for the package: every test that needs it starts from a copy.
+func demoDatabase(t *testing.T) *testutil.TestDB {
+	t.Helper()
+	return bootedDemo.Copy(t, func(tdb *testutil.TestDB) {
+		if err := PrepareDemo(context.Background(), tdb.Pool, testDemoEmail, testDemoPassword); err != nil {
+			t.Fatalf("first boot: %v", err)
+		}
+	})
+}
+
 func addHousehold(t *testing.T, q *db.Queries) db.Household {
 	t.Helper()
 	h, err := q.CreateHousehold(context.Background(), db.CreateHouseholdParams{
@@ -100,6 +113,7 @@ func addGoogleUser(t *testing.T, q *db.Queries, hid uuid.UUID, email, sub string
 
 // covers: INV-BACKUP-15
 func TestPrepareDemo_SeedsAnEmptyDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tdb := testutil.NewTestDB(t)
 	q := db.New(tdb.Pool)
@@ -146,11 +160,9 @@ func TestPrepareDemo_SeedsAnEmptyDatabase(t *testing.T) {
 
 // covers: INV-BACKUP-15
 func TestPrepareDemo_DoesNotReseedADemoDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	tdb := testutil.NewTestDB(t)
-	if err := PrepareDemo(ctx, tdb.Pool, testDemoEmail, testDemoPassword); err != nil {
-		t.Fatalf("first boot: %v", err)
-	}
+	tdb := demoDatabase(t)
 	// What a visitor did must survive a second boot on the same file.
 	if _, err := tdb.Pool.ExecContext(ctx, "UPDATE households SET display_name = 'Visitor Was Here'"); err != nil {
 		t.Fatal(err)
@@ -193,6 +205,7 @@ func assertRefused(t *testing.T, pool *sql.DB, emails ...string) {
 
 // covers: INV-BACKUP-21
 func TestPrepareDemo_RefusesAnotherLogin(t *testing.T) {
+	t.Parallel()
 	t.Run("a Google account", func(t *testing.T) {
 		tdb := testutil.NewTestDB(t)
 		q := db.New(tdb.Pool)
@@ -206,11 +219,8 @@ func TestPrepareDemo_RefusesAnotherLogin(t *testing.T) {
 		assertRefused(t, tdb.Pool, "someone@example.com")
 	})
 	t.Run("another household beside the demo", func(t *testing.T) {
-		tdb := testutil.NewTestDB(t)
+		tdb := demoDatabase(t)
 		q := db.New(tdb.Pool)
-		if err := PrepareDemo(context.Background(), tdb.Pool, testDemoEmail, testDemoPassword); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
 		addGoogleUser(t, q, addHousehold(t, q).ID, "someone@example.com", "sub-1")
 		assertRefused(t, tdb.Pool, "someone@example.com")
 	})
@@ -260,12 +270,10 @@ func softDeleteUser(t *testing.T, pool *sql.DB, id uuid.UUID) {
 //
 // covers: INV-BACKUP-21
 func TestPrepareDemo_BootsBesideAccountsThatCannotSignIn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	tdb := testutil.NewTestDB(t)
+	tdb := demoDatabase(t)
 	q := db.New(tdb.Pool)
-	if err := PrepareDemo(ctx, tdb.Pool, testDemoEmail, testDemoPassword); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
 	other := addHousehold(t, q).ID
 	addMember(t, q, other, "dormant@example.com")
 	removed := addGoogleUser(t, q, other, "removed@example.com", "sub-1")
@@ -284,6 +292,7 @@ func TestPrepareDemo_BootsBesideAccountsThatCannotSignIn(t *testing.T) {
 //
 // covers: INV-BACKUP-15, INV-BACKUP-21
 func TestPrepareDemo_AHalfSeededDatabaseIsNeitherServedNorToppedUp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tdb := testutil.NewTestDB(t)
 	if _, err := tdb.Pool.ExecContext(ctx,

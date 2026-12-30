@@ -63,8 +63,8 @@ func parseDoc(t *testing.T, doc map[string]any) (*Envelope, error) {
 
 // covers: INV-BACKUP-20
 func TestValidate_refusesARowThatOmitsAKey(t *testing.T) {
-	tdb := testutil.NewTestDB(t)
-	alice := seedRichHousehold(t, tdb, "Alice")
+	t.Parallel()
+	_, alice := richAlice(t)
 	good := alice.export(t)
 
 	refuse := func(t *testing.T, doc map[string]any) *MissingKeyRefusal {

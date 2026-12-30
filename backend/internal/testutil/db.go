@@ -45,8 +45,13 @@ func NewTestDB(t testing.TB) *TestDB {
 		t.Fatalf("build migrated template database: %v", templateErr)
 	}
 
+	return newTestDBFrom(t, templateBytes)
+}
+
+func newTestDBFrom(t testing.TB, file []byte) *TestDB {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "balances.db")
-	if err := os.WriteFile(path, templateBytes, 0o600); err != nil {
+	if err := os.WriteFile(path, file, 0o600); err != nil {
 		t.Fatalf("write test database: %v", err)
 	}
 	pool, err := dbconn.Open(path)
@@ -55,6 +60,38 @@ func NewTestDB(t testing.TB) *TestDB {
 	}
 	t.Cleanup(func() { _ = pool.Close() })
 	return &TestDB{Pool: pool, Path: path}
+}
+
+// Template is a database that is slow to fill, filled once per test binary. Each
+// Copy is a separate file with the same rows. Declare one as a package variable.
+type Template struct {
+	once sync.Once
+	file []byte
+}
+
+// Copy returns a database of the calling test's own, holding what fill wrote. The
+// first call runs fill, in the calling test.
+func (tpl *Template) Copy(t testing.TB, fill func(tdb *TestDB)) *TestDB {
+	t.Helper()
+	tpl.once.Do(func() {
+		tdb := NewTestDB(t)
+		fill(tdb)
+		// Checkpointed, so the file alone is the whole database.
+		var busy, logFrames, moved int
+		if err := tdb.Pool.QueryRowContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &moved); err != nil || busy != 0 {
+			t.Fatalf("checkpoint template: busy=%d err=%v", busy, err)
+		}
+		file, err := os.ReadFile(tdb.Path)
+		if err != nil {
+			t.Fatalf("read template: %v", err)
+		}
+		tpl.file = file
+	})
+	// fill's t.Fatal ends only the test that ran it; the once is spent either way.
+	if tpl.file == nil {
+		t.Fatal("the template database was not filled: see the first test that failed")
+	}
+	return newTestDBFrom(t, tpl.file)
 }
 
 // Migrated is a migrated database file at path, for a test that wants its own
