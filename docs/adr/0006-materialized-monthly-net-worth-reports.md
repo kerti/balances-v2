@@ -65,11 +65,14 @@ propagate across history. Rebuild ignores `generated_at` and recomputes from scr
   | Input | Effective-month | Scope for M |
   |---|---|---|
   | 4 snapshot tables (asset/liability/receivable/investment) | snapshot `year_month` | ≤ M |
-  | `income` | `year_month(date)` | ≤ M |
-  | `investment_transactions` | `year_month(transaction_date)` | ≤ M |
+  | `income` | `year_month(date)` | household-wide max (amended 2027-01-01, #1120) |
+  | `investment_transactions` | `year_month(transaction_date)` | household-wide max (amended 2027-01-01, #1120) |
   | `fx_rates` | `year_month` | ≤ M |
   | 4 parent position tables (assets/liabilities/receivables/investments) | none (timeless metadata) | household-wide max |
   | `households` | none | household-wide max (`reporting_currency`, `multi_currency_enabled`) |
+
+  `income` and `investment_transactions` were scoped ≤ M until #1120. An edit rewrites their date in
+  place, so a row moved past M took its `updated_at` out of the check and left M stale.
 
   **Detail tables are deliberately excluded** (bank_account_details, stock_details, …): their
   attributes (rates, ticker, maturity_date) are display/metadata and feed neither net worth nor the

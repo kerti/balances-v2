@@ -40,7 +40,10 @@ func ptr(d decimal.Decimal) *decimal.Decimal { return &d }
 // opt-in and default to today's behaviour, so a household that makes neither
 // sees identical figures — but the stamp still has to move, because the column
 // set did and every row must be rewritten to carry it.
-const reportEngineVersion int32 = 6
+// v7: no figure changed. The watermark missed Income and Investment Transactions
+// dated after the 1st of the latest month (#1120), so stored rows may be stale
+// with nothing left to reveal it; the bump rewrites them once.
+const reportEngineVersion int32 = 7
 
 // ErrReportFigureOverflow is a materialised figure wider than its column's
 // 14-integer-digit range (ADR-0060 R1): a sum of capped inputs (several Positions
@@ -193,6 +196,7 @@ func (r *MonthlyReportRepo) GetPositionDetail(ctx context.Context, yearMonth tim
 // caller that wants an in-memory view of the engine's output reads the very pass
 // that produced the stored rows rather than running the engine a second time.
 func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]monthlyReportData, error) {
+	asOf := r.clock.Now() // before the inputs are read, see writeReports
 	currentMonth, err := r.currentMonth(ctx, uid)
 	if err != nil {
 		return nil, err
@@ -226,7 +230,7 @@ func (r *MonthlyReportRepo) refresh(ctx context.Context, uid, hid uuid.UUID) ([]
 	if !needsRegen(reports, existing, watermark) {
 		return reports, nil
 	}
-	return reports, r.writeReports(ctx, hid, first, last, reports)
+	return reports, r.writeReports(ctx, hid, first, last, reports, asOf)
 }
 
 // reportInputWatermark is the newest updated_at across the twelve inputs the
@@ -289,8 +293,11 @@ func needsRegen(reports []monthlyReportData, existing []db.MonthlyReport, waterm
 }
 
 // writeReports prunes out-of-range cache rows and upserts every generated month
-// in one transaction.
-func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, first, last time.Time, reports []monthlyReportData) error {
+// in one transaction. asOf becomes generated_at and must be read before the
+// inputs were: an input written while the engine ran is then newer than the
+// stamp and regenerates on the next read. The transaction's own instant would
+// mark the report fresh without it.
+func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, first, last time.Time, reports []monthlyReportData, asOf dbtime.Instant) error {
 	ctx, tx, err := dbtx.Begin(ctx, r.pool, r.clock)
 	if err != nil {
 		return fmt.Errorf("begin report write: %w", err)
@@ -306,7 +313,7 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 		return fmt.Errorf("prune monthly reports: %w", err)
 	}
 	for _, rep := range reports {
-		params, err := buildUpsertParams(hid, rep, tx.Now)
+		params, err := buildUpsertParams(hid, rep, asOf)
 		if err != nil {
 			return err
 		}
@@ -322,8 +329,9 @@ func (r *MonthlyReportRepo) writeReports(ctx context.Context, hid uuid.UUID, fir
 
 // writeReport upserts a single month without pruning — the per-month rebuild
 // path (RebuildMonth), where neighbouring cached months must stay intact.
-func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep monthlyReportData) error {
-	params, err := buildUpsertParams(hid, rep, r.clock.Now())
+// asOf is as in writeReports.
+func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep monthlyReportData, asOf dbtime.Instant) error {
+	params, err := buildUpsertParams(hid, rep, asOf)
 	if err != nil {
 		return err
 	}
@@ -337,7 +345,7 @@ func (r *MonthlyReportRepo) writeReport(ctx context.Context, hid uuid.UUID, rep 
 // income-statement columns are always-computed except on the first-month
 // baseline, where investment_return/asset_value_change/living_expenses stay nil
 // (ADR-0006).
-func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now dbtime.Instant) (db.UpsertMonthlyReportParams, error) {
+func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, asOf dbtime.Instant) (db.UpsertMonthlyReportParams, error) {
 	ub, err := json.Marshal(rep.userBreakdowns)
 	if err != nil {
 		return db.UpsertMonthlyReportParams{}, fmt.Errorf("marshal user breakdowns: %w", err)
@@ -416,7 +424,7 @@ func buildUpsertParams(hid uuid.UUID, rep monthlyReportData, now dbtime.Instant)
 		InvestmentValueMedium:      scaled.N4Ptr(ptr(rep.investmentValue.medium)),
 		InvestmentValueHigh:        scaled.N4Ptr(ptr(rep.investmentValue.high)),
 		NewID:                      uuid.New(),
-		Now:                        now,
+		Now:                        asOf,
 	}
 	ev := reportEngineVersion
 	params.EngineVersion = &ev
@@ -480,6 +488,7 @@ func (r *MonthlyReportRepo) RebuildAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	asOf := r.clock.Now()
 	reports, err := r.generate(ctx, hid)
 	if err != nil {
 		return err
@@ -487,7 +496,7 @@ func (r *MonthlyReportRepo) RebuildAll(ctx context.Context) error {
 	if len(reports) == 0 {
 		return nil
 	}
-	return r.writeReports(ctx, hid, reports[0].yearMonth, reports[len(reports)-1].yearMonth, reports)
+	return r.writeReports(ctx, hid, reports[0].yearMonth, reports[len(reports)-1].yearMonth, reports, asOf)
 }
 
 // RebuildMonth forces regeneration of a single month, ignoring staleness
@@ -500,6 +509,7 @@ func (r *MonthlyReportRepo) RebuildMonth(ctx context.Context, yearMonth time.Tim
 	if err != nil {
 		return err
 	}
+	asOf := r.clock.Now()
 	reports, err := r.generate(ctx, hid)
 	if err != nil {
 		return err
@@ -507,7 +517,7 @@ func (r *MonthlyReportRepo) RebuildMonth(ctx context.Context, yearMonth time.Tim
 	target := monthFromIndex(monthIndex(yearMonth))
 	for _, rep := range reports {
 		if rep.yearMonth.Equal(target) {
-			return r.writeReport(ctx, hid, rep)
+			return r.writeReport(ctx, hid, rep, asOf)
 		}
 	}
 	return ErrNotFound
