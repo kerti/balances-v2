@@ -69,6 +69,7 @@ function setViewport(width: number) {
 
 afterEach(() => {
   setViewport(originalWidth);
+  vi.useRealTimers();
 });
 
 // Open a row's ⋯ menu and pick an item (the only way to Edit or Delete a row).
@@ -180,6 +181,9 @@ it("new-rate dialog: a reporting-currency-only household gets an empty disabled 
 });
 
 it("the dialog hint and the Add rate button read the same figure, phone comma included", async () => {
+  // The month picker opens on the current year; the test picks a 2026 month.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 10, 9, 0, 0));
   setViewport(1280);
   renderCard();
   await screen.findByTestId("fx-rate-table");

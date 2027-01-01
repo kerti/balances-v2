@@ -50,6 +50,7 @@ function setViewport(width: number) {
 
 afterEach(() => {
   setViewport(originalWidth);
+  vi.useRealTimers();
 });
 
 // Open a row's ⋯ menu and pick an item (the only way to Edit or Delete a row).
@@ -138,6 +139,9 @@ it("desktop: Cancel closes the edit dialog and fires no request", async () => {
 });
 
 it("New inflation rate opens a dialog that POSTs the month and rate", async () => {
+  // The month picker opens on the current year; the test picks a 2026 month.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 10, 9, 0, 0));
   setViewport(1280);
   let posted: unknown = null;
   server.use(

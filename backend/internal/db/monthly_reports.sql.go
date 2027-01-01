@@ -781,10 +781,10 @@ SELECT
         JOIN investments i ON i.id = s.investment_id
         WHERE i.household_id = ?1 AND s.year_month <= ?2), '') AS TEXT) AS investment_snapshots_at,
     CAST(COALESCE((SELECT MAX(updated_at) FROM income
-        WHERE household_id = ?1 AND date <= ?2), '') AS TEXT) AS income_at,
+        WHERE household_id = ?1), '') AS TEXT) AS income_at,
     CAST(COALESCE((SELECT MAX(t.updated_at) FROM investment_transactions t
         JOIN investments i ON i.id = t.investment_id
-        WHERE i.household_id = ?1 AND t.transaction_date <= ?2), '') AS TEXT) AS investment_transactions_at,
+        WHERE i.household_id = ?1), '') AS TEXT) AS investment_transactions_at,
     CAST(COALESCE((SELECT MAX(updated_at) FROM fx_rates
         WHERE household_id = ?1 AND year_month <= ?2), '') AS TEXT) AS fx_rates_at,
     CAST(COALESCE((SELECT MAX(updated_at) FROM assets       WHERE household_id = ?1), '') AS TEXT) AS assets_at,
@@ -816,14 +816,17 @@ type MaxReportInputUpdatedAtRow struct {
 
 // Staleness watermark inputs: the newest updated_at of each input that feeds
 // month <= $2 for household $1 (ADR-0006 conservative <=M rule), one column per
-// input. A report row is stale when its generated_at predates the largest of
-// them; the repo takes that largest in Go, ignoring the NULLs of an empty input
-// (SQL's GREATEST ignores them on Postgres, SQLite's multi-argument max() does
-// not, so the maximum is not taken here, ADR-0060 R5). Snapshot subqueries do
-// not filter deleted_at so soft-deletes count; parent tables are household-wide
-// (metadata is timeless). Detail tables and `users` are deliberately excluded
-// (ADR-0006). Income + investment_transactions joined the set in slice 2;
-// fx_rates in slice 3.
+// input. Income and investment_transactions have no upper bound: they carry
+// a full date, which an edit rewrites in place, so a row that left the range
+// would otherwise take its updated_at out of sight with it (#1120). A report
+// row is stale when its generated_at predates the largest of them; the repo
+// takes that largest in Go, ignoring the NULLs of an empty input (SQL's
+// GREATEST ignores them on Postgres, SQLite's multi-argument max() does not,
+// so the maximum is not taken here, ADR-0060 R5). Snapshot subqueries do not
+// filter deleted_at so soft-deletes count; parent tables are household-wide
+// (metadata is timeless). Detail tables and `users` are deliberately
+// excluded (ADR-0006). Income + investment_transactions joined the set in
+// slice 2; fx_rates in slice 3.
 func (q *Queries) MaxReportInputUpdatedAt(ctx context.Context, arg MaxReportInputUpdatedAtParams) (MaxReportInputUpdatedAtRow, error) {
 	row := q.db.QueryRowContext(ctx, maxReportInputUpdatedAt, arg.HouseholdID, arg.YearMonth)
 	var i MaxReportInputUpdatedAtRow
