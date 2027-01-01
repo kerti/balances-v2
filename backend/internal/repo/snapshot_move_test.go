@@ -31,6 +31,9 @@ type moveOps struct {
 }
 
 func moveOpsFor(pool *sql.DB, opts ...repo.Option) []moveOps {
+	// The same clock as replaceGroups: tick runs ahead of the wall clock, so a write
+	// on the wall clock could land on an earlier edit's instant.
+	opts = append([]repo.Option{distinct()}, opts...)
 	ar := repo.NewAssetRepo(pool, opts...)
 	lr := repo.NewLiabilityRepo(pool, opts...)
 	rr := repo.NewReceivableRepo(pool, opts...)
