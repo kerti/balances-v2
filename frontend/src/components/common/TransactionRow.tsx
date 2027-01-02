@@ -25,7 +25,7 @@ export function TransactionRow<TUpdate, TDelete>({
   const {
     dateText,
     label,
-    detail,
+    details,
     impactText,
     impactColorClass,
     description,
@@ -42,7 +42,15 @@ export function TransactionRow<TUpdate, TDelete>({
         </TableCell>
         <TableCell>
           <div className="font-medium">{label}</div>
-          {detail && <div className="text-xs text-muted-foreground">{detail}</div>}
+          {details.map((line) => (
+            <div
+              key={line}
+              className="text-xs text-muted-foreground"
+              data-testid="transaction-detail"
+            >
+              {line}
+            </div>
+          ))}
         </TableCell>
         <TableCell className={`text-right ${impactColorClass}`} data-testid="transaction-amount">
           {impactText}

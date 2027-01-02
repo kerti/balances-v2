@@ -30,7 +30,7 @@ export function TransactionCard<TUpdate, TDelete>({
   const {
     dateText,
     label,
-    detail,
+    details,
     impactText,
     impactColorClass,
     description,
@@ -52,7 +52,15 @@ export function TransactionCard<TUpdate, TDelete>({
                 {impactText}
               </div>
               <div className="text-sm font-medium">{label}</div>
-              {detail && <div className="text-sm text-muted-foreground">{detail}</div>}
+              {details.map((line) => (
+                <div
+                  key={line}
+                  className="text-sm text-muted-foreground"
+                  data-testid="transaction-detail"
+                >
+                  {line}
+                </div>
+              ))}
               <div className="text-xs text-muted-foreground">{dateText}</div>
             </div>
             <TransactionRowMenu

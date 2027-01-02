@@ -75,25 +75,29 @@ export function useTransactionRow<TUpdate, TDelete>(
   const impact = impactAmount(transaction);
   const label = t(`investments:transactionType.${transaction.transaction_type}`);
 
-  function detailLine(): string {
+  function detailLines(): string[] {
     switch (transaction.transaction_type) {
       case "buy":
       case "sell":
-        if (!transaction.quantity || !transaction.price_per_unit) return "";
-        return t("investments:transactionRow.tradeDetail", {
-          quantity: transaction.quantity,
-          unit: quantityUnit,
-          price: formatCurrency(transaction.price_per_unit, transaction.currency),
-        });
-      case "fee":
-        if (transaction.quantity && transaction.price_per_unit) {
-          return t("investments:transactionRow.feeDetail", {
+        if (!transaction.quantity || !transaction.price_per_unit) return [];
+        return [
+          t("investments:transactionRow.tradeDetail", {
             quantity: transaction.quantity,
             unit: quantityUnit,
             price: formatCurrency(transaction.price_per_unit, transaction.currency),
-          });
+          }),
+        ];
+      case "fee":
+        if (transaction.quantity && transaction.price_per_unit) {
+          return [
+            t("investments:transactionRow.feeDetail", {
+              quantity: transaction.quantity,
+              unit: quantityUnit,
+              price: formatCurrency(transaction.price_per_unit, transaction.currency),
+            }),
+          ];
         }
-        return "";
+        return [];
       case "maturity": {
         const parts: string[] = [];
         if (transaction.principal_amount) {
@@ -122,10 +126,10 @@ export function useTransactionRow<TUpdate, TDelete>(
             }),
           );
         }
-        return parts.join(" · ");
+        return parts;
       }
       default:
-        return "";
+        return [];
     }
   }
 
@@ -189,7 +193,7 @@ export function useTransactionRow<TUpdate, TDelete>(
   return {
     dateText: formatDate(transaction.transaction_date),
     label,
-    detail: detailLine(),
+    details: detailLines(),
     impactText: impactText(),
     impactColorClass: impactColor(dir),
     description: transaction.description,
