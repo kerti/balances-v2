@@ -1,5 +1,5 @@
-// A maturity's principal and interest each get their own line in the desktop
-// table row; the phone card keeps them joined on one (#1123).
+// A maturity's principal and interest each get their own line, in the desktop
+// table row and on the phone card (#1123).
 import { afterEach, describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
 import i18n from "@/i18n";
@@ -84,7 +84,7 @@ describe("transaction detail lines", () => {
     expect(lines()).toEqual([]);
   });
 
-  it("keeps the phone card on one joined line", () => {
+  it("splits a maturity over two lines on the phone card", () => {
     renderWithProviders(
       <TransactionCard
         transaction={maturity}
@@ -93,6 +93,9 @@ describe("transaction detail lines", () => {
         deleteMutation={mutation}
       />,
     );
-    expect(lines()).toEqual([expect.stringMatching(/^P .*\(rolled\) · I .*\(cash\)$/)]);
+    expect(lines()).toEqual([
+      expect.stringMatching(/^P .*\(rolled\)$/),
+      expect.stringMatching(/^I .*\(cash\)$/),
+    ]);
   });
 });

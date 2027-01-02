@@ -52,11 +52,15 @@ export function TransactionCard<TUpdate, TDelete>({
                 {impactText}
               </div>
               <div className="text-sm font-medium">{label}</div>
-              {details.length > 0 && (
-                <div className="text-sm text-muted-foreground" data-testid="transaction-detail">
-                  {details.join(" · ")}
+              {details.map((line) => (
+                <div
+                  key={line}
+                  className="text-sm text-muted-foreground"
+                  data-testid="transaction-detail"
+                >
+                  {line}
                 </div>
-              )}
+              ))}
               <div className="text-xs text-muted-foreground">{dateText}</div>
             </div>
             <TransactionRowMenu
