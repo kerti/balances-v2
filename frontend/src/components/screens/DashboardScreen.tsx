@@ -236,7 +236,12 @@ function HeadlineCard({
     <Card className={headlineSurface}>
       <CardContent className="space-y-3 pt-6">
         <div className="flex items-end gap-3 flex-wrap">
-          <span data-testid="dashboard-headline" className="text-4xl font-semibold tracking-tight">
+          {/* One unbreakable string: text-2xl is the largest step that keeps twelve
+              IDR digits on one line at 360px (#1122). */}
+          <span
+            data-testid="dashboard-headline"
+            className="text-2xl font-semibold tracking-tight sm:text-4xl"
+          >
             {formatCurrency(selected.nw_total, currency)}
           </span>
           <Trend
@@ -569,7 +574,7 @@ function GroupBreakdown({ selected, currency }: { selected: MonthlyReport; curre
                   style={{ width: `${(r.value / max) * 100}%` }}
                 />
               </div>
-              <span className="w-40 text-right text-sm">
+              <span className="w-44 text-right text-sm md:w-40">
                 {r.negative && r.value > 0 ? "−" : ""}
                 {formatCurrency(String(r.value), currency)}
               </span>
